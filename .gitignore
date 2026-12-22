@@ -21,3 +21,13 @@ dist-ssr
 *.sln
 *.sw?
 .env
+.env.*
+!.env.example
+
+.aistudio/
+.bolt/
+public/assets/
+colab/
+__pycache__/
+*.pyc
+.pytest_cache/

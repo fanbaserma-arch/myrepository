@@ -230,3 +230,26 @@ DROP POLICY IF EXISTS "anon_insert_refs" ON storage.objects;
 CREATE POLICY "anon_insert_refs" ON storage.objects FOR INSERT
 TO anon, authenticated
 WITH CHECK (bucket_id = 'refs');
+
+-- ============ STORAGE: videos bucket ============
+
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('videos', 'videos', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "public_read_videos" ON storage.objects;
+CREATE POLICY "public_read_videos" ON storage.objects FOR SELECT
+TO anon, authenticated
+USING (bucket_id = 'videos');
+
+DROP POLICY IF EXISTS "anon_insert_videos" ON storage.objects;
+CREATE POLICY "anon_insert_videos" ON storage.objects FOR INSERT
+TO anon, authenticated
+WITH CHECK (bucket_id = 'videos');
+
+DROP POLICY IF EXISTS "anon_update_videos" ON storage.objects;
+CREATE POLICY "anon_update_videos" ON storage.objects FOR UPDATE
+TO anon, authenticated
+USING (bucket_id = 'videos')
+WITH CHECK (bucket_id = 'videos');
+
