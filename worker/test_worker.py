@@ -1,0 +1,260 @@
+"""
+Lokale integratie- en eenheidstesten voor worker.py (zonder Supabase-calls).
+Test beat-sanitatie, chunking, ASS-ondertiteling (geen overlap), ffprobe,
+signalstats beginframe-check en FFmpeg eindmix (-16 LUFS spraak + -22 LUFS muziek).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# Mock externe netwerkpakketten indien lokaal niet geïnstalleerd (alleen FFmpeg-tests)
+for mod_name in ("edge_tts", "requests", "playwright", "playwright.sync_api"):
+    if mod_name not in sys.modules:
+        import types
+        dummy = types.ModuleType(mod_name)
+        if mod_name == "playwright.sync_api":
+            dummy.sync_playwright = lambda: None
+        sys.modules[mod_name] = dummy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import re  # noqa: E402
+import colab_render  # noqa: E402
+import music_selector  # noqa: E402
+import worker  # noqa: E402
+
+
+class WorkerLogicTests(unittest.TestCase):
+    def test_sanitize_beats_enforces_poses_and_title_limit(self) -> None:
+        raw = [
+            {
+                "say": "  Ze stopt plots met praten.  ",
+                "title": "dit zijn zes woorden in totaal",
+                "figures": [
+                    {"who": "a", "pose": "onbekende_ai_pose", "at": "left"},
+                    {"who": "b", "pose": "arms_crossed", "at": "right"},
+                ],
+                "arrow": {"from": "a", "to": "b"},
+            }
+        ]
+        cleaned = worker.sanitize_beats(raw)
+        self.assertEqual(len(cleaned), 1)
+        self.assertEqual(cleaned[0]["say"], "Ze stopt plots met praten.")
+        self.assertEqual(cleaned[0]["title"], "DIT ZIJN ZES WOORDEN")
+        self.assertEqual(cleaned[0]["figures"][0]["pose"], "idle")
+        self.assertEqual(cleaned[0]["figures"][1]["pose"], "arms_crossed")
+        self.assertEqual(cleaned[0]["arrow"], {"from": "a", "to": "b"})
+
+    def test_compute_frame_chunks_splits_over_75s(self) -> None:
+        durations = [25.0, 25.0, 25.0, 25.0, 25.0]  # 125s totaal -> moet 2 chunks opleveren
+        chunks = worker.compute_frame_chunks(durations)
+        self.assertEqual(len(chunks), 2)
+        self.assertEqual(chunks[0]["start_frame"], 0)
+        self.assertEqual(chunks[0]["end_frame"], chunks[1]["start_frame"])
+        self.assertEqual(chunks[-1]["end_frame"], round(125.0 * worker.FPS))
+
+    def test_ass_subtitles_monotonic_no_overlap(self) -> None:
+        words = [
+            {"word": "Iedereen", "start": 0.20, "end": 0.85},
+            {"word": "kijkt", "start": 0.80, "end": 1.10},  # bewuste overlap van Whisper
+            {"word": "naar", "start": 1.35, "end": 1.60},   # gat ervoor
+            {"word": "jou.", "start": 1.60, "end": 2.05},
+        ]
+        ass_text = worker.build_ass_subtitles(words, "9:16")
+        self.assertIn("Style: Default,DejaVu Sans,64,", ass_text)
+        self.assertIn(",270,1", ass_text)
+        self.assertIn("&H004AE3F4&", ass_text)
+
+        dialogues = [l for l in ass_text.splitlines() if l.startswith("Dialogue:")]
+        self.assertEqual(len(dialogues), 4)
+
+        def to_cs(ts: str) -> int:
+            h, m, rest = ts.split(":")
+            s, cs = rest.split(".")
+            return int(h) * 360000 + int(m) * 6000 + int(s) * 100 + int(cs)
+
+        prev_end = 0
+        for line in dialogues:
+            parts = line.split(",", 9)
+            st = to_cs(parts[1])
+            en = to_cs(parts[2])
+            self.assertGreater(en, st)
+            self.assertGreaterEqual(st, prev_end)
+            prev_end = en
+
+    def test_music_mood_detection_and_synthesis(self) -> None:
+        self.assertEqual(
+            music_selector.detect_music_mood("Plots valt er een ongemakkelijke stilte en neemt angst het over."),
+            "tension",
+        )
+        self.assertEqual(
+            music_selector.detect_music_mood("Op een gezellig feestje met vrienden wordt het gesprek lekker relaxed."),
+            "relaxed",
+        )
+        self.assertEqual(
+            music_selector.detect_music_mood("Adem rustig in en bekijk dit principe stap voor stap."),
+            "calm",
+        )
+
+        with tempfile.TemporaryDirectory(prefix="mtest_") as tmp:
+            work = Path(tmp)
+            none_path, _ = music_selector.resolve_background_music("auto:none", "Test", 5.0, work)
+            self.assertIsNone(none_path)
+
+            for mood in ("tension", "relaxed", "calm"):
+                p = music_selector.generate_procedural_bgm_wav(mood, 4.5, work / f"{mood}.wav")
+                self.assertTrue(p.exists())
+                info = worker.ffprobe_info(p)
+                self.assertTrue(info["has_audio"])
+                self.assertGreaterEqual(info["duration"], 4.0)
+
+    def test_colab_render_pipeline_without_supabase(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ctest_") as tmp:
+            work = Path(tmp)
+            fake_dist = work / "dist"
+            fake_dist.mkdir()
+            out_mp4 = work / "colab_out.mp4"
+
+            orig_tts = worker.generate_beat_tts_mp3
+            orig_wh = worker.run_whisper_timestamps
+            orig_ren = colab_render.render_frames.render_chunk_mp4
+            try:
+                def fake_tts(text: str, voice: str, rate: str, out_mp3: Path) -> None:
+                    worker.run_cmd([
+                        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "sine=frequency=240:sample_rate=44100:duration=1.6",
+                        "-c:a", "libmp3lame", str(out_mp3),
+                    ])
+
+                def fake_whisper(wav_path: Path, voice_name: str):
+                    return [
+                        {"word": "Rustig", "start": 0.1, "end": 0.6},
+                        {"word": "uitleggen.", "start": 0.6, "end": 1.3},
+                    ]
+
+                def fake_chunk(dist_dir, fmt, beats, tempo, beat_durations, start_frame, end_frame, out_mp4):
+                    dur = max(1.0, (end_frame - start_frame) / 30.0)
+                    worker.run_cmd([
+                        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", f"color=c=#07080c:s=1080x1920:r=30:d={dur:.2f}",
+                        "-vf", "drawbox=x=440:y=700:w=200:h=400:color=white:t=fill",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out_mp4),
+                    ])
+
+                worker.generate_beat_tts_mp3 = fake_tts
+                worker.run_whisper_timestamps = fake_whisper
+                colab_render.render_frames.render_chunk_mp4 = fake_chunk
+
+                project = {
+                    "title": "Colab Test",
+                    "script": "Rustig uitleggen zonder database.",
+                    "format": "9:16",
+                    "tempo": "normaal",
+                    "voice": "nl-NL-FennaNeural",
+                    "music_path": "auto:calm",
+                    "beats": [
+                        {
+                            "say": "Rustig uitleggen zonder database.",
+                            "figures": [{"who": "a", "pose": "idle", "at": "center"}],
+                            "title": "ZONDER DATABASE",
+                        }
+                    ],
+                }
+                colab_render.render_project_to_mp4(project, out_mp4, fake_dist)
+                info = worker.ffprobe_info(out_mp4)
+                self.assertEqual(info["width"], 1080)
+                self.assertEqual(info["height"], 1920)
+                self.assertTrue(info["has_audio"])
+            finally:
+                worker.generate_beat_tts_mp3 = orig_tts
+                worker.run_whisper_timestamps = orig_wh
+                colab_render.render_frames.render_chunk_mp4 = orig_ren
+
+    def test_ffmpeg_checking_and_final_mix_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wtest_") as tmp:
+            work = Path(tmp)
+            # 1. Test dat een puur zwart frame afgekeurd wordt
+            blank_mp4 = work / "blank.mp4"
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=#07080c:s=1080x1920:r=30:d=1.0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", str(blank_mp4),
+            ])
+            ok_blank, ymax_blank = worker.check_initial_frames_not_blank(blank_mp4)
+            self.assertFalse(ok_blank, f"Zwart frame had afgekeurd moeten worden (YMAX={ymax_blank})")
+
+            # 2. Test helder beeld (wit blok zoals pictogram + gele titel) -> moet slagen
+            lit_mp4 = work / "lit.mp4"
+            vo_wav = work / "vo.wav"
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=#07080c:s=1080x1920:r=30:d=4.0",
+                "-vf", "drawbox=x=440:y=700:w=200:h=400:color=white:t=fill",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", str(lit_mp4),
+            ])
+            ok_lit, ymax_lit = worker.check_initial_frames_not_blank(lit_mp4)
+            self.assertTrue(ok_lit, f"Zichtbaar beeld had moeten slagen (YMAX={ymax_lit})")
+
+            # 3. Genereer synthetische stem en procedurele muziek om volledige mix + subtiel niveau te testen
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=44100:duration=4.0",
+                "-c:a", "pcm_s16le", str(vo_wav),
+            ])
+            bgm_wav, desc = music_selector.resolve_background_music(
+                "auto:tension",
+                "Plots neemt spanning toe en maak je een fout.",
+                4.0,
+                work,
+            )
+            self.assertIsNotNone(bgm_wav)
+            self.assertTrue(desc)
+
+            ass_path = work / "subs.ass"
+            ass_path.write_text(
+                worker.build_ass_subtitles(
+                    [
+                        {"word": "Stilte", "start": 0.1, "end": 0.6},
+                        {"word": "is", "start": 0.6, "end": 0.9},
+                        {"word": "een", "start": 0.9, "end": 1.2},
+                        {"word": "uitnodiging.", "start": 1.2, "end": 1.8},
+                    ],
+                    "9:16",
+                ),
+                encoding="utf-8",
+            )
+            final_mp4 = work / "final_music.mp4"
+            worker.mix_final_video(lit_mp4, vo_wav, ass_path, final_mp4, work, bgm_wav)
+            info = worker.ffprobe_info(final_mp4)
+            self.assertEqual(info["width"], 1080)
+            self.assertEqual(info["height"], 1920)
+            self.assertTrue(info["has_audio"])
+            self.assertLess(abs(info["duration"] - 4.0), 0.25)
+
+            # Controleer via ebur128 dat music_norm veel zachter is dan voice_norm (subtiele achtergrond)
+            def measure_lufs(p: Path) -> float:
+                proc = subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-i", str(p), "-af", "ebur128", "-f", "null", "-"],
+                    capture_output=True,
+                    text=True,
+                )
+                matches = re.findall(r"I:\s*(-?[0-9.]+)\s*LUFS", proc.stderr or "")
+                return float(matches[-1])
+
+            vo_lufs = measure_lufs(work / "voice_norm.wav")
+            bgm_lufs = measure_lufs(work / "music_norm.wav")
+            self.assertGreater(vo_lufs - bgm_lufs, 8.0, f"Muziek ({bgm_lufs}) moet veel zachter zijn dan stem ({vo_lufs})")
+
+            final_nomusic = work / "final_nomusic.mp4"
+            worker.mix_final_video(lit_mp4, vo_wav, ass_path, final_nomusic, work, None)
+            info2 = worker.ffprobe_info(final_nomusic)
+            self.assertTrue(info2["has_audio"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

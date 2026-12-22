@@ -1,65 +1,59 @@
 """
-AI-seriestudio Worker (GitHub Actions, CPU-only, hervatbaar)
-=============================================================
-Stap 1 & 2 implementatie:
-- Schoon referentiebeeld maken voor personages (agnes-image-2.5-flash)
-- Referentiebeeld maken voor locaties (agnes-image-2.5-flash)
-- Verplichte testronde: 3 testshots genereren (agnes-video-2.5-flash, mode='reference', 720P, 9:16),
-  hervatbaar via opgeslagen agnes video_id, maximaal 1 nieuwe video-aanvraag per 65s,
-  kwaliteitscontrole via ffprobe + 3 frames (agnes-3.0-flash) + faster-whisper,
-  en eindmontage naar 720x1280 24fps met geel oplichtende woord-ondertiteling.
+AI-seriestudio Worker (CPU-only, geen GPU, geen Agnes AI)
+=========================================================
+Elke run pakt de eerste video in status (queued | voicing | rendering | checking),
+voert precies ÉÉN statusstap uit en stopt:
+  1. queued    -> voicing   (edge-tts per beat + 120ms stilte + WAV opslaan + beatduren)
+  2. voicing   -> rendering (faster-whisper woordtijden + chunked StageScene 30fps + voiceover mux)
+  3. rendering -> checking  (ffprobe resolutie/duur/audio, beginframes niet leeg, whisper-tijden)
+  4. checking  -> ready     (ffmpeg voice-over + optionele muziek -22 LUFS + gele ASS ondertiteling)
 """
 
 from __future__ import annotations
 
-import base64
-import difflib
+import asyncio
 import json
 import os
-import random
 import re
 import subprocess
 import sys
 import tempfile
 import time
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import edge_tts
 import requests
 
-AGNES_BASE = "https://apihub.agnes-ai.com"
-ALLOWED_CHAT_MODEL = "agnes-3.0-flash"
-ALLOWED_IMAGE_MODEL = "agnes-image-2.5-flash"
-ALLOWED_VIDEO_MODEL = "agnes-video-2.5-flash"
+from music_selector import resolve_background_music
+from render_frames import render_chunk_mp4
+
+FPS = 30
+GAP_SILENCE_SEC = 0.120
+MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
+MAX_CHUNK_SECONDS = 75.0
+RUN_SOFT_LIMIT_SECONDS = 16 * 60
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
-AGNES_API_KEY = os.environ.get("AGNES_API_KEY", "").strip()
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DIST_DIR = REPO_ROOT / "dist"
 
-VIDEO_SUBMIT_COOLDOWN_SEC = 65.0
-MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024  # ruim onder gratis Supabase 50 MB limiet
-POLL_MAX_SECONDS_PER_RUN = 8 * 60
-RUN_SOFT_LIMIT_SECONDS = 19 * 60  # stop ruim voor 25m GitHub timeout zodat status netjes bewaard blijft
+ALLOWED_POSES = {
+    "idle",
+    "arms_crossed",
+    "point",
+    "step_back",
+    "lean_in",
+    "walk_away",
+    "nod",
+    "hands_up",
+}
 
-_LAST_VIDEO_SUBMIT_TS = 0.0
 _WHISPER_MODEL = None
 
 
-class BillingError(RuntimeError):
-    """Wordt gegooid zodra Agnes een betaal-, tegoed- of betaald-model-fout teruggeeft."""
-
-
-class TransientApiError(RuntimeError):
-    """Tijdelijke 429/503 of netwerkfout."""
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-# ---------------- SUPABASE REST & STORAGE (SERVICE ROLE) ----------------
+# ---------------- SUPABASE REST & PRIVÉ STORAGE (SERVICE ROLE) ----------------
 
 def sb_headers(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     h = {
@@ -73,20 +67,15 @@ def sb_headers(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return h
 
 
+def _raise_sb_error(r: requests.Response, method: str, path: str) -> None:
+    if r.status_code >= 400:
+        table = path.split("?")[0]
+        raise RuntimeError(f"Supabase {method} '{table}' mislukt ({r.status_code}): {r.text[:400]}")
+
+
 def sb_get(path: str) -> Any:
     r = requests.get(f"{SUPABASE_URL}/rest/v1/{path}", headers=sb_headers(), timeout=30)
-    r.raise_for_status()
-    return r.json() if r.text else []
-
-
-def sb_post(path: str, payload: Any) -> Any:
-    r = requests.post(
-        f"{SUPABASE_URL}/rest/v1/{path}",
-        headers=sb_headers({"Prefer": "return=representation"}),
-        json=payload,
-        timeout=30,
-    )
-    r.raise_for_status()
+    _raise_sb_error(r, "GET", path)
     return r.json() if r.text else []
 
 
@@ -97,14 +86,25 @@ def sb_patch(path: str, payload: Any) -> Any:
         json=payload,
         timeout=30,
     )
-    r.raise_for_status()
+    _raise_sb_error(r, "PATCH", path)
     return r.json() if r.text else []
 
 
-def sb_upload_bytes(bucket: str, object_path: str, data: bytes, content_type: str) -> str:
+def sb_download_private(object_path: str, dest: Path) -> None:
+    headers = {"apikey": SUPABASE_SERVICE_KEY}
+    if SUPABASE_SERVICE_KEY.startswith("eyJ"):
+        headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_KEY}"
+    url = f"{SUPABASE_URL}/storage/v1/object/videos/{object_path.lstrip('/')}"
+    r = requests.get(url, headers=headers, timeout=180)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Storage download '{object_path}' mislukt ({r.status_code}): {r.text[:300]}")
+    dest.write_bytes(r.content)
+
+
+def sb_upload_private(object_path: str, data: bytes, content_type: str) -> str:
     if len(data) > MAX_STORAGE_FILE_BYTES:
         raise RuntimeError(
-            f"Bestand is {len(data) / (1024*1024):.1f} MB (limiet < 50 MB voor gratis Supabase)."
+            f"Bestand is {len(data) / (1024 * 1024):.1f} MB (limiet < 50 MB voor gratis Supabase)."
         )
     headers = {
         "apikey": SUPABASE_SERVICE_KEY,
@@ -113,254 +113,34 @@ def sb_upload_bytes(bucket: str, object_path: str, data: bytes, content_type: st
     }
     if SUPABASE_SERVICE_KEY.startswith("eyJ"):
         headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_KEY}"
+    clean_path = object_path.lstrip("/")
     r = requests.post(
-        f"{SUPABASE_URL}/storage/v1/object/{bucket}/{object_path}",
+        f"{SUPABASE_URL}/storage/v1/object/videos/{clean_path}",
         headers=headers,
         data=data,
         timeout=180,
     )
     if r.status_code >= 400:
-        raise RuntimeError(f"Storage upload mislukt ({r.status_code}): {r.text[:300]}")
-    return f"{SUPABASE_URL}/storage/v1/object/public/{bucket}/{object_path}"
+        raise RuntimeError(f"Storage upload '{clean_path}' mislukt ({r.status_code}): {r.text[:300]}")
+    return clean_path
 
 
-def sb_delete_storage_urls(urls: List[Optional[str]]) -> None:
-    grouped: Dict[str, List[str]] = {}
-    for u in urls:
-        if not u:
-            continue
-        m = re.search(r"/storage/v1/object/public/(refs|videos)/(.+)$", u)
-        if not m:
-            continue
-        bucket = m.group(1)
-        obj_path = m.group(2).split("?")[0]
-        grouped.setdefault(bucket, []).append(obj_path)
-
-    for bucket, paths in grouped.items():
-        if not paths:
-            continue
-        try:
-            requests.delete(
-                f"{SUPABASE_URL}/storage/v1/object/{bucket}",
-                headers=sb_headers(),
-                json={"prefixes": paths},
-                timeout=30,
-            )
-        except Exception as exc:
-            print(f"[Worker] Waarschuwing bij opschonen storage ({bucket}): {exc}")
-
-
-# ---------------- AGNES API HELPERS ----------------
-
-def agnes_headers() -> Dict[str, str]:
-    return {
-        "Authorization": f"Bearer {AGNES_API_KEY}",
-        "Content-Type": "application/json",
-    }
-
-
-def _check_agnes_response_errors(resp: requests.Response) -> None:
-    body_lower = (resp.text or "").lower()
-    billing_keywords = (
-        "insufficient_quota",
-        "insufficient balance",
-        "insufficient credit",
-        "payment required",
-        "billing",
-        "no credits",
-        "credit balance",
-        "upgrade your plan",
-        "paid tier",
-    )
-    if resp.status_code == 402 or any(k in body_lower for k in billing_keywords):
-        raise BillingError(
-            f"Agnes meldt een betaal-/tegoedmelding (HTTP {resp.status_code}). Serie is gepauzeerd."
-        )
-    if resp.status_code in (429, 503):
-        raise TransientApiError(f"Agnes tijdelijk bezet (HTTP {resp.status_code}).")
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Agnes API fout (HTTP {resp.status_code}): {resp.text[:400]}")
-
-
-def agnes_request_with_backoff(method: str, url: str, **kwargs: Any) -> Dict[str, Any]:
-    backoff = 65.0
-    for attempt in range(4):
-        try:
-            resp = requests.request(method, url, headers=agnes_headers(), timeout=120, **kwargs)
-            _check_agnes_response_errors(resp)
-            return resp.json()
-        except BillingError:
-            raise
-        except TransientApiError as err:
-            if attempt >= 3:
-                raise
-            print(f"[Worker] {err} — wacht {int(backoff)}s voor poging {attempt + 2}...")
-            time.sleep(backoff)
-            backoff *= 2.0
-    raise RuntimeError("Agnes aanroep mislukt na herhaalde pogingen.")
-
-
-def agnes_generate_image(prompt: str, ref_urls: Optional[List[str]] = None) -> bytes:
-    payload: Dict[str, Any] = {
-        "model": ALLOWED_IMAGE_MODEL,
-        "prompt": prompt,
-        "n": 1,
-    }
-    clean_refs = [u for u in (ref_urls or []) if u and u.startswith("http")]
-    if clean_refs:
-        payload["extra_body"] = {"image": clean_refs[:5]}
-
-    data = agnes_request_with_backoff(
-        "POST",
-        f"{AGNES_BASE}/v1/images/generations",
-        json=payload,
-    )
-    items = data.get("data") or []
-    if not items or not isinstance(items[0], dict):
-        raise RuntimeError(f"Onverwacht antwoord van {ALLOWED_IMAGE_MODEL}: {str(data)[:250]}")
-
-    first = items[0]
-    if first.get("url"):
-        img_resp = requests.get(first["url"], timeout=60)
-        img_resp.raise_for_status()
-        return img_resp.content
-    if first.get("b64_json"):
-        return base64.b64decode(first["b64_json"])
-    raise RuntimeError(f"Geen afbeelding gevonden in antwoord van {ALLOWED_IMAGE_MODEL}.")
-
-
-def agnes_submit_video(
-    prompt: str,
-    seconds: int,
-    seed: int,
-    image_urls: List[str],
-    audio_urls: List[str],
-) -> str:
-    global _LAST_VIDEO_SUBMIT_TS
-    elapsed = time.time() - _LAST_VIDEO_SUBMIT_TS
-    if _LAST_VIDEO_SUBMIT_TS > 0 and elapsed < VIDEO_SUBMIT_COOLDOWN_SEC:
-        wait_s = VIDEO_SUBMIT_COOLDOWN_SEC - elapsed
-        print(f"[Worker] Rate-limit bewaking: wacht {wait_s:.1f}s voor volgende video-aanvraag...")
-        time.sleep(wait_s)
-
-    sec_clamped = max(4, min(12, int(seconds)))
-    payload: Dict[str, Any] = {
-        "model": ALLOWED_VIDEO_MODEL,
-        "mode": "reference",
-        "size": "720P",
-        "aspect_ratio": "9:16",
-        "seconds": str(sec_clamped),
-        "seed": int(seed),
-        "images": [u for u in image_urls if u][:5],
-        "audios": [u for u in audio_urls if u][:3],
-        "prompt": prompt,
-    }
-    _LAST_VIDEO_SUBMIT_TS = time.time()
-    data = agnes_request_with_backoff("POST", f"{AGNES_BASE}/v1/videos", json=payload)
-
-    vid_id = data.get("id") or data.get("video_id") or (data.get("data") or {}).get("id")
-    if not vid_id:
-        raise RuntimeError(f"Geen video_id ontvangen van Agnes: {str(data)[:300]}")
-    return str(vid_id)
-
-
-def agnes_poll_video(video_id: str) -> Tuple[str, Optional[str], Optional[str]]:
-    """Retourneert (status, video_url, error_msg). Status: completed | failed | pending."""
-    url = f"{AGNES_BASE}/agnesapi"
-    data = agnes_request_with_backoff(
-        "GET",
-        url,
-        params={"video_id": video_id, "model_name": ALLOWED_VIDEO_MODEL},
-    )
-    raw_status = str(data.get("status") or (data.get("data") or {}).get("status") or "").lower()
-    if raw_status in ("completed", "succeeded", "done"):
-        out_url = data.get("url") or (data.get("data") or {}).get("url")
-        if not out_url:
-            return "failed", None, "Agnes status is completed maar veld 'url' ontbreekt."
-        return "completed", str(out_url), None
-    if raw_status in ("failed", "error", "cancelled"):
-        err_msg = str(data.get("error") or data.get("message") or "Agnes videogeneratie mislukt.")
-        if any(k in err_msg.lower() for k in ("billing", "payment", "credit", "quota", "paid")):
-            raise BillingError(err_msg)
-        return "failed", None, err_msg
-    return "pending", None, None
-
-
-def agnes_vision_qc(
-    frame_paths: List[Path],
-    reference_urls: List[str],
-    expected_desc: str,
-) -> Tuple[bool, str]:
-    """Stuurt 3 frames naar agnes-3.0-flash en valideert strikt het JSON-oordeel."""
-    content: List[Dict[str, Any]] = [
-        {
-            "type": "text",
-            "text": (
-                "You are a strict video QC inspector for a vertical 9:16 narrative series.\n"
-                "First come reference images of the character(s) and location. "
-                "Then come 3 frames extracted from the generated video clip.\n"
-                f"Expected scene: {expected_desc}\n\n"
-                "Check ALL four criteria strictly:\n"
-                "1. face_and_clothing_match: Character face and clothing clearly match the reference.\n"
-                "2. upright: Image is upright (not sideways/upside-down).\n"
-                "3. no_collage: Single cohesive scene (no split-screen, grid, or collage).\n"
-                "4. no_weird_hands_or_text: No severely deformed hands/limbs and no garbled on-screen text.\n\n"
-                "Respond ONLY with valid JSON matching this exact schema:\n"
-                '{"face_and_clothing_match": true, "upright": true, "no_collage": true, '
-                '"no_weird_hands_or_text": true, "approved": true, "reason": "short explanation in Dutch"}'
-            ),
-        }
-    ]
-    for r_url in reference_urls[:4]:
-        if r_url:
-            content.append({"type": "image_url", "image_url": {"url": r_url}})
-
-    for fp in frame_paths:
-        b64 = base64.b64encode(fp.read_bytes()).decode("ascii")
-        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
-
+def sb_delete_private(paths: List[Optional[str]]) -> None:
+    clean = sorted({p.lstrip("/") for p in paths if isinstance(p, str) and p.strip()})
+    if not clean:
+        return
     try:
-        data = agnes_request_with_backoff(
-            "POST",
-            f"{AGNES_BASE}/v1/chat/completions",
-            json={
-                "model": ALLOWED_CHAT_MODEL,
-                "messages": [{"role": "user", "content": content}],
-                "temperature": 0.1,
-            },
+        requests.delete(
+            f"{SUPABASE_URL}/storage/v1/object/videos",
+            headers=sb_headers(),
+            json={"prefixes": clean},
+            timeout=30,
         )
-    except BillingError:
-        raise
     except Exception as exc:
-        return False, f"Visuele controle mislukt ({exc})"
-
-    raw_text = ""
-    try:
-        raw_text = str(data["choices"][0]["message"]["content"]).strip()
-        raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
-        parsed = json.loads(raw_text)
-    except Exception as exc:
-        return False, f"Ongeldig JSON-controleantwoord van {ALLOWED_CHAT_MODEL}: {exc}"
-
-    required_bools = (
-        "face_and_clothing_match",
-        "upright",
-        "no_collage",
-        "no_weird_hands_or_text",
-        "approved",
-    )
-    if not isinstance(parsed, dict):
-        return False, "Controleantwoord is geen JSON-object."
-    for key in required_bools:
-        if key not in parsed or not isinstance(parsed[key], bool):
-            return False, f"Controleantwoord mist geldig boolean-veld '{key}'."
-
-    reason = str(parsed.get("reason") or "Geen reden opgegeven.")
-    ok = all(parsed[k] is True for k in required_bools)
-    return ok, reason
+        print(f"[Worker] Waarschuwing bij opruimen opslag: {exc}", flush=True)
 
 
-# ---------------- MEDIA & QC TOOLS (FFPROBE, FFMPEG, FASTER-WHISPER) ----------------
+# ---------------- FFPROBE / FFMPEG / TTS / WHISPER ----------------
 
 def run_cmd(cmd: List[str]) -> subprocess.CompletedProcess:
     proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -369,73 +149,94 @@ def run_cmd(cmd: List[str]) -> subprocess.CompletedProcess:
     return proc
 
 
-def ffprobe_video(mp4_path: Path) -> Tuple[int, int, float]:
+def ffprobe_info(media_path: Path) -> Dict[str, Any]:
     proc = run_cmd([
         "ffprobe", "-v", "error",
-        "-select_streams", "v:0",
-        "-show_entries", "stream=width,height",
+        "-show_entries", "stream=codec_type,width,height,r_frame_rate",
         "-show_entries", "format=duration",
         "-of", "json",
-        str(mp4_path),
+        str(media_path),
     ])
     info = json.loads(proc.stdout or "{}")
-    streams = info.get("streams") or [{}]
-    width = int(streams[0].get("width") or 0)
-    height = int(streams[0].get("height") or 0)
-    duration = float((info.get("format") or {}).get("duration") or 0.0)
-    return width, height, duration
+    streams = info.get("streams") or []
+    v_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    dur = float((info.get("format") or {}).get("duration") or 0.0)
+    return {
+        "width": int(v_stream.get("width") or 0) if v_stream else 0,
+        "height": int(v_stream.get("height") or 0) if v_stream else 0,
+        "has_audio": a_stream is not None,
+        "duration": dur,
+    }
 
 
-def extract_frames(mp4_path: Path, duration: float, out_dir: Path) -> List[Path]:
-    frames: List[Path] = []
-    ratios = (0.15, 0.50, 0.85)
-    for idx, r in enumerate(ratios):
-        ts = max(0.1, min(max(0.2, duration - 0.1), duration * r))
-        fp = out_dir / f"frame_{idx}.jpg"
-        run_cmd([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-ss", f"{ts:.2f}", "-i", str(mp4_path),
-            "-frames:v", "1", "-q:v", "3", str(fp),
-        ])
-        if fp.exists():
-            frames.append(fp)
-    return frames
+def check_initial_frames_not_blank(mp4_path: Path) -> Tuple[bool, float]:
+    """Controleert de eerste 15 frames via signalstats (YMAX >= 35 bewijst zichtbare vector/tekst)."""
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-v", "error",
+            "-i", str(mp4_path),
+            "-vf", "select='lt(n,15)',signalstats,metadata=mode=print:file=-",
+            "-frames:v", "15",
+            "-an", "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    combined_out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    ymax_vals = [
+        float(m.group(1))
+        for m in re.finditer(r"lavfi\.signalstats\.YMAX=([0-9.]+)", combined_out)
+    ]
+    if not ymax_vals:
+        return False, 0.0
+    min_ymax = min(ymax_vals[:5])
+    return min_ymax >= 35.0, min_ymax
+
+
+async def _tts_to_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> None:
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+    await comm.save(str(out_mp3))
+
+
+def generate_beat_tts_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> None:
+    for attempt in range(3):
+        try:
+            asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3))
+            if out_mp3.exists() and out_mp3.stat().st_size > 0:
+                return
+        except Exception as exc:
+            if attempt >= 2:
+                raise RuntimeError(f"edge-tts mislukt: {exc}") from exc
+            time.sleep(2.0 * (attempt + 1))
+    raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
 
 
 def get_whisper_model():
     global _WHISPER_MODEL
     if _WHISPER_MODEL is None:
         from faster_whisper import WhisperModel
-        print("[Worker] faster-whisper (base, CPU int8) laden...")
+        print("[Worker] faster-whisper (base, CPU int8) laden...", flush=True)
         _WHISPER_MODEL = WhisperModel("base", device="cpu", compute_type="int8")
     return _WHISPER_MODEL
 
 
-def transcribe_and_compare(
-    mp4_path: Path,
-    expected_dialogue: str,
-    work_dir: Path,
-) -> Tuple[bool, str, float, List[Dict[str, Any]]]:
-    wav_path = work_dir / "audio_qc.wav"
-    proc = subprocess.run(
-        [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(mp4_path), "-vn", "-ac", "1", "-ar", "16000", str(wav_path),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0 or not wav_path.exists():
-        if not expected_dialogue.strip():
-            return True, "", 1.0, []
-        return False, "", 0.0, []
-
+def run_whisper_timestamps(wav_path: Path, voice_name: str) -> List[Dict[str, Any]]:
     model = get_whisper_model()
-    segments, _ = model.transcribe(str(wav_path), word_timestamps=True, vad_filter=True)
+    lang: Optional[str] = None
+    if voice_name.startswith("nl-"):
+        lang = "nl"
+    elif voice_name.startswith("en-"):
+        lang = "en"
+
+    segments, _ = model.transcribe(
+        str(wav_path),
+        language=lang,
+        word_timestamps=True,
+        vad_filter=False,
+    )
     words_out: List[Dict[str, Any]] = []
-    texts: List[str] = []
     for seg in segments:
-        texts.append((seg.text or "").strip())
         for w in (seg.words or []):
             tok = (w.word or "").strip()
             if tok:
@@ -444,20 +245,7 @@ def transcribe_and_compare(
                     "start": round(float(w.start), 3),
                     "end": round(float(w.end), 3),
                 })
-
-    transcript = re.sub(r"\s+", " ", " ".join(texts)).strip()
-    if not expected_dialogue.strip():
-        return True, transcript, 1.0, words_out
-
-    norm_exp = re.findall(r"[a-z0-9à-ÿ']+", expected_dialogue.lower())
-    norm_got = re.findall(r"[a-z0-9à-ÿ']+", transcript.lower())
-    if not norm_got:
-        return False, transcript, 0.0, words_out
-
-    seq_ratio = difflib.SequenceMatcher(None, norm_exp, norm_got).ratio()
-    overlap = len(set(norm_exp) & set(norm_got)) / max(1, len(set(norm_exp)))
-    score = round(max(seq_ratio, overlap), 3)
-    return score >= 0.45, transcript, score, words_out
+    return words_out
 
 
 def format_ass_time(sec: float) -> str:
@@ -468,17 +256,25 @@ def format_ass_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def build_karaoke_ass_from_words(words: List[Dict[str, Any]]) -> str:
-    header = """[Script Info]
+def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
+    is_vert = fmt != "16:9"
+    res_x = 1080 if is_vert else 1920
+    res_y = 1920 if is_vert else 1080
+    font_size = 64 if is_vert else 56
+    margin_lr = 68 if is_vert else 140
+    margin_v = 270 if is_vert else 88
+
+    # #F4E34A in ASS BGR-volgorde = &H004AE3F4&
+    header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 720
-PlayResY: 1280
+PlayResX: {res_x}
+PlayResY: {res_y}
 WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,46,&H00FFFFFF,&H0000E5FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3.5,1.5,2,42,42,175,1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H004AE3F4&,&H0007080C&,&H96000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,{margin_lr},{margin_lr},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -486,596 +282,575 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not words:
         return header
 
+    # Normaliseer woordtijden strikt monotoon (geen dubbele regels of flikker-gaten)
+    norm: List[Dict[str, Any]] = []
+    prev_end = 0.0
+    for w in words:
+        tok = str(w.get("word") or "").replace("{", "").replace("}", "").strip()
+        if not tok:
+            continue
+        st = max(prev_end, float(w.get("start") or 0.0))
+        en = max(st + 0.08, float(w.get("end") or (st + 0.12)))
+        norm.append({"word": tok, "start": st, "end": en})
+        prev_end = en
+
+    if not norm:
+        return header
+
     lines: List[str] = []
-    chunks = [words[i : i + 4] for i in range(0, len(words), 4)]
-    for chunk in chunks:
-        for active_idx, active_word in enumerate(chunk):
-            st = float(active_word["start"])
-            en = max(st + 0.12, float(active_word["end"]))
-            rendered: List[str] = []
+    chunks = [norm[i: i + 3] for i in range(0, len(norm), 3)]
+    for c_idx, chunk in enumerate(chunks):
+        next_chunk_start = chunks[c_idx + 1][0]["start"] if c_idx + 1 < len(chunks) else chunk[-1]["end"] + 0.20
+        for active_idx, active_w in enumerate(chunk):
+            st = active_w["start"]
+            if active_idx + 1 < len(chunk):
+                # Houd frase ononderbroken zichtbaar tot het volgende woord in dit blok start
+                en = max(st + 0.08, chunk[active_idx + 1]["start"])
+            else:
+                # Houd laatste woord van blok iets langer staan tot volgende blok (max 0.35s extra)
+                en = min(next_chunk_start, active_w["end"] + 0.35)
+                en = max(st + 0.08, en)
+
+            parts: List[str] = []
             for j, w in enumerate(chunk):
-                tok = str(w["word"]).replace("{", "").replace("}", "")
+                tok = w["word"]
                 if j == active_idx:
-                    rendered.append(f"{{\\c&H0000E5FF&}}{tok}{{\\c&H00FFFFFF&}}")
+                    parts.append(f"{{\\c&H004AE3F4&}}{tok}{{\\c&H00FFFFFF&}}")
                 else:
-                    rendered.append(tok)
+                    parts.append(tok)
             lines.append(
-                f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},Default,,0,0,0,,{' '.join(rendered)}"
+                f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},Default,,0,0,0,,{' '.join(parts)}"
             )
     return header + "\n".join(lines) + "\n"
 
 
-# ---------------- TAAKVERWERKERS (STAP 1 & 2) ----------------
-
-def handle_billing_pause(series_list: List[Dict[str, Any]], episode_id: Optional[str], err_msg: str) -> None:
-    print(f"[Worker] BETAALMELDING GEDETECTEERD: {err_msg}")
-    for ser in series_list:
-        sb_patch(f"series?id=eq.{ser['id']}", {
-            "is_paused": True,
-            "test_status": "failed" if ser.get("test_status") in ("queued", "running") else ser.get("test_status"),
-            "test_error": err_msg[:800],
-        })
-    if episode_id:
-        sb_patch(f"episodes?id=eq.{episode_id}", {
-            "status": "paused",
-            "error_message": err_msg[:800],
-        })
-
-
-def process_character_refs(user_id: str) -> int:
-    rows = sb_get(f"characters?user_id=eq.{user_id}&status=eq.ref_requested&order=created_at.asc")
-    count = 0
-    for c in rows:
-        cid = c["id"]
-        print(f"[Worker] Schoon referentiebeeld maken voor personage '{c['name']}'...")
-        sb_patch(f"characters?id=eq.{cid}", {"status": "ref_generating", "error_message": None})
-        try:
-            photos = [u for u in (c.get("photo_urls") or []) if isinstance(u, str) and u.startswith("http")]
-            if not photos:
-                raise RuntimeError("Geen geüploade foto's gevonden bij dit personage.")
-            prompt = (
-                "Clean full-body and clear upper-body character reference sheet on a neutral light gray studio background, "
-                "sharp facial likeness matching the input photos, natural studio lighting, photorealistic. "
-                f"Character: {c['name']}, age {c.get('age') or 'adult'}. "
-                f"Appearance: {c.get('appearance') or ''}. "
-                f"Fixed clothing: {c.get('fixed_clothing') or ''}. "
-                "No text, no labels, single person standing naturally."
-            )
-            img_bytes = agnes_generate_image(prompt, photos)
-            ref_url = sb_upload_bytes(
-                "refs",
-                f"{user_id}/characters/clean/{cid}_{int(time.time())}.jpg",
-                img_bytes,
-                "image/jpeg",
-            )
-            sb_patch(f"characters?id=eq.{cid}", {
-                "reference_image_url": ref_url,
-                "status": "ref_ready",
-                "error_message": None,
-            })
-            count += 1
-        except BillingError:
-            sb_patch(f"characters?id=eq.{cid}", {"status": "error", "error_message": "Betaalmelding ontvangen van Agnes."})
-            raise
-        except Exception as exc:
-            print(f"[Worker] Fout bij personage '{c['name']}': {exc}")
-            sb_patch(f"characters?id=eq.{cid}", {"status": "error", "error_message": str(exc)[:600]})
-    return count
-
-
-def process_location_refs(user_id: str) -> int:
-    rows = sb_get(f"locations?user_id=eq.{user_id}&status=eq.ref_requested&order=created_at.asc")
-    count = 0
-    for loc in rows:
-        lid = loc["id"]
-        print(f"[Worker] Referentiebeeld maken voor locatie '{loc['name']}'...")
-        sb_patch(f"locations?id=eq.{lid}", {"status": "ref_generating", "error_message": None})
-        try:
-            prompt = (
-                "Vertical 9:16 photorealistic empty film location establishing background plate, cinematic lighting, "
-                "no people in foreground, no text or watermarks. "
-                f"Location '{loc['name']}': {loc.get('description') or loc['name']}."
-            )
-            img_bytes = agnes_generate_image(prompt, None)
-            ref_url = sb_upload_bytes(
-                "refs",
-                f"{user_id}/locations/{lid}_{int(time.time())}.jpg",
-                img_bytes,
-                "image/jpeg",
-            )
-            sb_patch(f"locations?id=eq.{lid}", {
-                "reference_image_url": ref_url,
-                "status": "ready",
-                "error_message": None,
-            })
-            count += 1
-        except BillingError:
-            sb_patch(f"locations?id=eq.{lid}", {"status": "error", "error_message": "Betaalmelding ontvangen van Agnes."})
-            raise
-        except Exception as exc:
-            print(f"[Worker] Fout bij locatie '{loc['name']}': {exc}")
-            sb_patch(f"locations?id=eq.{lid}", {"status": "error", "error_message": str(exc)[:600]})
-    return count
-
-
-def build_shot_prompt_and_refs(
-    shot: Dict[str, Any],
-    chars_by_id: Dict[str, Dict[str, Any]],
-    locs_by_id: Dict[str, Dict[str, Any]],
-) -> Tuple[str, List[str], List[str]]:
-    """Bouwt exact Agnes reference-prompt met <Picture N>, <Audio 1>, vaste tekst & dialoog in aanhalingstekens."""
-    images: List[str] = []
-    pic_notes: List[str] = []
-
-    char_ids = [str(x) for x in (shot.get("character_ids") or [])][:2]
-    speaker_id = str(shot.get("speaker_character_id") or "")
-    if speaker_id and speaker_id not in char_ids:
-        char_ids = [speaker_id] + char_ids[:1]
-
-    for cid in char_ids:
-        ch = chars_by_id.get(cid)
-        if not ch or not ch.get("reference_image_url"):
+def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw_beats, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for b in raw_beats:
+        if not isinstance(b, dict):
             continue
-        images.append(ch["reference_image_url"])
-        idx = len(images)
-        pic_notes.append(
-            f"<Picture {idx}> is {ch['name']} (appearance: {ch.get('appearance', '')}; "
-            f"fixed clothing: {ch.get('fixed_clothing', '')})"
-        )
+        say = str(b.get("say") or "").strip()
+        title_words = re.sub(r"\s+", " ", str(b.get("title") or "").upper().strip()).split(" ")
+        title = " ".join([w for w in title_words if w][:4])
 
-    loc_id = str(shot.get("location_id") or "")
-    loc = locs_by_id.get(loc_id)
-    if loc and loc.get("reference_image_url") and len(images) < 5:
-        images.append(loc["reference_image_url"])
-        idx = len(images)
-        pic_notes.append(f"<Picture {idx}> is the setting ({loc['name']}: {loc.get('description', '')})")
+        raw_figs = b.get("figures") if isinstance(b.get("figures"), list) else []
+        figs: List[Dict[str, str]] = []
+        for idx, f in enumerate(raw_figs[:2]):
+            if not isinstance(f, dict):
+                continue
+            pose = str(f.get("pose") or "idle")
+            if pose not in ALLOWED_POSES:
+                pose = "idle"
+            at = str(f.get("at") or "center")
+            if at not in ("left", "center", "right"):
+                at = "center"
+            who = "b" if f.get("who") == "b" else ("b" if idx == 1 else "a")
+            figs.append({"who": who, "pose": pose, "at": at})
+        if not figs:
+            figs = [{"who": "a", "pose": "idle", "at": "center"}]
 
-    audios: List[str] = []
-    audio_note = ""
-    speaker_char = chars_by_id.get(speaker_id)
-    if speaker_char and speaker_char.get("voice_sample_url"):
-        audios.append(speaker_char["voice_sample_url"])
-        audio_note = f"Use <Audio 1> exclusively as the voice of {speaker_char['name']}."
-
-    dialogue = str(shot.get("dialogue") or "").strip()
-    speech_part = f'{shot.get("speaker_name") or "The character"} speaks clearly: "{dialogue}".' if dialogue else "Silent emotional reaction shot, no spoken dialogue."
-
-    prompt = (
-        f"Photorealistic 9:16 live-action vertical film shot. "
-        f"{' '.join(pic_notes)}. "
-        f"Camera: {shot.get('camera') or 'medium shot'}. "
-        f"Action: {shot.get('action') or 'natural expressive movement'}. "
-        f"{speech_part} {audio_note} "
-        "Keep faces and fixed clothing identical to the reference pictures, upright framing, no on-screen text or subtitles."
-    ).strip()
-
-    return prompt, images, audios
+        item: Dict[str, Any] = {"say": say, "figures": figs, "title": title}
+        arrow = b.get("arrow")
+        if isinstance(arrow, dict) and arrow.get("from") in ("a", "b") and arrow.get("to") in ("a", "b"):
+            item["arrow"] = {"from": arrow["from"], "to": arrow["to"]}
+        out.append(item)
+    return out
 
 
-def process_single_shot(
-    shot: Dict[str, Any],
-    chars_by_id: Dict[str, Dict[str, Any]],
-    locs_by_id: Dict[str, Dict[str, Any]],
-    run_start_ts: float,
-) -> bool:
-    """Verwerkt 1 shot hervatbaar. Retourneert True als het shot afgerond (approved/manual_review/error) is."""
-    sid = shot["id"]
-    uid = shot["user_id"]
-    status = shot["status"]
+def compute_frame_chunks(beat_durations: List[float]) -> List[Dict[str, int]]:
+    """Verdeelt beats in chunk-blokken van max ~60-75s zodat lange video's hervatbaar blijven."""
+    cum_sec = 0.0
+    prev_end_frame = 0
+    beat_ranges: List[Tuple[int, int, float]] = []
+    for dur in beat_durations:
+        cum_sec += dur
+        end_frame = max(prev_end_frame + 1, round(cum_sec * FPS))
+        beat_ranges.append((prev_end_frame, end_frame, dur))
+        prev_end_frame = end_frame
 
-    if status in ("approved", "manual_review"):
-        return True
+    chunks: List[Dict[str, int]] = []
+    cur_start_beat = 0
+    cur_start_frame = beat_ranges[0][0]
+    cur_dur = 0.0
 
-    prompt, images, audios = build_shot_prompt_and_refs(shot, chars_by_id, locs_by_id)
-
-    # 1. Nog niet ingediend -> submit bij Agnes (max 1 per 65s)
-    if status in ("pending", "rejected"):
-        if not images:
-            sb_patch(f"shots?id=eq.{sid}", {
-                "status": "error",
-                "error_message": "Minimaal 1 referentiebeeld vereist voor reference-mode.",
+    for idx, (sf, ef, dur) in enumerate(beat_ranges):
+        if idx > cur_start_beat and (cur_dur + dur) > MAX_CHUNK_SECONDS:
+            chunks.append({
+                "index": len(chunks),
+                "start_beat": cur_start_beat,
+                "end_beat": idx - 1,
+                "start_frame": cur_start_frame,
+                "end_frame": sf,
             })
-            return True
+            cur_start_beat = idx
+            cur_start_frame = sf
+            cur_dur = dur
+        else:
+            cur_dur += dur
 
-        vid_id = agnes_submit_video(
-            prompt=prompt,
-            seconds=int(shot.get("seconds") or 5),
-            seed=int(shot.get("seed") or 42),
-            image_urls=images,
-            audio_urls=audios,
-        )
-        sb_patch(f"shots?id=eq.{sid}", {
-            "prompt_used": prompt,
-            "agnes_video_id": vid_id,
-            "status": "submitted",
-            "error_message": None,
-        })
-        shot["agnes_video_id"] = vid_id
-        shot["status"] = "submitted"
-        status = "submitted"
-
-    # 2. Polling op opgeslagen agnes_video_id
-    if status in ("submitted", "polling"):
-        vid_id = shot.get("agnes_video_id")
-        if not vid_id:
-            sb_patch(f"shots?id=eq.{sid}", {"status": "pending"})
-            return False
-
-        sb_patch(f"shots?id=eq.{sid}", {"status": "polling"})
-        poll_deadline = min(time.time() + POLL_MAX_SECONDS_PER_RUN, run_start_ts + RUN_SOFT_LIMIT_SECONDS)
-        out_url: Optional[str] = None
-
-        while time.time() < poll_deadline:
-            p_status, p_url, p_err = agnes_poll_video(vid_id)
-            if p_status == "completed" and p_url:
-                out_url = p_url
-                break
-            if p_status == "failed":
-                attempts = int(shot.get("attempts") or 0) + 1
-                next_status = "manual_review" if attempts >= 3 else "pending"
-                sb_patch(f"shots?id=eq.{sid}", {
-                    "attempts": attempts,
-                    "seed": random.randint(10000, 99999),
-                    "agnes_video_id": None,
-                    "status": next_status,
-                    "error_message": p_err,
-                })
-                return next_status == "manual_review"
-            time.sleep(12)
-
-        if not out_url:
-            # Tijdlimiet voor deze run bereikt; volgende run hervat direct met opgeslagen agnes_video_id!
-            print(f"[Worker] Shot {shot['sort_order']} nog bezig bij Agnes (video_id={vid_id}); volgende run hervat.")
-            return False
-
-        # Download & sla direct op in Supabase
-        dl = requests.get(out_url, timeout=180)
-        dl.raise_for_status()
-        vid_bytes = dl.content
-        attempts = int(shot.get("attempts") or 0)
-        stored_url = sb_upload_bytes(
-            "videos",
-            f"{uid}/shots/{sid}_a{attempts}_{int(time.time())}.mp4",
-            vid_bytes,
-            "video/mp4",
-        )
-        sb_patch(f"shots?id=eq.{sid}", {
-            "video_url": stored_url,
-            "status": "checking",
-            "error_message": None,
-        })
-        shot["video_url"] = stored_url
-        status = "checking"
-
-    # 3. Kwaliteitscontrole: ffprobe + 3 frames via agnes-3.0-flash + faster-whisper
-    if status == "checking":
-        v_url = shot.get("video_url")
-        if not v_url:
-            sb_patch(f"shots?id=eq.{sid}", {"status": "pending", "agnes_video_id": None})
-            return False
-
-        with tempfile.TemporaryDirectory(prefix="qc_") as tmp:
-            work = Path(tmp)
-            mp4_path = work / "shot.mp4"
-            dl = requests.get(v_url, timeout=180)
-            dl.raise_for_status()
-            mp4_path.write_bytes(dl.content)
-
-            w, h, dur = ffprobe_video(mp4_path)
-            target_sec = float(shot.get("seconds") or 5)
-            ffprobe_ok = (w == 720 and h == 1280 and abs(dur - target_sec) <= 1.5)
-
-            frames = extract_frames(mp4_path, dur, work)
-            thumb_url = None
-            if frames:
-                thumb_url = sb_upload_bytes(
-                    "refs",
-                    f"{uid}/thumbs/{sid}.jpg",
-                    frames[len(frames) // 2].read_bytes(),
-                    "image/jpeg",
-                )
-
-            expected_desc = (
-                f"Character(s): {', '.join((chars_by_id.get(str(c), {}).get('name', '') for c in (shot.get('character_ids') or [])))} "
-                f"at {shot.get('location_name', '')}. Action: {shot.get('action', '')}."
-            )
-            vision_ok, vision_reason = agnes_vision_qc(frames, images, expected_desc)
-
-            whisper_ok, transcript, word_ratio, words_ts = transcribe_and_compare(
-                mp4_path, str(shot.get("dialogue") or ""), work
-            )
-
-            all_ok = ffprobe_ok and vision_ok and whisper_ok
-            reasons: List[str] = []
-            if not ffprobe_ok:
-                reasons.append(f"ffprobe afwijkend ({w}x{h}, {dur:.1f}s i.p.v. 720x1280 {target_sec}s)")
-            if not vision_ok:
-                reasons.append(f"Beeld afgekeurd: {vision_reason}")
-            if not whisper_ok:
-                reasons.append(f"Spraak komt onvoldoende overeen ({int(word_ratio * 100)}%)")
-
-            qc_payload = {
-                "ffprobe_ok": ffprobe_ok,
-                "width": w,
-                "height": h,
-                "duration": round(dur, 2),
-                "vision_ok": vision_ok,
-                "vision_reason": vision_reason,
-                "whisper_ok": whisper_ok,
-                "transcript": transcript,
-                "word_match_ratio": word_ratio,
-                "words": words_ts,
-                "thumb_url": thumb_url,
-                "reason": "Goedgekeurd op formaat, beeld en spraak." if all_ok else " · ".join(reasons),
-            }
-
-            if all_ok:
-                sb_patch(f"shots?id=eq.{sid}", {
-                    "qc_result": qc_payload,
-                    "status": "approved",
-                    "error_message": None,
-                })
-                return True
-
-            attempts = int(shot.get("attempts") or 0) + 1
-            if attempts >= 3:
-                sb_patch(f"shots?id=eq.{sid}", {
-                    "attempts": attempts,
-                    "qc_result": qc_payload,
-                    "status": "manual_review",
-                    "error_message": qc_payload["reason"],
-                })
-                return True
-
-            # Nieuwe seed voor herkansing
-            sb_patch(f"shots?id=eq.{sid}", {
-                "attempts": attempts,
-                "seed": random.randint(10000, 99999),
-                "agnes_video_id": None,
-                "qc_result": qc_payload,
-                "status": "pending",
-                "error_message": qc_payload["reason"],
-            })
-            return False
-
-    return False
+    chunks.append({
+        "index": len(chunks),
+        "start_beat": cur_start_beat,
+        "end_beat": len(beat_ranges) - 1,
+        "start_frame": cur_start_frame,
+        "end_frame": beat_ranges[-1][1],
+    })
+    return chunks
 
 
-def mount_episode_video(
-    ep: Dict[str, Any],
-    shots: List[Dict[str, Any]],
-    series_row: Optional[Dict[str, Any]],
-) -> None:
-    """Monteert goedgekeurde shots tot 720x1280 24fps met geel oplichtende karaoke-ondertiteling en optionele muziek."""
-    ep_id = ep["id"]
-    uid = ep["user_id"]
-    print(f"[Worker] Monteren van '{ep['title']}' ({len(shots)} shots)...")
-    sb_patch(f"episodes?id=eq.{ep_id}", {"status": "mounting"})
+# ---------------- STAPPEN (ÉÉN STAP PER RUN) ----------------
 
-    with tempfile.TemporaryDirectory(prefix="mount_") as tmp:
+def step_voicing(video: Dict[str, Any]) -> None:
+    vid = video["id"]
+    uid = video["user_id"]
+    beats = sanitize_beats(video.get("beats"))
+    if not beats or any(not b["say"] for b in beats):
+        raise RuntimeError("Elke beat moet een geldige zin bevatten voordat voicing kan starten.")
+
+    tempo = str(video.get("tempo") or "normaal")
+    rate_str = "-12%" if tempo == "rustig" else ("+14%" if tempo == "snel" else "+0%")
+    voice = str(video.get("voice") or "nl-NL-FennaNeural").strip() or "nl-NL-FennaNeural"
+
+    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats inspreken met {voice} ({rate_str})...", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="vo_") as tmp:
         work = Path(tmp)
-        normalized_clips: List[Path] = []
-        all_words: List[Dict[str, Any]] = []
-        t_offset = 0.0
-        old_shot_urls: List[Optional[str]] = []
+        silence_wav = work / "silence_120ms.wav"
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={GAP_SILENCE_SEC:.3f}",
+            "-c:a", "pcm_s16le", str(silence_wav),
+        ])
 
-        for idx, sh in enumerate(sorted(shots, key=lambda x: x["sort_order"])):
-            v_url = sh.get("video_url")
-            if not v_url:
-                raise RuntimeError(f"Shot {sh['sort_order']} mist een videobestand.")
-            old_shot_urls.append(v_url)
-            raw_mp4 = work / f"raw_{idx}.mp4"
-            dl = requests.get(v_url, timeout=180)
-            dl.raise_for_status()
-            raw_mp4.write_bytes(dl.content)
+        concat_parts: List[Path] = []
+        beat_durations: List[float] = []
 
-            norm_mp4 = work / f"norm_{idx}.mp4"
+        for idx, beat in enumerate(beats):
+            mp3_p = work / f"beat_{idx:03d}.mp3"
+            wav_p = work / f"beat_{idx:03d}.wav"
+            generate_beat_tts_mp3(beat["say"], voice, rate_str, mp3_p)
             run_cmd([
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(raw_mp4),
-                "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,setsar=1",
-                "-af", "aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=9",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "128k",
-                str(norm_mp4),
+                "-i", str(mp3_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_p),
             ])
-            normalized_clips.append(norm_mp4)
-            _, _, clip_dur = ffprobe_video(norm_mp4)
+            info = ffprobe_info(wav_p)
+            speech_dur = info["duration"]
+            if speech_dur <= 0:
+                raise RuntimeError(f"Beat {idx + 1} leverde een audio-duur van 0s op.")
 
-            qc = sh.get("qc_result") or {}
-            for w in (qc.get("words") or []):
-                all_words.append({
-                    "word": w["word"],
-                    "start": round(float(w["start"]) + t_offset, 3),
-                    "end": round(float(w["end"]) + t_offset, 3),
-                })
-            t_offset += clip_dur
+            concat_parts.append(wav_p)
+            if idx < len(beats) - 1:
+                concat_parts.append(silence_wav)
+                beat_durations.append(round(speech_dur + GAP_SILENCE_SEC, 4))
+            else:
+                beat_durations.append(round(speech_dur, 4))
 
-        concat_txt = work / "concat.txt"
-        concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in normalized_clips), encoding="utf-8")
-        stitched_mp4 = work / "stitched.mp4"
+        concat_txt = work / "vo_concat.txt"
+        concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
+        vo_wav = work / "voiceover.wav"
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-            "-c:v", "copy", "-c:a", "copy", str(stitched_mp4),
+            "-c:a", "pcm_s16le", str(vo_wav),
         ])
 
-        mixed_mp4 = work / "mixed.mp4"
-        music_url = (series_row or {}).get("music_url")
-        if music_url and str(music_url).startswith("http"):
-            bgm_path = work / "bgm_input"
-            m_dl = requests.get(music_url, timeout=60)
-            m_dl.raise_for_status()
-            bgm_path.write_bytes(m_dl.content)
+        vo_dur = ffprobe_info(vo_wav)["duration"]
+        vo_path = sb_upload_private(
+            f"{uid}/{vid}/voiceover.wav",
+            vo_wav.read_bytes(),
+            "audio/wav",
+        )
+
+        sb_patch(f"explainer_videos?id=eq.{vid}", {
+            "beat_durations": beat_durations,
+            "voiceover_path": vo_path,
+            "voiceover_duration": round(vo_dur, 3),
+            "last_completed_step": "voicing",
+            "status": "voicing",
+            "error_message": None,
+        })
+        print(f"[Worker] Voicing afgerond ({vo_dur:.2f}s).", flush=True)
+
+
+def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
+    vid = video["id"]
+    uid = video["user_id"]
+    vo_path = video.get("voiceover_path")
+    if not vo_path:
+        raise RuntimeError("Voice-over WAV ontbreekt; zet video terug naar 'queued'.")
+
+    beats = sanitize_beats(video.get("beats"))
+    beat_durations = [float(x) for x in (video.get("beat_durations") or [])]
+    if len(beat_durations) != len(beats):
+        raise RuntimeError("Beatduren komen niet overeen met aantal beats.")
+
+    fmt = "16:9" if video.get("format") == "16:9" else "9:16"
+    tempo = str(video.get("tempo") or "normaal")
+    voice = str(video.get("voice") or "nl-NL-FennaNeural")
+
+    print(f"[Worker] Stap 2 (voicing -> rendering): woordtijden + {fmt} 30fps renderen...", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="ren_") as tmp:
+        work = Path(tmp)
+        vo_wav = work / "voiceover.wav"
+        sb_download_private(vo_path, vo_wav)
+
+        whisper_words = video.get("whisper_words") or []
+        if not isinstance(whisper_words, list) or len(whisper_words) == 0:
+            whisper_words = run_whisper_timestamps(vo_wav, voice)
+            sb_patch(f"explainer_videos?id=eq.{vid}", {"whisper_words": whisper_words})
+            print(f"[Worker] faster-whisper gereed: {len(whisper_words)} woordtijden opgeslagen.", flush=True)
+
+        chunks_plan = compute_frame_chunks(beat_durations)
+        progress = video.get("render_progress") if isinstance(video.get("render_progress"), dict) else {}
+        done_chunks: List[Dict[str, Any]] = list(progress.get("chunks") or [])
+        done_indices = {int(c["index"]) for c in done_chunks if "index" in c}
+
+        for chunk in chunks_plan:
+            idx = chunk["index"]
+            if idx in done_indices:
+                continue
+
+            if (time.time() - run_start_ts) >= RUN_SOFT_LIMIT_SECONDS:
+                print(
+                    f"[Worker] Run-tijdslimiet bereikt na {len(done_chunks)}/{len(chunks_plan)} chunks; volgende run gaat verder.",
+                    flush=True,
+                )
+                return
+
+            print(
+                f"[Worker] Render chunk {idx + 1}/{len(chunks_plan)} (frames {chunk['start_frame']}..{chunk['end_frame']})...",
+                flush=True,
+            )
+            chunk_mp4 = work / f"chunk_{idx:03d}.mp4"
+            render_chunk_mp4(
+                dist_dir=DIST_DIR,
+                fmt=fmt,
+                beats=beats,
+                tempo=tempo,
+                beat_durations=beat_durations,
+                start_frame=chunk["start_frame"],
+                end_frame=chunk["end_frame"],
+                out_mp4=chunk_mp4,
+            )
+            remote_chunk = sb_upload_private(
+                f"{uid}/{vid}/chunks/chunk_{idx:03d}.mp4",
+                chunk_mp4.read_bytes(),
+                "video/mp4",
+            )
+            done_chunks.append({
+                "index": idx,
+                "path": remote_chunk,
+                "start_beat": chunk["start_beat"],
+                "end_beat": chunk["end_beat"],
+            })
+            done_chunks.sort(key=lambda c: int(c["index"]))
+            sb_patch(f"explainer_videos?id=eq.{vid}", {
+                "render_progress": {
+                    "chunks": done_chunks,
+                    "completed_chunks": len(done_chunks),
+                    "total_chunks": len(chunks_plan),
+                }
+            })
+
+        # Alle chunks gereed -> samenvoegen + voice-over eraan koppelen
+        local_chunks: List[Path] = []
+        for c in sorted(done_chunks, key=lambda x: int(x["index"])):
+            lp = work / f"dl_chunk_{int(c['index']):03d}.mp4"
+            sb_download_private(c["path"], lp)
+            local_chunks.append(lp)
+
+        if len(local_chunks) == 1:
+            stitched_silent = local_chunks[0]
+        else:
+            concat_txt = work / "chunks_concat.txt"
+            concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in local_chunks), encoding="utf-8")
+            stitched_silent = work / "stitched_silent.mp4"
             run_cmd([
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(stitched_mp4),
-                "-stream_loop", "-1", "-i", str(bgm_path),
-                "-filter_complex",
-                "[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.14[bg];"
-                "[0:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[voice][sc];"
-                "[bg][sc]sidechaincompress=threshold=0.02:ratio=5:attack=40:release=350[bgduck];"
-                "[voice][bgduck]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-                "-map", "0:v:0", "-map", "[aout]",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
-                str(mixed_mp4),
+                "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                "-c", "copy", str(stitched_silent),
             ])
-        else:
-            mixed_mp4 = stitched_mp4
 
-        ass_path = work / "subs.ass"
-        ass_path.write_text(build_karaoke_ass_from_words(all_words), encoding="utf-8")
-
-        final_mp4 = work / "final.mp4"
+        rendered_mp4 = work / "rendered.mp4"
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(mixed_mp4),
-            "-vf", f"ass='{ass_path.as_posix()}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p",
-            "-c:a", "copy", "-movflags", "+faststart",
+            "-i", str(stitched_silent), "-i", str(vo_wav),
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+            str(rendered_mp4),
+        ])
+
+        rendered_path = sb_upload_private(
+            f"{uid}/{vid}/rendered.mp4",
+            rendered_mp4.read_bytes(),
+            "video/mp4",
+        )
+        sb_patch(f"explainer_videos?id=eq.{vid}", {
+            "rendered_video_path": rendered_path,
+            "last_completed_step": "rendering",
+            "status": "rendering",
+            "error_message": None,
+        })
+        print("[Worker] Rendering afgerond.", flush=True)
+
+
+def step_checking(video: Dict[str, Any]) -> None:
+    vid = video["id"]
+    rendered_path = video.get("rendered_video_path")
+    if not rendered_path:
+        raise RuntimeError("Gerenderd videobestand ontbreekt.")
+
+    fmt = "16:9" if video.get("format") == "16:9" else "9:16"
+    expected_w = 1920 if fmt == "16:9" else 1080
+    expected_h = 1080 if fmt == "16:9" else 1920
+    vo_dur = float(video.get("voiceover_duration") or 0.0)
+    whisper_words = video.get("whisper_words") or []
+
+    print("[Worker] Stap 3 (rendering -> checking): ffprobe + beginframes + woordtijden...", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="chk_") as tmp:
+        work = Path(tmp)
+        mp4 = work / "rendered.mp4"
+        sb_download_private(rendered_path, mp4)
+
+        info = ffprobe_info(mp4)
+        w, h, dur, has_audio = info["width"], info["height"], info["duration"], info["has_audio"]
+        errors: List[str] = []
+
+        if w != expected_w or h != expected_h:
+            errors.append(f"Resolutie is {w}x{h} i.p.v. {expected_w}x{expected_h}")
+        if not has_audio:
+            errors.append("Geen audiospoor gevonden in gerenderde mp4")
+        if vo_dur <= 0 or abs(dur - vo_dur) > 0.4:
+            errors.append(f"Duur {dur:.2f}s wijkt meer dan 0,4s af van voice-over {vo_dur:.2f}s")
+
+        frames_ok, min_ymax = check_initial_frames_not_blank(mp4)
+        if not frames_ok:
+            errors.append(f"Lege beginframes gedetecteerd (min YMAX={min_ymax:.1f})")
+
+        for idx, wd in enumerate(whisper_words):
+            st = float(wd.get("start") or 0.0)
+            en = float(wd.get("end") or 0.0)
+            if st < 0 or en > dur + 0.35 or en < st:
+                errors.append(f"Woordtijd #{idx + 1} ({st:.2f}s–{en:.2f}s) valt buiten videoduur {dur:.2f}s")
+                break
+
+        if errors:
+            # Sla meting op, ruim defecte chunks op zodat 'Opnieuw' echt opnieuw rendert; WAV blijft ('voicing')
+            chunk_paths = [
+                c.get("path")
+                for c in ((video.get("render_progress") or {}).get("chunks") or [])
+                if isinstance(c, dict)
+            ]
+            sb_delete_private([rendered_path, *chunk_paths])
+            msg = " · ".join(errors)
+            sb_patch(f"explainer_videos?id=eq.{vid}", {
+                "status": "failed",
+                "last_completed_step": "voicing" if video.get("voiceover_path") else "queued",
+                "render_progress": {},
+                "rendered_video_path": None,
+                "error_message": msg[:700],
+            })
+            raise RuntimeError(f"Controle afgekeurd: {msg}")
+
+        sb_patch(f"explainer_videos?id=eq.{vid}", {
+            "last_completed_step": "checking",
+            "status": "checking",
+            "error_message": None,
+        })
+        print(f"[Worker] Controle akkoord ({w}x{h}, {dur:.2f}s, minY={min_ymax:.0f}).", flush=True)
+
+
+def mix_final_video(
+    ren_mp4: Path,
+    vo_wav: Path,
+    ass_path: Path,
+    final_mp4: Path,
+    work: Path,
+    bgm_path: Optional[Path] = None,
+) -> None:
+    """Normaliseert stem (-16 LUFS) en subtiele muziek (-27 LUFS) apart vóór amix en brandt ASS-ondertiteling in."""
+    vo_dur = max(0.5, ffprobe_info(vo_wav)["duration"])
+    vo_norm = work / "voice_norm.wav"
+    run_cmd([
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(vo_wav),
+        "-af",
+        "aresample=44100,aformat=channel_layouts=stereo,"
+        "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,"
+        "loudnorm=I=-16:TP=-1.5:LRA=9",
+        "-c:a", "pcm_s16le", str(vo_norm),
+    ])
+
+    ass_filter_path = ass_path.as_posix().replace(":", "\\:").replace("'", "\\'")
+    use_music = bgm_path is not None and bgm_path.exists() and ffprobe_info(bgm_path)["has_audio"]
+
+    if use_music and bgm_path is not None:
+        bgm_norm = work / "music_norm.wav"
+        fade_in_d = min(0.9, vo_dur * 0.25)
+        fade_out_d = min(1.2, vo_dur * 0.30)
+        fade_out_st = max(fade_in_d + 0.05, vo_dur - fade_out_d)
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-stream_loop", "-1", "-i", str(bgm_path),
+            "-t", f"{vo_dur + 0.5:.3f}",
+            "-af",
+            "aresample=44100,aformat=channel_layouts=stereo,"
+            "lowpass=f=2600,"
+            "loudnorm=I=-27:TP=-3.0:LRA=7,"
+            f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}",
+            "-c:a", "pcm_s16le", str(bgm_norm),
+        ])
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(ren_mp4),
+            "-i", str(vo_norm),
+            "-i", str(bgm_norm),
+            "-filter_complex",
+            "[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0,volume=2.0,alimiter=limit=-1.0dB[aout]",
+            "-map", "0:v:0", "-map", "[aout]",
+            "-vf", f"ass='{ass_filter_path}'",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
+            str(final_mp4),
+        ])
+    else:
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(ren_mp4),
+            "-i", str(vo_norm),
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-vf", f"ass='{ass_filter_path}'",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])
 
+    check = ffprobe_info(final_mp4)
+    if not check["has_audio"] or check["width"] <= 0:
+        raise RuntimeError("Eindmix mist audio- of videospoor na ffmpeg.")
+
+
+def step_final_mix(video: Dict[str, Any]) -> None:
+    vid = video["id"]
+    uid = video["user_id"]
+    rendered_path = video.get("rendered_video_path")
+    vo_path = video.get("voiceover_path")
+    music_path = video.get("music_path")
+    if not rendered_path or not vo_path:
+        raise RuntimeError("Gerenderde video of voice-over ontbreekt voor eindmix.")
+
+    fmt = "16:9" if video.get("format") == "16:9" else "9:16"
+    whisper_words = video.get("whisper_words") or []
+    script_text = str(video.get("script") or "")
+
+    print("[Worker] Stap 4 (checking -> ready): voice-over + subtiele muziek (-27 LUFS) + gele ondertiteling...", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="fin_") as tmp:
+        work = Path(tmp)
+        ren_mp4 = work / "rendered.mp4"
+        vo_wav = work / "voiceover.wav"
+        sb_download_private(rendered_path, ren_mp4)
+        sb_download_private(vo_path, vo_wav)
+        vo_dur = max(1.0, ffprobe_info(vo_wav)["duration"])
+
+        ass_path = work / "subs.ass"
+        ass_path.write_text(build_ass_subtitles(whisper_words, fmt), encoding="utf-8")
+
+        bgm_path: Optional[Path] = None
+        if isinstance(music_path, str) and music_path.strip() and not music_path.startswith("auto:"):
+            bgm_path = work / f"music_input{Path(music_path).suffix or '.mp3'}"
+            sb_download_private(music_path, bgm_path)
+        else:
+            bgm_path, bgm_desc = resolve_background_music(music_path, script_text, vo_dur, work)
+            print(f"[Worker] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
+
+        final_mp4 = work / "final.mp4"
+        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path)
+
         final_bytes = final_mp4.read_bytes()
-        final_url = sb_upload_bytes(
-            "videos",
-            f"{uid}/episodes/{'test' if ep.get('is_test') else ep['episode_number']}_{ep_id}_{int(time.time())}.mp4",
-            final_bytes,
-            "video/mp4",
-        )
+        final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")
 
-        # Verwijder zware losse shot-mp4's uit Supabase Storage na montage (bij testronde pas na goedkeuring/Gepost zodat opnieuw proberen per shot altijd werkt)
-        if not ep.get("is_test"):
-            sb_delete_storage_urls(old_shot_urls)
-            for sh in shots:
-                sb_patch(f"shots?id=eq.{sh['id']}", {"video_url": None})
+        # Wis de losse wavs en tussentijdse renderbestanden uit opslag
+        chunk_paths = [
+            c.get("path")
+            for c in ((video.get("render_progress") or {}).get("chunks") or [])
+            if isinstance(c, dict)
+        ]
+        sb_delete_private([vo_path, rendered_path, *chunk_paths])
 
-        sb_patch(f"episodes?id=eq.{ep_id}", {
-            "video_url": final_url,
+        sb_patch(f"explainer_videos?id=eq.{vid}", {
+            "final_video_path": final_path,
             "file_size_bytes": len(final_bytes),
-            "status": "ready_for_review" if ep.get("is_test") else "ready",
+            "voiceover_path": None,
+            "rendered_video_path": None,
+            "render_progress": {},
+            "last_completed_step": "ready",
+            "status": "ready",
             "error_message": None,
         })
-        if ep.get("is_test") and series_row:
-            sb_patch(f"series?id=eq.{series_row['id']}", {
-                "test_status": "ready_for_review",
-                "test_error": None,
-            })
-
-
-def process_test_episodes(user_id: str, run_start_ts: float) -> None:
-    eps = sb_get(
-        f"episodes?user_id=eq.{user_id}&is_test=eq.true&status=in.(queued,generating_shots)&order=created_at.desc&limit=1"
-    )
-    if not eps:
-        return
-
-    ep = eps[0]
-    ep_id = ep["id"]
-    series_rows = sb_get(f"series?user_id=eq.{user_id}&order=created_at.asc&limit=1")
-    series_row = series_rows[0] if series_rows else None
-
-    sb_patch(f"episodes?id=eq.{ep_id}", {"status": "generating_shots"})
-    if series_row:
-        sb_patch(f"series?id=eq.{series_row['id']}", {"test_status": "running", "test_error": None})
-
-    chars = sb_get(f"characters?user_id=eq.{user_id}")
-    locs = sb_get(f"locations?user_id=eq.{user_id}")
-    chars_by_id = {c["id"]: c for c in chars}
-    locs_by_id = {l["id"]: l for l in locs}
-
-    shots = sb_get(f"shots?episode_id=eq.{ep_id}&order=sort_order.asc")
-    if not shots:
-        sb_patch(f"episodes?id=eq.{ep_id}", {"status": "error", "error_message": "Testronde bevat geen shots."})
-        return
-
-    try:
-        for sh in shots:
-            if (time.time() - run_start_ts) >= RUN_SOFT_LIMIT_SECONDS:
-                print("[Worker] Run-tijdslimiet bereikt; resterende shots volgen in volgende run.")
-                return
-            process_single_shot(sh, chars_by_id, locs_by_id, run_start_ts)
-
-        # Herlaad actuele shot-statussen
-        refreshed = sb_get(f"shots?episode_id=eq.{ep_id}&order=sort_order.asc")
-        statuses = [s["status"] for s in refreshed]
-
-        if all(st == "approved" for st in statuses):
-            mount_episode_video(ep, refreshed, series_row)
-        elif all(st in ("approved", "manual_review", "error") for st in statuses):
-            sb_patch(f"episodes?id=eq.{ep_id}", {"status": "ready_for_review"})
-            if series_row:
-                sb_patch(f"series?id=eq.{series_row['id']}", {
-                    "test_status": "ready_for_review",
-                    "test_error": "Een of meer testshots vereisen handmatige controle onder Afleveringen.",
-                })
-    except BillingError as b_err:
-        handle_billing_pause(series_rows, ep_id, str(b_err))
-        raise
+        print(f"[Worker] Eindvideo klaar ({len(final_bytes) / (1024 * 1024):.1f} MB).", flush=True)
 
 
 def main() -> int:
-    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY or not AGNES_API_KEY:
-        print("FOUT: SUPABASE_URL, SUPABASE_SERVICE_KEY en AGNES_API_KEY moeten gezet zijn in GitHub Secrets.", file=sys.stderr)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+
+    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
+        print("FOUT: SUPABASE_URL en SUPABASE_SERVICE_KEY moeten gezet zijn in GitHub Secrets.", file=sys.stderr)
         return 1
 
     run_start_ts = time.time()
-    print("[Worker] Gestart zonder GPU (GitHub Actions).")
+    print("[Worker] Gestart (CPU-only, zonder Agnes).", flush=True)
 
-    # Verzamel alle actieve eigenaars uit characters/locations/series
-    user_ids: List[str] = []
-    for table in ("characters", "locations", "series", "episodes"):
-        rows = sb_get(f"{table}?select=user_id")
-        for r in rows:
-            uid = r.get("user_id")
-            if uid and uid not in user_ids:
-                user_ids.append(uid)
-
-    if not user_ids:
-        print("[Worker] Nog geen personages, locaties of serie gevonden.")
+    # Pak precies de eerste video die niet ready, posted, draft of failed is
+    rows = sb_get(
+        "explainer_videos?status=in.(queued,voicing,rendering,checking)&order=updated_at.asc&limit=1"
+    )
+    if not rows:
+        print("[Worker] Geen openstaande video in wachtrij.", flush=True)
         return 0
 
-    for uid in user_ids:
-        run_row = sb_post("worker_runs", {
-            "user_id": uid,
-            "task_type": "series_tick",
-            "status": "running",
-            "message": "Controleren op openstaande referentiebeelden en 3 testshots…",
-        })
-        run_id = run_row[0]["id"] if run_row else None
+    video = rows[0]
+    vid = video["id"]
+    status = video["status"]
+    print(f"[Worker] Video '{video.get('title') or vid}' gevonden met status '{status}'.", flush=True)
+
+    try:
+        if status == "queued":
+            step_voicing(video)
+        elif status == "voicing":
+            step_rendering(video, run_start_ts)
+        elif status == "rendering":
+            step_checking(video)
+        elif status == "checking":
+            step_final_mix(video)
+        return 0
+    except Exception as exc:
+        err_msg = str(exc)[:700]
+        print(f"[Worker] Fout bij video '{vid}' ({status}): {err_msg}", file=sys.stderr)
+        # Zet status op failed maar bewaar last_completed_step (zodat 'opnieuw' vanaf de laatste geslaagde stap hervat)
+        if status == "queued":
+            last_ok = "queued"
+        elif status == "voicing":
+            last_ok = "voicing"
+        elif status == "rendering":
+            last_ok = "voicing" if video.get("voiceover_path") else "queued"
+        else:
+            last_ok = "checking"
 
         try:
-            c_done = process_character_refs(uid)
-            l_done = process_location_refs(uid)
-            process_test_episodes(uid, run_start_ts)
-
-            msg = f"Klaar: {c_done} personagebeeld(en), {l_done} locatiebeeld(en) verwerkt."
-            if run_id:
-                sb_patch(f"worker_runs?id=eq.{run_id}", {
-                    "status": "completed",
-                    "message": msg,
-                    "finished_at": now_iso(),
-                })
-            print(f"[Worker] {msg}")
-        except BillingError as b_err:
-            if run_id:
-                sb_patch(f"worker_runs?id=eq.{run_id}", {
-                    "status": "paused_billing",
-                    "message": str(b_err)[:500],
-                    "finished_at": now_iso(),
-                })
-            return 0
-        except Exception as exc:
-            print(f"[Worker] Fout voor gebruiker: {exc}", file=sys.stderr)
-            if run_id:
-                sb_patch(f"worker_runs?id=eq.{run_id}", {
-                    "status": "error",
-                    "message": str(exc)[:500],
-                    "finished_at": now_iso(),
-                })
-            return 1
-
-    return 0
+            sb_patch(f"explainer_videos?id=eq.{vid}", {
+                "status": "failed",
+                "last_completed_step": last_ok,
+                "error_message": err_msg,
+            })
+        except Exception as patch_exc:
+            print(f"[Worker] Kon foutstatus niet opslaan: {patch_exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

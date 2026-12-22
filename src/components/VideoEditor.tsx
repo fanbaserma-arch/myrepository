@@ -1,0 +1,1205 @@
+import { useEffect, useMemo, useState } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
+import {
+  createSignedVideoUrl,
+  deletePrivateVideoFiles,
+  formatBytesNl,
+  formatDateTimeNl,
+  uploadPrivateVideoAsset,
+} from '@/lib/storage';
+import { deleteLocalVideo, upsertLocalVideo } from '@/lib/localVideos';
+import {
+  decodeAutoMusic,
+  detectMusicMood,
+  encodeAutoMusic,
+  isUploadedMusicPath,
+  moodDisplayLabel,
+  MUSIC_MOOD_OPTIONS,
+  MusicMood,
+} from '@/scene/music';
+import { sanitizePose } from '@/scene/poses';
+import {
+  buildSceneTimeline,
+  estimateBeatSeconds,
+  normalizeBeatTitle,
+  sanitizeBeats,
+  splitScriptToBeats,
+} from '@/scene/timeline';
+import {
+  ALLOWED_POSES,
+  Beat,
+  BeatArrow,
+  BeatFigure,
+  EDGE_TTS_VOICES,
+  ExplainerVideoRow,
+  FigureAt,
+  FigureWho,
+  POSE_LABELS,
+  PoseName,
+  VideoFormat,
+  VideoTempo,
+  videoStatusLabel,
+} from '@/scene/types';
+import VideoPreviewPlayer from './VideoPreviewPlayer';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileDown,
+  FileText,
+  Loader2,
+  Music,
+  Plus,
+  RefreshCw,
+  Send,
+  Split,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+
+interface Props {
+  supabase: SupabaseClient | null;
+  userId: string;
+  localOnly: boolean;
+  video: ExplainerVideoRow | null;
+  onSaved: (selectedId: string) => Promise<void>;
+  onDeleted: () => Promise<void>;
+}
+
+function speechSignature(beats: Beat[], tempo: VideoTempo, voice: string): string {
+  return JSON.stringify({
+    tempo,
+    voice,
+    says: beats.map((b) => b.say.trim()),
+  });
+}
+
+export default function VideoEditor({ supabase, userId, localOnly, video, onSaved, onDeleted }: Props) {
+  const [title, setTitle] = useState('');
+  const [script, setScript] = useState('');
+  const [format, setFormat] = useState<VideoFormat>('9:16');
+  const [autoLength, setAutoLength] = useState<boolean>(true);
+  const [targetSeconds, setTargetSeconds] = useState<number>(60);
+  const [tempo, setTempo] = useState<VideoTempo>('normaal');
+  const [voice, setVoice] = useState<string>('nl-NL-FennaNeural');
+  const [musicPath, setMusicPath] = useState<string | null>('auto:auto');
+  const [beats, setBeats] = useState<Beat[]>([]);
+
+  const [musicSignedUrl, setMusicSignedUrl] = useState<string | null>(null);
+  const [voiceoverSignedUrl, setVoiceoverSignedUrl] = useState<string | null>(null);
+  const [finalSignedUrl, setFinalSignedUrl] = useState<string | null>(null);
+  const [finalDownloadUrl, setFinalDownloadUrl] = useState<string | null>(null);
+
+  const [busy, setBusy] = useState(false);
+  const [uploadingMusic, setUploadingMusic] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setError(null);
+    setMessage(null);
+    if (video) {
+      setTitle(video.title || '');
+      setScript(video.script || '');
+      setFormat(video.format === '16:9' ? '16:9' : '9:16');
+      setAutoLength(true);
+      setTargetSeconds(video.target_seconds || 60);
+      setTempo(video.tempo === 'rustig' || video.tempo === 'snel' ? video.tempo : 'normaal');
+      setVoice(video.voice || 'nl-NL-FennaNeural');
+      setMusicPath(video.music_path ?? 'auto:auto');
+      setBeats(sanitizeBeats(Array.isArray(video.beats) ? video.beats : []));
+    } else {
+      setTitle('');
+      setScript('');
+      setFormat('9:16');
+      setAutoLength(true);
+      setTargetSeconds(60);
+      setTempo('normaal');
+      setVoice('nl-NL-FennaNeural');
+      setMusicPath('auto:auto');
+      setBeats([]);
+    }
+  }, [video]);
+
+  useEffect(() => {
+    let active = true;
+    if (!supabase || localOnly) {
+      setMusicSignedUrl(null);
+      setVoiceoverSignedUrl(null);
+      setFinalSignedUrl(null);
+      setFinalDownloadUrl(null);
+      return;
+    }
+    const dlName = `${(video?.title || 'uitlegvideo').replace(/[^a-z0-9_-]/gi, '_')}.mp4`;
+    const uploadedMusic = isUploadedMusicPath(musicPath) ? musicPath : null;
+    (async () => {
+      const [mUrl, vUrl, fUrl, fDlUrl] = await Promise.all([
+        createSignedVideoUrl(supabase, uploadedMusic, 3600),
+        createSignedVideoUrl(supabase, video?.voiceover_path, 3600),
+        createSignedVideoUrl(supabase, video?.final_video_path, 3600),
+        createSignedVideoUrl(supabase, video?.final_video_path, 3600, dlName),
+      ]);
+      if (!active) return;
+      setMusicSignedUrl(mUrl);
+      setVoiceoverSignedUrl(vUrl);
+      setFinalSignedUrl(fUrl);
+      setFinalDownloadUrl(fDlUrl);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [supabase, localOnly, musicPath, video?.voiceover_path, video?.final_video_path, video?.title]);
+
+  const savedSpeechMatches = useMemo(() => {
+    if (!video) return false;
+    const savedBeats = sanitizeBeats(Array.isArray(video.beats) ? video.beats : []);
+    return (
+      speechSignature(savedBeats, video.tempo, video.voice) ===
+      speechSignature(sanitizeBeats(beats), tempo, voice)
+    );
+  }, [video, beats, tempo, voice]);
+
+  const beatDurations = useMemo(() => {
+    if (
+      savedSpeechMatches &&
+      video &&
+      Array.isArray(video.beat_durations) &&
+      video.beat_durations.length === beats.length
+    ) {
+      return video.beat_durations;
+    }
+    return undefined;
+  }, [savedSpeechMatches, video, beats.length]);
+
+  const timeline = useMemo(
+    () => buildSceneTimeline(beats, tempo, beatDurations),
+    [beats, tempo, beatDurations],
+  );
+
+  const autoTargetSeconds = useMemo(() => {
+    const sourceSecs =
+      beats.length > 0
+        ? timeline.totalSeconds
+        : script.trim()
+          ? buildSceneTimeline(splitScriptToBeats(script), tempo).totalSeconds
+          : 30;
+    return Math.min(720, Math.max(15, Math.ceil(sourceSecs + 0.5)));
+  }, [beats.length, timeline.totalSeconds, script, tempo]);
+
+  const clampedTarget = autoLength
+    ? autoTargetSeconds
+    : Math.min(720, Math.max(15, Number(targetSeconds) || 60));
+  const remainingSec = Math.round((clampedTarget - timeline.totalSeconds) * 10) / 10;
+  const hasEmptyBeatSay = beats.some((b) => !b.say.trim());
+  const exceedsLength = autoLength
+    ? timeline.totalSeconds > 720
+    : timeline.totalSeconds > clampedTarget;
+  const effectiveBeatCount = beats.length > 0 ? beats.length : splitScriptToBeats(script).length;
+  const detectedMood = useMemo(() => detectMusicMood(script), [script]);
+  const hasUploadedMusic = isUploadedMusicPath(musicPath);
+  const selectedMusicMood: MusicMood = decodeAutoMusic(musicPath);
+  const canQueue =
+    !localOnly &&
+    effectiveBeatCount > 0 &&
+    !hasEmptyBeatSay &&
+    !exceedsLength &&
+    (!video || video.status === 'draft' || video.status === 'posted' || video.status === 'failed');
+
+  const isWorkerActive =
+    video !== null &&
+    ['queued', 'voicing', 'rendering', 'checking'].includes(video.status);
+
+  function handleSplitSentences(sourceScript = script) {
+    setError(null);
+    const next = splitScriptToBeats(sourceScript);
+    if (next.length === 0) {
+      setError('Plak of upload eerst een script om te analyseren.');
+      return;
+    }
+    const nextTl = buildSceneTimeline(next, tempo);
+    setBeats(next);
+    setMessage(
+      `Script geanalyseerd in ${next.length} gevarieerde beats (~${nextTl.totalSeconds.toFixed(1)} s automatisch bepaald).`,
+    );
+  }
+
+  async function handleScriptFileUpload(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setMessage(null);
+    if (file.size > 512 * 1024) {
+      setError('Scriptbestand mag maximaal 512 KB zijn.');
+      return;
+    }
+    const text = (await file.text()).trim();
+    if (!text) {
+      setError('Het geüploade scriptbestand is leeg.');
+      return;
+    }
+    setScript(text);
+    if (!title.trim()) {
+      const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      if (baseName) setTitle(baseName);
+    }
+    handleSplitSentences(text);
+  }
+
+  function updateBeat(idx: number, patch: Partial<Beat>) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== idx) return b;
+        const merged = { ...b, ...patch };
+        if (typeof patch.title === 'string') {
+          merged.title = normalizeBeatTitle(patch.title);
+        }
+        return merged;
+      }),
+    );
+  }
+
+  function updateFigure(beatIdx: number, figIdx: number, patch: Partial<BeatFigure>) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx) return b;
+        const nextFigs = b.figures.map((f, j) => {
+          if (j !== figIdx) return f;
+          return {
+            ...f,
+            ...patch,
+            pose: patch.pose !== undefined ? sanitizePose(patch.pose) : f.pose,
+          };
+        });
+        return { ...b, figures: nextFigs };
+      }),
+    );
+  }
+
+  function toggleSecondFigure(beatIdx: number) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx) return b;
+        if (b.figures.length >= 2) {
+          const onlyA = b.figures.slice(0, 1);
+          return { ...b, figures: onlyA, arrow: undefined };
+        }
+        return {
+          ...b,
+          figures: [
+            b.figures[0] ?? { who: 'a', pose: 'idle', at: 'left' },
+            { who: 'b', pose: 'idle', at: 'right' },
+          ],
+        };
+      }),
+    );
+  }
+
+  function addEmptyBeat() {
+    setBeats((prev) => [
+      ...prev,
+      { say: '', figures: [{ who: 'a', pose: 'idle', at: 'center' }], title: '' },
+    ]);
+  }
+
+  function removeBeat(idx: number) {
+    setBeats((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function arrowValue(arrow?: BeatArrow): string {
+    if (!arrow) return 'none';
+    return `${arrow.from}->${arrow.to}`;
+  }
+
+  function parseArrowValue(val: string): BeatArrow | undefined {
+    if (val === 'none') return undefined;
+    const [from, to] = val.split('->') as [FigureWho, FigureWho];
+    if ((from === 'a' || from === 'b') && (to === 'a' || to === 'b')) {
+      return { from, to };
+    }
+    return undefined;
+  }
+
+  async function saveVideoRow(nextStatus?: 'draft' | 'queued'): Promise<string> {
+    let workingBeats = beats;
+    if (workingBeats.length === 0 && script.trim()) {
+      workingBeats = splitScriptToBeats(script);
+      setBeats(workingBeats);
+    }
+    const cleanBeats = sanitizeBeats(workingBeats);
+    const cleanTitle = title.trim() || 'Nieuwe uitlegvideo';
+    const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
+    const resolvedTarget = autoLength
+      ? Math.min(720, Math.max(15, Math.ceil(computedTimeline.totalSeconds + 0.5)))
+      : clampedTarget;
+
+    if (nextStatus === 'queued') {
+      if (cleanBeats.length === 0) {
+        throw new Error('Plak of upload eerst een script voordat je de video in de wachtrij zet.');
+      }
+      if (cleanBeats.some((b) => !b.say.trim())) {
+        throw new Error('Een beat zonder zin mag niet naar de wachtrij.');
+      }
+      if (computedTimeline.totalSeconds > resolvedTarget) {
+        throw new Error(`De beats duren samen ${computedTimeline.totalSeconds} s en overschrijden je lengte van ${resolvedTarget} s.`);
+      }
+    }
+
+    if (localOnly || !supabase) {
+      if (nextStatus === 'queued') {
+        throw new Error('Zet eerst éénmalig de Supabase-tabel klaar (zie knop bovenaan) om naar de cloud-worker te sturen.');
+      }
+      const saved = upsertLocalVideo({
+        id: video?.id,
+        userId,
+        title: cleanTitle,
+        script: script.trim(),
+        format,
+        targetSeconds: resolvedTarget,
+        tempo,
+        voice,
+        musicPath,
+        beats: cleanBeats,
+      });
+      return saved.id;
+    }
+
+    const basePayload = {
+      user_id: userId,
+      title: cleanTitle,
+      script: script.trim(),
+      format,
+      target_seconds: resolvedTarget,
+      tempo,
+      voice,
+      music_path: musicPath,
+      beats: cleanBeats,
+    };
+
+    if (!video) {
+      const insertPayload = {
+        ...basePayload,
+        status: nextStatus ?? 'draft',
+        last_completed_step: nextStatus === 'queued' ? 'queued' : 'draft',
+        error_message: null,
+      };
+      const { data, error: insErr } = await supabase
+        .from('explainer_videos')
+        .insert(insertPayload)
+        .select('id')
+        .single();
+      if (insErr || !data) throw new Error(insErr?.message || 'Kon video niet opslaan.');
+      return data.id as string;
+    }
+
+    const updatePayload: Record<string, unknown> = { ...basePayload };
+    if (nextStatus === 'queued') {
+      updatePayload.status = 'queued';
+      updatePayload.last_completed_step = 'queued';
+      updatePayload.error_message = null;
+      updatePayload.beat_durations = [];
+      updatePayload.voiceover_path = null;
+      updatePayload.voiceover_duration = null;
+      updatePayload.whisper_words = [];
+      updatePayload.render_progress = {};
+      updatePayload.rendered_video_path = null;
+      updatePayload.final_video_path = null;
+      updatePayload.file_size_bytes = null;
+    } else if (nextStatus === 'draft') {
+      updatePayload.status = 'draft';
+      if (!savedSpeechMatches) {
+        updatePayload.beat_durations = [];
+        updatePayload.voiceover_path = null;
+        updatePayload.voiceover_duration = null;
+        updatePayload.whisper_words = [];
+        updatePayload.render_progress = {};
+        updatePayload.rendered_video_path = null;
+        updatePayload.last_completed_step = 'draft';
+      }
+    }
+
+    const { error: upErr } = await supabase
+      .from('explainer_videos')
+      .update(updatePayload)
+      .eq('id', video.id);
+    if (upErr) throw new Error(upErr.message);
+    return video.id;
+  }
+
+  async function handleSaveDraft() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const id = await saveVideoRow('draft');
+      setMessage(localOnly ? 'Concept lokaal opgeslagen in je browser.' : 'Concept opgeslagen.');
+      await onSaved(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Opslaan mislukt.');
+    }
+    setBusy(false);
+  }
+
+  async function handleQueue() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const id = await saveVideoRow('queued');
+      setMessage('Video staat in de wachtrij. De worker pakt in elke run één stap op.');
+      await onSaved(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'In wachtrij zetten mislukt.');
+    }
+    setBusy(false);
+  }
+
+  function handleExportColabJson() {
+    setError(null);
+    let workingBeats = beats;
+    if (workingBeats.length === 0 && script.trim()) {
+      workingBeats = splitScriptToBeats(script);
+      setBeats(workingBeats);
+    }
+    const cleanBeats = sanitizeBeats(workingBeats);
+    if (cleanBeats.length === 0 || cleanBeats.some((b) => !b.say.trim())) {
+      setError('Plak of analyseer eerst een geldig script zonder lege beats voordat je exporteert.');
+      return;
+    }
+    const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
+    const resolvedTarget = autoLength
+      ? Math.min(720, Math.max(15, Math.ceil(computedTimeline.totalSeconds + 0.5)))
+      : clampedTarget;
+
+    const payload = {
+      title: title.trim() || 'Nieuwe uitlegvideo',
+      script: script.trim(),
+      format,
+      target_seconds: resolvedTarget,
+      tempo,
+      voice,
+      music_path: isUploadedMusicPath(musicPath) ? 'auto:auto' : (musicPath ?? 'auto:auto'),
+      beats: cleanBeats,
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const safeName = (title.trim() || 'uitlegvideo').replace(/[^a-z0-9_-]/gi, '_');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}_colab.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setMessage('Projectbestand gedownload voor Google Colab (zonder Supabase te renderen met worker/colab_render.py).');
+  }
+
+  async function handleRetry() {
+    if (!video || !supabase || localOnly) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const cleanBeats = sanitizeBeats(beats);
+      const speechValid = savedSpeechMatches && Boolean(video.voiceover_path);
+      const resumeStep =
+        speechValid && video.last_completed_step && video.last_completed_step !== 'draft'
+          ? video.last_completed_step
+          : 'queued';
+
+      const patch: Record<string, unknown> = {
+        title: title.trim() || 'Nieuwe uitlegvideo',
+        script: script.trim(),
+        format,
+        target_seconds: clampedTarget,
+        tempo,
+        voice,
+        music_path: musicPath,
+        beats: cleanBeats,
+        status: resumeStep,
+        last_completed_step: resumeStep,
+        error_message: null,
+      };
+      if (!speechValid) {
+        patch.beat_durations = [];
+        patch.voiceover_path = null;
+        patch.voiceover_duration = null;
+        patch.whisper_words = [];
+        patch.render_progress = {};
+        patch.rendered_video_path = null;
+      }
+
+      const { error: upErr } = await supabase
+        .from('explainer_videos')
+        .update(patch)
+        .eq('id', video.id);
+      if (upErr) throw upErr;
+      setMessage(`Status teruggezet naar '${resumeStep}'. De volgende run hervat vanaf deze stap.`);
+      await onSaved(video.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Herstarten mislukt.');
+    }
+    setBusy(false);
+  }
+
+  async function handleMusicUpload(file: File | undefined) {
+    if (!file) return;
+    if (!supabase || localOnly) {
+      setError('Eigen muziek uploaden gebruikt Supabase Storage. Automatische sfeermuziek werkt wel direct.');
+      return;
+    }
+    setUploadingMusic(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const id = video?.id ?? (await saveVideoRow('draft'));
+      const prevPath = isUploadedMusicPath(musicPath) ? musicPath : null;
+      const ext = (file.name.split('.').pop() || 'mp3').toLowerCase();
+      const nextPath = await uploadPrivateVideoAsset(supabase, userId, id, `music.${ext}`, file);
+      if (prevPath && prevPath !== nextPath) {
+        await deletePrivateVideoFiles(supabase, [prevPath]).catch(() => {});
+      }
+      const { error: upErr } = await supabase
+        .from('explainer_videos')
+        .update({ music_path: nextPath })
+        .eq('id', id);
+      if (upErr) throw new Error(upErr.message);
+      setMusicPath(nextPath);
+      setMessage('Muziekbestand opgeslagen in privé-opslag.');
+      await onSaved(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Muziek uploaden mislukt.');
+    }
+    setUploadingMusic(false);
+  }
+
+  async function handleRemoveMusic() {
+    if (!isUploadedMusicPath(musicPath)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (supabase && !localOnly) {
+        await deletePrivateVideoFiles(supabase, [musicPath]);
+      }
+      setMusicPath('auto:auto');
+      if (video && supabase && !localOnly) {
+        await supabase.from('explainer_videos').update({ music_path: 'auto:auto' }).eq('id', video.id);
+        await onSaved(video.id);
+      }
+      setMessage('Eigen muziekbestand verwijderd; teruggezet naar automatische sfeermuziek.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Muziek verwijderen mislukt.');
+    }
+    setBusy(false);
+  }
+
+  async function handleMarkPosted() {
+    if (!video || !supabase || localOnly) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const chunkPaths = (video.render_progress?.chunks || []).map((c) => c.path);
+      await deletePrivateVideoFiles(supabase, [
+        video.final_video_path,
+        video.rendered_video_path,
+        video.voiceover_path,
+        isUploadedMusicPath(video.music_path) ? video.music_path : null,
+        ...chunkPaths,
+      ]);
+
+      const { error: upErr } = await supabase
+        .from('explainer_videos')
+        .update({
+          status: 'posted',
+          last_completed_step: 'ready',
+          final_video_path: null,
+          rendered_video_path: null,
+          voiceover_path: null,
+          music_path: 'auto:auto',
+          file_size_bytes: null,
+          render_progress: {},
+          posted_at: new Date().toISOString(),
+        })
+        .eq('id', video.id);
+      if (upErr) throw upErr;
+      setMusicPath('auto:auto');
+      setMessage('Gemarkeerd als gepost. MP4, WAV en muziek zijn gewist; titel en beats blijven bewaard.');
+      await onSaved(video.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Opschonen mislukt.');
+    }
+    setBusy(false);
+  }
+
+  async function handleDeleteVideo() {
+    if (!video) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (localOnly || !supabase) {
+        deleteLocalVideo(userId, video.id);
+        await onDeleted();
+        setBusy(false);
+        return;
+      }
+      const chunkPaths = (video.render_progress?.chunks || []).map((c) => c.path);
+      await deletePrivateVideoFiles(supabase, [
+        video.final_video_path,
+        video.rendered_video_path,
+        video.voiceover_path,
+        isUploadedMusicPath(video.music_path) ? video.music_path : null,
+        ...chunkPaths,
+      ]);
+      const { error: delErr } = await supabase.from('explainer_videos').delete().eq('id', video.id);
+      if (delErr) throw delErr;
+      await onDeleted();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Verwijderen mislukt.');
+    }
+    setBusy(false);
+  }
+
+  const statusMeta = video ? videoStatusLabel(video.status) : null;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
+      {/* LINKERKOLOM: INSTELLINGEN + BEATS */}
+      <div className="space-y-6 min-w-0">
+        {message && (
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+            {message}
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-800 dark:text-red-200 flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {video?.status === 'failed' && (
+          <div className="rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-sm font-semibold text-red-900 dark:text-red-200">Worker-fout bij stap: {video.last_completed_step}</p>
+              <p className="text-xs text-red-700 dark:text-red-300 break-words">{video.error_message || 'Onbekende fout.'}</p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRetry}
+              className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 inline-flex items-center gap-2 shrink-0"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Opnieuw vanaf {video.last_completed_step}
+            </button>
+          </div>
+        )}
+
+        {/* BASISINSTELLINGEN */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                {video ? video.title || 'Naamloze video' : 'Nieuwe uitlegvideo'}
+              </h2>
+              {statusMeta && video && (
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 mt-0.5">
+                  <span className={`font-medium ${statusMeta.tone}`}>{statusMeta.text}</span>
+                  {video.file_size_bytes && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">{formatBytesNl(video.file_size_bytes)}</span>
+                    </>
+                  )}
+                  {video.posted_at && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>Gepost op {formatDateTimeNl(video.posted_at)}</span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {video && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleDeleteVideo}
+                className="min-h-[40px] rounded-lg px-3 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center gap-1"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Verwijder
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block space-y-1.5 sm:col-span-2">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Titel</span>
+              <input
+                type="text"
+                disabled={isWorkerActive}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Bijv. Waarom keuzestress je focus breekt"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Formaat</span>
+              <select
+                disabled={isWorkerActive}
+                value={format}
+                onChange={(e) => setFormat(e.target.value === '16:9' ? '16:9' : '9:16')}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+              >
+                <option value="9:16">9:16 · Verticaal (1080×1920)</option>
+                <option value="16:9">16:9 · Horizontaal (1920×1080)</option>
+              </select>
+            </label>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  {autoLength ? 'Videolengte (automatisch)' : 'Max. lengte (15–720 s)'}
+                </span>
+                {!isWorkerActive && (
+                  <button
+                    type="button"
+                    onClick={() => setAutoLength((a) => !a)}
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:underline"
+                  >
+                    {autoLength ? 'Handmatig limiet' : 'Automatisch'}
+                  </button>
+                )}
+              </div>
+              {autoLength ? (
+                <div className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-2 text-sm font-mono tabular-nums flex items-center justify-between">
+                  <span>{clampedTarget} s</span>
+                  <span className="text-xs font-sans text-slate-500 dark:text-slate-400">bepaald o.b.v. script</span>
+                </div>
+              ) : (
+                <input
+                  type="number"
+                  min={15}
+                  max={720}
+                  disabled={isWorkerActive}
+                  value={targetSeconds}
+                  onChange={(e) => setTargetSeconds(Number(e.target.value))}
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-mono tabular-nums disabled:opacity-60"
+                />
+              )}
+            </div>
+
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Tempo</span>
+              <select
+                disabled={isWorkerActive}
+                value={tempo}
+                onChange={(e) => setTempo(e.target.value as VideoTempo)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+              >
+                <option value="rustig">Rustig</option>
+                <option value="normaal">Normaal</option>
+                <option value="snel">Snel</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Stem (edge-tts)</span>
+              <select
+                disabled={isWorkerActive}
+                value={voice}
+                onChange={(e) => setVoice(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+              >
+                {EDGE_TTS_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                Script (platte tekst; systeem kiest zelf gevarieerde poses, pijlen &amp; duur)
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {!isWorkerActive && (
+                  <label className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>Upload .txt</span>
+                    <input
+                      type="file"
+                      accept=".txt,.md,text/plain"
+                      className="sr-only"
+                      onChange={(e) => {
+                        handleScriptFileUpload(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  disabled={isWorkerActive || !script.trim()}
+                  onClick={() => handleSplitSentences()}
+                  className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  <Split className="h-3.5 w-3.5" />
+                  Analyseer &amp; verdeel in zinnen
+                </button>
+              </div>
+            </div>
+            <textarea
+              rows={5}
+              disabled={isWorkerActive}
+              value={script}
+              onChange={(e) => setScript(e.target.value)}
+              placeholder="Plak, typ of upload hier je script. Het systeem verdeelt het lokaal in gevarieerde beats en bepaalt zelf de videoduur."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm disabled:opacity-60"
+            />
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                <Music className="h-4 w-4 text-slate-400" />
+                Achtergrondmuziek (subtiel onder de stem op −27 LUFS)
+              </span>
+            </div>
+
+            {hasUploadedMusic ? (
+              <div className="flex flex-wrap items-center gap-3">
+                {musicSignedUrl && <audio controls src={musicSignedUrl} className="h-10 flex-1 min-w-[200px]" />}
+                {!isWorkerActive && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleRemoveMusic}
+                    className="min-h-[40px] px-3 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                  >
+                    Eigen muziek verwijderen
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-start">
+                <div className="space-y-1.5">
+                  <select
+                    disabled={isWorkerActive}
+                    value={selectedMusicMood}
+                    onChange={(e) => setMusicPath(encodeAutoMusic(e.target.value as MusicMood))}
+                    aria-label="Achtergrondmuziek kiezen"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+                  >
+                    {MUSIC_MOOD_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {selectedMusicMood === 'auto'
+                      ? script.trim()
+                        ? `Herkende sfeer bij dit script: ${moodDisplayLabel(detectedMood)} (wordt automatisch rechtenvrij gezocht en zacht gemixt).`
+                        : 'Het systeem zoekt straks automatisch bijpassende rechtenvrije muziek zodra je een script invoert.'
+                      : MUSIC_MOOD_OPTIONS.find((o) => o.id === selectedMusicMood)?.hint}
+                  </p>
+                </div>
+
+                {!localOnly && (
+                  <label className="min-h-[44px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2 inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 cursor-pointer hover:border-slate-900 dark:hover:border-slate-400 whitespace-nowrap">
+                    {uploadingMusic ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                    <span>Of eigen MP3/WAV</span>
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      className="sr-only"
+                      disabled={uploadingMusic || isWorkerActive}
+                      onChange={(e) => {
+                        handleMusicUpload(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* BEATS LIJST */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Beats ({beats.length})
+              </h3>
+              <p className="text-xs font-mono tabular-nums mt-0.5 text-slate-600 dark:text-slate-400">
+                {autoLength ? (
+                  <>
+                    Duur: <strong>{timeline.totalSeconds.toFixed(1)}s</strong>{' '}
+                    <span className="font-sans text-slate-500">(automatisch bepaald; max 720s)</span>
+                  </>
+                ) : (
+                  <>
+                    Duur: <strong>{timeline.totalSeconds.toFixed(1)}s</strong> / {clampedTarget}s{' '}
+                    <span aria-hidden="true">·</span>{' '}
+                    <span className={remainingSec < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : ''}>
+                      Resttijd: {remainingSec.toFixed(1)}s
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+
+            {!isWorkerActive && (
+              <button
+                type="button"
+                onClick={addEmptyBeat}
+                className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Beat toevoegen
+              </button>
+            )}
+          </div>
+
+          {exceedsLength && (
+            <p className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+              {autoLength
+                ? 'Het script duurt langer dan het maximum van 720 seconden (12 minuten).'
+                : `De beats duren samen langer dan ${clampedTarget} seconden. Kort de tekst in, kies tempo “Snel” of zet lengte op Automatisch.`}
+            </p>
+          )}
+
+          {hasEmptyBeatSay && (
+            <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+              Elke beat moet een uitgesproken zin hebben voordat je de video in de wachtrij kunt zetten.
+            </p>
+          )}
+
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {beats.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-500">
+                Nog geen beats. Upload een .txt-bestand of klik op <strong>Analyseer &amp; verdeel in zinnen</strong> (of zet direct in de wachtrij).
+              </p>
+            ) : (
+              beats.map((b, idx) => {
+                const estSec = beatDurations?.[idx] ?? estimateBeatSeconds(b.say, tempo);
+                return (
+                  <div key={idx} className="py-4 first:pt-0 last:pb-0 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
+                        Beat {idx + 1} · {estSec.toFixed(1)} s
+                      </span>
+                      <div className="flex items-center gap-3">
+                        {!isWorkerActive && (
+                          <button
+                            type="button"
+                            onClick={() => toggleSecondFigure(idx)}
+                            className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:underline"
+                          >
+                            {b.figures.length >= 2 ? 'Alleen poppetje A' : '+ Poppetje B'}
+                          </button>
+                        )}
+                        {!isWorkerActive && (
+                          <button
+                            type="button"
+                            onClick={() => removeBeat(idx)}
+                            aria-label={`Beat ${idx + 1} verwijderen`}
+                            className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            Verwijder
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      disabled={isWorkerActive}
+                      value={b.say}
+                      onChange={(e) => updateBeat(idx, { say: e.target.value })}
+                      placeholder="Uitgesproken zin…"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+                    />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium text-slate-500">Titel in beeld (max 4 woorden, geel)</span>
+                        <input
+                          type="text"
+                          disabled={isWorkerActive}
+                          value={b.title}
+                          onChange={(e) => updateBeat(idx, { title: e.target.value })}
+                          onBlur={(e) => updateBeat(idx, { title: normalizeBeatTitle(e.target.value) })}
+                          placeholder="BIJV. EERSTE STAP"
+                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold uppercase disabled:opacity-60"
+                        />
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium text-slate-500">Pijl</span>
+                        <select
+                          disabled={isWorkerActive}
+                          value={arrowValue(b.arrow)}
+                          onChange={(e) => updateBeat(idx, { arrow: parseArrowValue(e.target.value) })}
+                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
+                        >
+                          <option value="none">Geen pijl</option>
+                          <option value="a->b">Van A naar B</option>
+                          <option value="b->a">Van B naar A</option>
+                          <option value="a->a">Focus op A</option>
+                          <option value="b->b">Focus op B</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {b.figures.map((fig, figIdx) => (
+                        <div key={figIdx} className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-bold uppercase w-5 text-slate-500 shrink-0">
+                            {fig.who}
+                          </span>
+                          <select
+                            disabled={isWorkerActive}
+                            value={fig.pose}
+                            onChange={(e) =>
+                              updateFigure(idx, figIdx, { pose: e.target.value as PoseName })
+                            }
+                            aria-label={`Pose poppetje ${fig.who}`}
+                            className="flex-1 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                          >
+                            {ALLOWED_POSES.map((p) => (
+                              <option key={p} value={p}>
+                                {POSE_LABELS[p]}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            disabled={isWorkerActive}
+                            value={fig.at}
+                            onChange={(e) =>
+                              updateFigure(idx, figIdx, { at: e.target.value as FigureAt })
+                            }
+                            aria-label={`Plek poppetje ${fig.who}`}
+                            className="w-24 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                          >
+                            <option value="left">Links</option>
+                            <option value="center">Midden</option>
+                            <option value="right">Rechts</option>
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={busy || isWorkerActive}
+              onClick={handleSaveDraft}
+              className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2 text-sm font-medium disabled:opacity-40"
+            >
+              {localOnly ? 'Lokaal opslaan' : 'Concept opslaan'}
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || effectiveBeatCount === 0 || hasEmptyBeatSay}
+              onClick={handleExportColabJson}
+              className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2 text-sm font-medium inline-flex items-center gap-2 disabled:opacity-40"
+            >
+              <FileDown className="h-4 w-4" />
+              Exporteer voor Colab (.json)
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || !canQueue}
+              onClick={handleQueue}
+              className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-40"
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              Zet in de wachtrij
+            </button>
+
+            {localOnly && (
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Wachtrij gebruikt Supabase; of gebruik “Exporteer voor Colab (.json)” zonder database.
+              </span>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* RECHTERKOLOM: LIVE VOORBEELD + KLARE MP4 */}
+      <aside className="space-y-6 lg:sticky lg:top-20">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Live voorbeeld</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Zelfde code en poses als de mp4-renderer van de worker.
+            </p>
+          </div>
+
+          <VideoPreviewPlayer
+            format={format}
+            beats={beats}
+            tempo={tempo}
+            beatDurations={beatDurations}
+            voiceoverUrl={savedSpeechMatches ? voiceoverSignedUrl : null}
+            whisperWords={savedSpeechMatches ? (video?.whisper_words ?? []) : []}
+          />
+        </section>
+
+        {video?.status === 'ready' && finalSignedUrl && (
+          <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+              Definitieve mp4 klaar
+            </h3>
+            <video
+              controls
+              playsInline
+              src={finalSignedUrl}
+              className={`w-full rounded-xl bg-black ${
+                format === '9:16' ? 'aspect-[9/16] max-h-[420px] mx-auto' : 'aspect-video'
+              }`}
+            />
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={finalDownloadUrl || finalSignedUrl}
+                download={`${(video.title || 'uitlegvideo').replace(/[^a-z0-9_-]/gi, '_')}.mp4`}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold px-3 py-2 inline-flex items-center justify-center gap-1.5"
+              >
+                <Download className="h-4 w-4" />
+                Download
+              </a>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleMarkPosted}
+                className="flex-1 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Gepost
+              </button>
+            </div>
+          </section>
+        )}
+      </aside>
+    </div>
+  );
+}

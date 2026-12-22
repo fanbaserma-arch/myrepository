@@ -7,9 +7,10 @@ interface Props {
   config: SupabaseConfig;
   supabase: SupabaseClient | null;
   onConfigSave: (cfg: SupabaseConfig) => void;
+  onEnterLocalPreview: () => void;
 }
 
-export default function LoginScreen({ config, supabase, onConfigSave }: Props) {
+export default function LoginScreen({ config, supabase, onConfigSave, onEnterLocalPreview }: Props) {
   const hasEnv = !!getEnvSupabaseConfig();
   const [showConn, setShowConn] = useState(!supabase);
   const [url, setUrl] = useState(config.url);
@@ -67,7 +68,7 @@ export default function LoginScreen({ config, supabase, onConfigSave }: Props) {
             </span>
           </div>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            Privé-studio. Alleen toegankelijk met jouw eigen Supabase-account (registratie staat uit).
+            Privé-studio. Log in met Supabase voor cloud-MP4’s, of test direct lokaal in je browser.
           </p>
         </div>
 
@@ -122,6 +123,19 @@ export default function LoginScreen({ config, supabase, onConfigSave }: Props) {
             Inloggen
           </button>
         </form>
+
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Geen database nodig voor script-analyse &amp; live voorbeeld. Je browser slaat concepten dan zelf op.
+          </p>
+          <button
+            type="button"
+            onClick={onEnterLocalPreview}
+            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium px-4 py-2"
+          >
+            Direct lokaal werken (zonder database)
+          </button>
+        </div>
 
         {!hasEnv && (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

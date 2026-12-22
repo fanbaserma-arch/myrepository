@@ -1,0 +1,167 @@
+"""
+Standalone Google Colab / lokale MP4-renderer ZONDER Supabase.
+Leest een uit de browser geëxporteerd *_colab.json bestand en voert alle 4 stappen
+achter elkaar uit:
+  1. edge-tts spraak + 120ms stilte
+  2. faster-whisper woordtijden
+  3. StageScene 30fps video-render (chunked) + ffprobe/signalstats controle
+  4. Subtiele achtergrondmuziek (-27 LUFS) + gele ASS-ondertiteling -> final.mp4
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import music_selector  # noqa: E402
+import render_frames  # noqa: E402
+import worker  # noqa: E402
+
+
+def render_project_to_mp4(
+    project: Dict[str, Any],
+    out_mp4: Path,
+    dist_dir: Path,
+    custom_music: Optional[Path] = None,
+) -> Path:
+    beats = worker.sanitize_beats(project.get("beats"))
+    if not beats or any(not b["say"] for b in beats):
+        raise RuntimeError("Het JSON-project bevat geen geldige beats met ingesproken tekst.")
+
+    fmt = "16:9" if project.get("format") == "16:9" else "9:16"
+    tempo = str(project.get("tempo") or "normaal")
+    rate_str = "-12%" if tempo == "rustig" else ("+14%" if tempo == "snel" else "+0%")
+    voice = str(project.get("voice") or "nl-NL-FennaNeural").strip() or "nl-NL-FennaNeural"
+    music_spec = project.get("music_path")
+    script_text = str(project.get("script") or " ".join(b["say"] for b in beats))
+
+    if not dist_dir.exists():
+        raise RuntimeError(
+            f"Map '{dist_dir}' ontbreekt. Draai eerst 'npm ci && npm run build' in de projectmap."
+        )
+
+    with tempfile.TemporaryDirectory(prefix="colab_ren_") as tmp:
+        work = Path(tmp)
+        print(f"[Colab 1/4] Spraak genereren voor {len(beats)} beats ({voice}, {rate_str})...", flush=True)
+        silence_wav = work / "silence_120ms.wav"
+        worker.run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={worker.GAP_SILENCE_SEC:.3f}",
+            "-c:a", "pcm_s16le", str(silence_wav),
+        ])
+
+        concat_parts: List[Path] = []
+        beat_durations: List[float] = []
+        for idx, beat in enumerate(beats):
+            mp3_p = work / f"beat_{idx:03d}.mp3"
+            wav_p = work / f"beat_{idx:03d}.wav"
+            worker.generate_beat_tts_mp3(beat["say"], voice, rate_str, mp3_p)
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(mp3_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_p),
+            ])
+            speech_dur = worker.ffprobe_info(wav_p)["duration"]
+            if speech_dur <= 0:
+                raise RuntimeError(f"Beat {idx + 1} leverde een audioduur van 0s op.")
+            concat_parts.append(wav_p)
+            if idx < len(beats) - 1:
+                concat_parts.append(silence_wav)
+                beat_durations.append(round(speech_dur + worker.GAP_SILENCE_SEC, 4))
+            else:
+                beat_durations.append(round(speech_dur, 4))
+
+        concat_txt = work / "vo_concat.txt"
+        concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
+        vo_wav = work / "voiceover.wav"
+        worker.run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+            "-c:a", "pcm_s16le", str(vo_wav),
+        ])
+        vo_dur = worker.ffprobe_info(vo_wav)["duration"]
+
+        print(f"[Colab 2/4] Woordtijden bepalen met faster-whisper ({vo_dur:.1f}s)...", flush=True)
+        whisper_words = worker.run_whisper_timestamps(vo_wav, voice)
+
+        print(f"[Colab 3/4] Beelden renderen op {fmt} 30fps...", flush=True)
+        chunks_plan = worker.compute_frame_chunks(beat_durations)
+        chunk_files: List[Path] = []
+        for c in chunks_plan:
+            c_mp4 = work / f"chunk_{c['index']:03d}.mp4"
+            render_frames.render_chunk_mp4(
+                dist_dir=dist_dir,
+                fmt=fmt,
+                beats=beats,
+                tempo=tempo,
+                beat_durations=beat_durations,
+                start_frame=c["start_frame"],
+                end_frame=c["end_frame"],
+                out_mp4=c_mp4,
+            )
+            chunk_files.append(c_mp4)
+
+        if len(chunk_files) == 1:
+            stitched = chunk_files[0]
+        else:
+            c_txt = work / "chunks.txt"
+            c_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in chunk_files), encoding="utf-8")
+            stitched = work / "stitched.mp4"
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", str(c_txt),
+                "-c", "copy", str(stitched),
+            ])
+
+        ok_frames, min_y = worker.check_initial_frames_not_blank(stitched)
+        if not ok_frames:
+            raise RuntimeError(f"Beginframes zijn te donker/leeg (min YMAX={min_y:.1f}).")
+
+        print("[Colab 4/4] Achtergrondmuziek (-27 LUFS) en gele ondertiteling mixen...", flush=True)
+        ass_path = work / "subs.ass"
+        ass_path.write_text(worker.build_ass_subtitles(whisper_words, fmt), encoding="utf-8")
+
+        bgm_path: Optional[Path] = None
+        if custom_music is not None and custom_music.exists():
+            bgm_path = custom_music
+            print(f"[Colab] Eigen muziekbestand gebruikt: {custom_music.name}", flush=True)
+        else:
+            bgm_path, bgm_desc = music_selector.resolve_background_music(
+                music_spec if isinstance(music_spec, str) else "auto:auto",
+                script_text,
+                vo_dur,
+                work,
+            )
+            print(f"[Colab] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
+
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        worker.mix_final_video(stitched, vo_wav, ass_path, out_mp4, work, bgm_path)
+        print(f"[Colab] Klaar! Video opgeslagen als: {out_mp4}", flush=True)
+        return out_mp4
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Render een AI-seriestudio JSON-project zonder Supabase.")
+    parser.add_argument("--project", required=True, help="Pad naar *_colab.json bestand uit de browser")
+    parser.add_argument("--out", default="uitlegvideo.mp4", help="Uitvoerbestand (.mp4)")
+    parser.add_argument("--dist", default=str(Path(__file__).resolve().parent.parent / "dist"), help="Pad naar dist/")
+    parser.add_argument("--music", default="", help="Optioneel lokaal MP3/WAV-bestand als eigen muziek")
+    args = parser.parse_args()
+
+    proj_path = Path(args.project)
+    if not proj_path.exists():
+        print(f"FOUT: Projectbestand niet gevonden: {proj_path}", file=sys.stderr)
+        return 1
+
+    project = json.loads(proj_path.read_text(encoding="utf-8"))
+    custom_music = Path(args.music) if args.music.strip() else None
+    render_project_to_mp4(project, Path(args.out), Path(args.dist), custom_music)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

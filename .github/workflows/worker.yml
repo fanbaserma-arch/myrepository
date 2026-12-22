@@ -16,29 +16,40 @@ jobs:
 
     steps:
       - name: Repository ophalen
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: Node.js instellen en app bouwen voor renderer
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Frontend-pakketten en build
+        run: npm ci && npm run build
 
       - name: Python 3.11 instellen
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: FFmpeg installeren
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: FFmpeg en ondertiteling-lettertype installeren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
 
       - name: Whisper-cache laden
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/huggingface
           key: whisper-base-${{ runner.os }}
 
       - name: Python-pakketten installeren
-        run: pip install -r worker/requirements.txt
+        run: |
+          pip install -r worker/requirements.txt
+          if [ ! -x /usr/bin/google-chrome ]; then python -m playwright install chromium; fi
 
       - name: Worker uitvoeren
         env:
+          PYTHONUNBUFFERED: "1"
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
         run: python worker/worker.py

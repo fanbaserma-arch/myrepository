@@ -223,13 +223,13 @@ CREATE POLICY "owner_select_worker_runs" ON worker_runs
 
 -- ============ STORAGE BUCKETS (PUBLIC READ VOOR AGNES API URLS, AUTHENTICATED WRITE) ============
 
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('refs', 'refs', true)
-ON CONFLICT (id) DO UPDATE SET public = true;
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('refs', 'refs', true, 52428800, NULL)
+ON CONFLICT (id) DO UPDATE SET public = true, file_size_limit = 52428800, allowed_mime_types = NULL;
 
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('videos', 'videos', true)
-ON CONFLICT (id) DO UPDATE SET public = true;
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('videos', 'videos', true, 52428800, NULL)
+ON CONFLICT (id) DO UPDATE SET public = true, file_size_limit = 52428800, allowed_mime_types = NULL;
 
 DROP POLICY IF EXISTS "public_read_refs" ON storage.objects;
 DROP POLICY IF EXISTS "anon_insert_refs" ON storage.objects;
