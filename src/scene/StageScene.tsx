@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { getPoseGeometry } from './poses';
-import { findBeatAtFrame, SceneTimeline, SLIDE_IN_FRAMES } from './timeline';
-import { BeatFigure, FigureAt, VideoFormat } from './types';
+import { computeStageFrame, ComputedFigure, ComputedProp, STAGE_ACCENT, STAGE_BG_COLOR } from './stageLayout';
+import { GRAIN_DOTS } from './stageLayout';
+import { SceneTimeline } from './timeline';
+import { BeatEmotion, BeatProp, VideoFormat } from './types';
 
 interface StageSceneProps {
   format: VideoFormat;
@@ -11,114 +12,91 @@ interface StageSceneProps {
   fastRender?: boolean;
 }
 
-const ACCENT = '#F4E34A';
-const BG_COLOR = '#07080c';
+const ACCENT = STAGE_ACCENT;
+const BG_COLOR = STAGE_BG_COLOR;
 
-function easeOutCubic(t: number): number {
-  const c = Math.max(0, Math.min(1, t));
-  return 1 - Math.pow(1 - c, 3);
+function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: number }) {
+  const lx = -11 + eyeOff;
+  const rx = 11 + eyeOff;
+  const mx = eyeOff * 0.65;
+
+  switch (emotion) {
+    case 'confident':
+      return (
+        <g>
+          <circle cx={lx} cy={-263} r={4.5} fill={BG_COLOR} />
+          <circle cx={rx} cy={-263} r={4.5} fill={BG_COLOR} />
+          <line x1={lx - 6} y1={-275} x2={lx + 5} y2={-273} stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          <line x1={rx - 5} y1={-276} x2={rx + 6} y2={-278} stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          <path d={`M ${mx - 7} -245 Q ${mx + 1} -240 ${mx + 9} -246`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+        </g>
+      );
+    case 'curious':
+      return (
+        <g>
+          <circle cx={lx} cy={-263} r={4.3} fill={BG_COLOR} />
+          <circle cx={rx} cy={-264} r={5.0} fill={BG_COLOR} />
+          <line x1={lx - 5} y1={-274} x2={lx + 5} y2={-274} stroke={BG_COLOR} strokeWidth={2.7} strokeLinecap="round" />
+          <path d={`M ${rx - 6} -277 Q ${rx} -282 ${rx + 6} -277`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          <line x1={mx - 5} y1={-243} x2={mx + 6} y2={-246} stroke={BG_COLOR} strokeWidth={2.7} strokeLinecap="round" />
+        </g>
+      );
+    case 'tense':
+      return (
+        <g>
+          <circle cx={lx} cy={-263} r={4.2} fill={BG_COLOR} />
+          <circle cx={rx} cy={-263} r={4.2} fill={BG_COLOR} />
+          <line x1={lx - 6} y1={-277} x2={lx + 6} y2={-272} stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+          <line x1={rx - 6} y1={-272} x2={rx + 6} y2={-277} stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+          <path d={`M ${mx - 8} -242 Q ${mx} -247 ${mx + 8} -242`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+        </g>
+      );
+    case 'shocked':
+      return (
+        <g>
+          <circle cx={lx} cy={-266} r={5.4} fill={BG_COLOR} />
+          <circle cx={rx} cy={-266} r={5.4} fill={BG_COLOR} />
+          <path d={`M ${lx - 6} -278 Q ${lx} -283 ${lx + 6} -279`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          <path d={`M ${rx - 6} -279 Q ${rx} -283 ${rx + 6} -278`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          <ellipse cx={mx} cy={-245} rx={4.4} ry={5.8} fill={BG_COLOR} />
+        </g>
+      );
+    case 'happy':
+      return (
+        <g>
+          <circle cx={lx} cy={-264} r={4.5} fill={BG_COLOR} />
+          <circle cx={rx} cy={-264} r={4.5} fill={BG_COLOR} />
+          <path d={`M ${lx - 5} -275 Q ${lx} -278 ${lx + 5} -275`} fill="none" stroke={BG_COLOR} strokeWidth={2.5} strokeLinecap="round" />
+          <path d={`M ${rx - 5} -275 Q ${rx} -278 ${rx + 5} -275`} fill="none" stroke={BG_COLOR} strokeWidth={2.5} strokeLinecap="round" />
+          <path d={`M ${mx - 9} -247 Q ${mx} -237 ${mx + 9} -247`} fill="none" stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+        </g>
+      );
+    case 'neutral':
+    default:
+      return (
+        <g>
+          <circle cx={lx} cy={-263} r={4.5} fill={BG_COLOR} />
+          <circle cx={rx} cy={-263} r={4.5} fill={BG_COLOR} />
+          <line x1={mx - 5} y1={-244} x2={mx + 5} y2={-244} stroke={BG_COLOR} strokeWidth={2.4} strokeLinecap="round" />
+        </g>
+      );
+  }
 }
 
-function easeOutQuint(t: number): number {
-  const c = Math.max(0, Math.min(1, t));
-  return 1 - Math.pow(1 - c, 5);
-}
-
-function titleOvershootScale(localFrame: number): { scale: number; opacity: number } {
-  if (localFrame < 1) {
-    return { scale: 0.84, opacity: 0.35 };
-  }
-  if (localFrame <= 10) {
-    const t = easeOutCubic((localFrame - 1) / 9);
-    return { scale: 0.84 + t * (1.045 - 0.84), opacity: 0.35 + t * 0.65 };
-  }
-  if (localFrame <= 16) {
-    const t = easeOutCubic((localFrame - 10) / 6);
-    return { scale: 1.045 - t * 0.045, opacity: 1 };
-  }
-  return { scale: 1, opacity: 1 };
-}
-
-function getSlotX(at: FigureAt, width: number, isVertical: boolean): number {
-  if (isVertical) {
-    if (at === 'left') return width * 0.27;
-    if (at === 'right') return width * 0.73;
-    return width * 0.5;
-  }
-  if (at === 'left') return width * 0.26;
-  if (at === 'right') return width * 0.74;
-  return width * 0.5;
-}
-
-function wrapTitleLines(title: string, maxCharsPerLine: number): string[] {
-  const words = title.trim().split(/\s+/).filter(Boolean).slice(0, 4);
-  if (words.length === 0) return [];
-  const lines: string[] = [];
-  let cur = '';
-  for (const w of words) {
-    if (!cur) {
-      cur = w;
-    } else if (cur.length + 1 + w.length <= maxCharsPerLine) {
-      cur = `${cur} ${w}`;
-    } else {
-      lines.push(cur);
-      cur = w;
-    }
-  }
-  if (cur) lines.push(cur);
-  return lines.slice(0, 2);
-}
-
-function quadBezierLength(x1: number, y1: number, cx: number, cy: number, x2: number, y2: number): number {
-  let len = 0;
-  let px = x1;
-  let py = y1;
-  const steps = 16;
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const mt = 1 - t;
-    const x = mt * mt * x1 + 2 * mt * t * cx + t * t * x2;
-    const y = mt * mt * y1 + 2 * mt * t * cy + t * t * y2;
-    len += Math.hypot(x - px, y - py);
-    px = x;
-    py = y;
-  }
-  return Math.max(1, len);
-}
-
-function PictogramFigure({
-  fig,
-  x,
-  y,
-  scale,
-  localFrame,
-  partnerBiasX,
-}: {
-  fig: BeatFigure;
-  x: number;
-  y: number;
-  scale: number;
-  localFrame: number;
-  partnerBiasX: number;
-}) {
-  const geo = getPoseGeometry(fig.pose, localFrame);
-  const slideProgress = easeOutQuint(localFrame / SLIDE_IN_FRAMES);
-  const slideDir = fig.at === 'left' ? -1 : 1;
-  const slideOffset = (1 - slideProgress) * 56 * slideDir;
-  const opacity = 0.20 + slideProgress * 0.80;
-
+function PictogramFigure({ fp }: { fp: ComputedFigure }) {
+  const { geo, emotion } = fp;
   const torsoRot = geo.torsoRotate ?? 0;
   const torsoDx = geo.torsoDx ?? 0;
   const torsoDy = geo.torsoDy ?? 0;
   const headDx = geo.headDx ?? 0;
   const headDy = geo.headDy ?? 0;
   const headRot = geo.headRotate ?? 0;
-  const eyeOff = geo.eyeOffsetX !== undefined ? geo.eyeOffsetX : partnerBiasX;
+  const eyeOff = geo.eyeOffsetX !== undefined ? geo.eyeOffsetX : fp.partnerBiasX;
 
   return (
     <g
-      transform={`translate(${x + slideOffset}, ${y}) scale(${scale})`}
-      opacity={opacity}
+      transform={`translate(${fp.x + fp.slideOffset}, ${fp.y}) scale(${fp.scale})`}
+      opacity={fp.opacity}
     >
       {/* Zachte grondreflectie onder het poppetje */}
       <ellipse cx={0} cy={2} rx={58} ry={8} fill="#FFFFFF" opacity={0.07} />
@@ -194,11 +172,10 @@ function PictogramFigure({
             strokeLinejoin="round"
           />
 
-          {/* Hoofd: wit vlak pictogram met alleen twee donkere oogstippen */}
+          {/* Hoofd: wit vlak pictogram met minimalistische gezichtsuitdrukking */}
           <g transform={`translate(${headDx}, ${headDy}) rotate(${headRot}, 0, -254)`}>
             <circle cx={0} cy={-262} r={37} fill="#FFFFFF" />
-            <circle cx={-11 + eyeOff} cy={-262} r={4.5} fill={BG_COLOR} />
-            <circle cx={11 + eyeOff} cy={-262} r={4.5} fill={BG_COLOR} />
+            <FacialFeatures emotion={emotion} eyeOff={eyeOff} />
           </g>
         </g>
       </g>
@@ -206,13 +183,106 @@ function PictogramFigure({
   );
 }
 
-// Deterministische 64x64 korrelpatronen (eenmalig gebakken als lichtgewicht tegel-afbeelding i.p.v. ~39.000 losse SVG-rects per frame)
-const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
-  const x = (i * 29 + 11) % 64;
-  const y = (i * 43 + 7) % 64;
-  const light = i % 2 === 0;
-  return { x, y, light };
-});
+function PropVector({ kind }: { kind: Exclude<BeatProp, 'none'> }) {
+  const sw = 5.5;
+  switch (kind) {
+    case 'lightbulb':
+      return (
+        <g stroke={ACCENT} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M -11 10 C -11 2 -22 -4 -22 -14 A 22 22 0 1 1 22 -14 C 22 -4 11 2 11 10 Z" fill="rgba(244,227,74,0.08)" />
+          <line x1={-9} y1={18} x2={9} y2={18} />
+          <line x1={-5} y1={26} x2={5} y2={26} />
+          <line x1={0} y1={-43} x2={0} y2={-51} />
+          <line x1={-29} y1={-29} x2={-36} y2={-35} />
+          <line x1={29} y1={-29} x2={36} y2={-35} />
+        </g>
+      );
+    case 'question':
+      return (
+        <g stroke={ACCENT} strokeWidth={6.2} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M -14 -20 C -14 -37 16 -37 16 -19 C 16 -7 0 -3 0 9" />
+          <circle cx={0} cy={24} r={4.2} fill={ACCENT} stroke="none" />
+        </g>
+      );
+    case 'exclamation':
+      return (
+        <g stroke={ACCENT} strokeWidth={6.2} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <line x1={0} y1={-31} x2={0} y2={8} />
+          <circle cx={0} cy={23} r={4.5} fill={ACCENT} stroke="none" />
+          <line x1={-27} y1={-16} x2={-18} y2={-11} strokeWidth={4.8} />
+          <line x1={27} y1={-16} x2={18} y2={-11} strokeWidth={4.8} />
+        </g>
+      );
+    case 'heart':
+      return (
+        <path
+          d="M 0 25 C -26 7 -36 -15 -20 -27 C -9 -34 0 -22 0 -16 C 0 -22 9 -34 20 -27 C 36 -15 26 7 0 25 Z"
+          fill="rgba(244,227,74,0.10)"
+          stroke={ACCENT}
+          strokeWidth={sw}
+          strokeLinejoin="round"
+        />
+      );
+    case 'eye':
+      return (
+        <g stroke={ACCENT} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M -34 0 Q 0 -25 34 0 Q 0 25 -34 0 Z" fill="rgba(244,227,74,0.08)" />
+          <circle cx={0} cy={0} r={11} />
+          <circle cx={0} cy={0} r={4} fill={ACCENT} stroke="none" />
+        </g>
+      );
+    case 'clock':
+      return (
+        <g stroke={ACCENT} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <circle cx={0} cy={0} r={28} fill="rgba(244,227,74,0.08)" />
+          <line x1={0} y1={0} x2={0} y2={-16} />
+          <line x1={0} y1={0} x2={13} y2={6} />
+        </g>
+      );
+    case 'speech':
+      return (
+        <g stroke={ACCENT} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path
+            d="M -27 -22 H 27 Q 35 -22 35 -14 V 10 Q 35 18 27 18 H -4 L -18 30 L -15 18 H -27 Q -35 18 -35 10 V -14 Q -35 -22 -27 -22 Z"
+            fill="rgba(244,227,74,0.08)"
+          />
+          <circle cx={-13} cy={-2} r={3.2} fill={ACCENT} stroke="none" />
+          <circle cx={0} cy={-2} r={3.2} fill={ACCENT} stroke="none" />
+          <circle cx={13} cy={-2} r={3.2} fill={ACCENT} stroke="none" />
+        </g>
+      );
+    case 'shield':
+      return (
+        <g stroke={ACCENT} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path
+            d="M 0 -31 L 26 -19 V 2 C 26 18 12 28 0 33 C -12 28 -26 18 -26 2 V -19 Z"
+            fill="rgba(244,227,74,0.08)"
+          />
+          <path d="M -10 1 L -2 9 L 12 -8" strokeWidth={5} />
+        </g>
+      );
+    case 'steps':
+      return (
+        <g stroke={ACCENT} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M -28 22 V 6 H -10 V -10 H 8 V -26 H 28" />
+          <line x1={-32} y1={22} x2={32} y2={22} />
+          <path d="M 19 -33 L 28 -26 L 19 -19" strokeWidth={4.8} />
+        </g>
+      );
+  }
+}
+
+function StagePropNode({ prop }: { prop: ComputedProp }) {
+  return (
+    <g
+      transform={`translate(${prop.x}, ${prop.y}) scale(${prop.scale})`}
+      opacity={prop.opacity}
+    >
+      <circle cx={0} cy={0} r={46} fill={ACCENT} opacity={0.07} />
+      <PropVector kind={prop.kind} />
+    </g>
+  );
+}
 
 const GRAIN_TILE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">${GRAIN_DOTS.map(
   (d) =>
@@ -235,7 +305,6 @@ function getStaticLayers(width: number, height: number, floorY: number): StaticL
   if (cached) return cached;
 
   try {
-    // 1. Achtergrond + warme ondergloed + vloerlijn (eenmalig gerasteriseerd)
     const bgCanvas = document.createElement('canvas');
     bgCanvas.width = width;
     bgCanvas.height = height;
@@ -263,7 +332,6 @@ function getStaticLayers(width: number, height: number, floorY: number): StaticL
     bgCtx.fillStyle = floorGrad;
     bgCtx.fillRect(floorX, floorY, floorW, 2);
 
-    // 2. Korrel + vignet als enkele statische overlay (eenmalig gerasteriseerd)
     const ovCanvas = document.createElement('canvas');
     ovCanvas.width = width;
     ovCanvas.height = height;
@@ -312,141 +380,37 @@ function getStaticLayers(width: number, height: number, floorY: number): StaticL
 }
 
 export default function StageScene({ format, timeline, frame, className, fastRender = false }: StageSceneProps) {
-  const isVertical = format === '9:16';
-  const width = isVertical ? 1080 : 1920;
-  const height = isVertical ? 1920 : 1080;
-
-  const active = findBeatAtFrame(timeline, frame);
-  const beat = active?.item.beat ?? null;
-  const localFrame = active?.localFrame ?? 0;
-
-  const figures = beat?.figures ?? [];
-  const sameAt = figures.length === 2 && figures[0].at === figures[1].at;
-
-  const figPositions = figures.map((fig, idx) => {
-    let fx = getSlotX(fig.at, width, isVertical);
-    if (sameAt) {
-      fx += idx === 0 ? (isVertical ? -155 : -195) : (isVertical ? 155 : 195);
-    }
-    const fy = isVertical ? 1310 : 825;
-    const scale = isVertical ? 1.62 : 1.32;
-    const partnerBiasX =
-      figures.length === 2
-        ? fig.at === 'left'
-          ? 3.5
-          : fig.at === 'right'
-            ? -3.5
-            : 0
-        : 0;
-    return { fig, x: fx, y: fy, scale, partnerBiasX };
-  });
-
-  // Pijl berekenen strikt BOVEN de hoofden (top hoofd = ~ -300 * scale; pijl begint op -348 * scale)
-  let arrowNode: ReactNode = null;
-  if (beat?.arrow && figPositions.length > 0) {
-    const fromPos = figPositions.find((p) => p.fig.who === beat.arrow?.from) ?? figPositions[0];
-    const toPos = figPositions.find((p) => p.fig.who === beat.arrow?.to) ?? figPositions[figPositions.length - 1];
-    const arrowYOffset = isVertical ? -555 : -455;
-    const arrowDrawProgress = easeOutCubic((localFrame - 4) / 16);
-
-    if (fromPos && toPos && fromPos !== toPos) {
-      const dir = toPos.x >= fromPos.x ? 1 : -1;
-      const x1 = fromPos.x + dir * (isVertical ? 14 : 18);
-      const y1 = fromPos.y + arrowYOffset;
-      const x2 = toPos.x - dir * (isVertical ? 14 : 18);
-      const y2 = toPos.y + arrowYOffset;
-      const midX = (x1 + x2) / 2;
-      const arcLift = isVertical ? 140 : 120;
-      const cy = Math.min(y1, y2) - arcLift;
-
-      const angle = Math.atan2(y2 - cy, x2 - midX);
-      const pathLen = quadBezierLength(x1, y1, midX, cy, x2, y2);
-      const headLen = isVertical ? 30 : 26;
-      const hx1 = x2 - headLen * Math.cos(angle - Math.PI / 6);
-      const hy1 = y2 - headLen * Math.sin(angle - Math.PI / 6);
-      const hx2 = x2 - headLen * Math.cos(angle + Math.PI / 6);
-      const hy2 = y2 - headLen * Math.sin(angle + Math.PI / 6);
-
-      arrowNode = (
-        <g opacity={localFrame >= 5 ? 1 : 0}>
-          <path
-            d={`M ${x1} ${y1} Q ${midX} ${cy} ${x2} ${y2}`}
-            fill="none"
-            stroke={ACCENT}
-            strokeWidth={isVertical ? 10 : 9}
-            strokeLinecap="round"
-            strokeDasharray={pathLen}
-            strokeDashoffset={pathLen * (1 - arrowDrawProgress)}
-          />
-          {arrowDrawProgress > 0.78 && (
-            <path
-              d={`M ${hx1} ${hy1} L ${x2} ${y2} L ${hx2} ${hy2}`}
-              fill="none"
-              stroke={ACCENT}
-              strokeWidth={isVertical ? 10 : 9}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={Math.min(1, (arrowDrawProgress - 0.78) / 0.22)}
-            />
-          )}
-        </g>
-      );
-    } else if (fromPos) {
-      // Zelf-pijl net boven het hoofd (wijst duidelijk naar het pictogram zonder door het hoofd te snijden)
-      const x1 = fromPos.x - 105;
-      const y1 = fromPos.y + arrowYOffset - 125;
-      const x2 = fromPos.x - 12;
-      const y2 = fromPos.y + arrowYOffset + 10;
-      const cx = fromPos.x - 20;
-      const cy = y1 - 35;
-      const angle = Math.atan2(y2 - cy, x2 - cx);
-      const pathLen = quadBezierLength(x1, y1, cx, cy, x2, y2);
-      const headLen = isVertical ? 28 : 24;
-      const hx1 = x2 - headLen * Math.cos(angle - Math.PI / 6);
-      const hy1 = y2 - headLen * Math.sin(angle - Math.PI / 6);
-      const hx2 = x2 - headLen * Math.cos(angle + Math.PI / 6);
-      const hy2 = y2 - headLen * Math.sin(angle + Math.PI / 6);
-
-      arrowNode = (
-        <g opacity={localFrame >= 5 ? 1 : 0}>
-          <path
-            d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
-            fill="none"
-            stroke={ACCENT}
-            strokeWidth={isVertical ? 10 : 9}
-            strokeLinecap="round"
-            strokeDasharray={pathLen}
-            strokeDashoffset={pathLen * (1 - arrowDrawProgress)}
-          />
-          {arrowDrawProgress > 0.78 && (
-            <path
-              d={`M ${hx1} ${hy1} L ${x2} ${y2} L ${hx2} ${hy2}`}
-              fill="none"
-              stroke={ACCENT}
-              strokeWidth={isVertical ? 10 : 9}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={Math.min(1, (arrowDrawProgress - 0.78) / 0.22)}
-            />
-          )}
-        </g>
-      );
-    }
-  }
-
-  const titleLines = beat?.title ? wrapTitleLines(beat.title, isVertical ? 13 : 22) : [];
-  const longestLen = titleLines.reduce((m, l) => Math.max(m, l.length), 0);
-  const baseFontSize = isVertical ? 96 : 82;
-  const maxWidthSafe = width * 0.84;
-  const titleFontSize =
-    longestLen > 10
-      ? Math.max(54, Math.min(baseFontSize, Math.floor(maxWidthSafe / (longestLen * 0.62))))
-      : baseFontSize;
-  const titleLineHeight = Math.round(titleFontSize * 1.13);
-  const titleAnim = titleOvershootScale(localFrame);
-  const titleCenterY = isVertical ? 340 : 190;
-  const floorY = isVertical ? 1316 : 830;
+  const stage = computeStageFrame(format, timeline, frame);
+  const { width, height, floorY, figures, arrow, prop, titleLines, titleFontSize, titleLineHeight, titleCenterY, titleAnim } = stage;
   const staticLayers = getStaticLayers(width, height, floorY);
+
+  let arrowNode: ReactNode = null;
+  if (arrow) {
+    arrowNode = (
+      <g opacity={arrow.visible ? 1 : 0}>
+        <path
+          d={`M ${arrow.x1} ${arrow.y1} Q ${arrow.cx} ${arrow.cy} ${arrow.x2} ${arrow.y2}`}
+          fill="none"
+          stroke={ACCENT}
+          strokeWidth={arrow.strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={arrow.pathLen}
+          strokeDashoffset={arrow.pathLen * (1 - arrow.progress)}
+        />
+        {arrow.headOpacity > 0 && (
+          <path
+            d={`M ${arrow.hx1} ${arrow.hy1} L ${arrow.x2} ${arrow.y2} L ${arrow.hx2} ${arrow.hy2}`}
+            fill="none"
+            stroke={ACCENT}
+            strokeWidth={arrow.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={arrow.headOpacity}
+          />
+        )}
+      </g>
+    );
+  }
 
   return (
     <svg
@@ -457,7 +421,6 @@ export default function StageScene({ format, timeline, frame, className, fastRen
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        {/* SVG 1.1 glow-filter geoptimaliseerd met sRGB voor snelle CPU-rendering */}
         <filter
           id="white-figure-glow"
           x="-20%"
@@ -512,23 +475,18 @@ export default function StageScene({ format, timeline, frame, className, fastRen
         </>
       )}
 
-      {/* Witte vlakke pictogrammen */}
-      {figPositions.map((fp) => (
-        <PictogramFigure
-          key={`${active?.item.index ?? 0}-${fp.fig.who}`}
-          fig={fp.fig}
-          x={fp.x}
-          y={fp.y}
-          scale={fp.scale}
-          localFrame={localFrame}
-          partnerBiasX={fp.partnerBiasX}
-        />
+      {/* Witte vlakke pictogrammen met subtiele emotie */}
+      {figures.map((fp) => (
+        <PictogramFigure key={`${stage.beatIndex}-${fp.fig.who}`} fp={fp} />
       ))}
+
+      {/* Minimalistisch geel uitleg-icoon (#F4E34A) */}
+      {prop && <StagePropNode prop={prop} />}
 
       {/* Gele pijl (#F4E34A) */}
       {arrowNode}
 
-      {/* Grote zware gele titel (#F4E34A, blijft staan tot einde beat) */}
+      {/* Grote zware gele titel (#F4E34A) */}
       {titleLines.length > 0 && (
         <g
           transform={`translate(${width / 2}, ${titleCenterY}) scale(${titleAnim.scale})`}

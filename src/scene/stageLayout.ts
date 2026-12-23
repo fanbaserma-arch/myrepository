@@ -1,6 +1,6 @@
-import { getPoseGeometry, PoseGeometry } from './poses';
-import { findBeatAtFrame, SceneTimeline, SLIDE_IN_FRAMES } from './timeline';
-import { BeatFigure, FigureAt, VideoFormat } from './types';
+import { defaultEmotionForPose, getPoseGeometry, PoseGeometry, sanitizeEmotion } from './poses';
+import { findBeatAtFrame, sanitizeProp, SceneTimeline, SLIDE_IN_FRAMES } from './timeline';
+import { BeatEmotion, BeatFigure, BeatProp, FigureAt, VideoFormat } from './types';
 
 export const STAGE_ACCENT = '#F4E34A';
 export const STAGE_BG_COLOR = '#07080c';
@@ -93,6 +93,7 @@ export function quadBezierLength(
 
 export interface ComputedFigure {
   fig: BeatFigure;
+  emotion: BeatEmotion;
   x: number;
   y: number;
   scale: number;
@@ -120,6 +121,14 @@ export interface ComputedArrow {
   headOpacity: number;
 }
 
+export interface ComputedProp {
+  kind: Exclude<BeatProp, 'none'>;
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+}
+
 export interface ComputedStageFrame {
   width: number;
   height: number;
@@ -129,6 +138,7 @@ export interface ComputedStageFrame {
   floorY: number;
   figures: ComputedFigure[];
   arrow: ComputedArrow | null;
+  prop: ComputedProp | null;
   titleLines: string[];
   titleFontSize: number;
   titleLineHeight: number;
@@ -173,9 +183,11 @@ export function computeStageFrame(
     const slideDir = fig.at === 'left' ? -1 : 1;
     const slideOffset = (1 - slideProgress) * 56 * slideDir;
     const geo = getPoseGeometry(fig.pose, localFrame);
+    const emotion = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
 
     return {
       fig,
+      emotion,
       x: fx,
       y: fy,
       scale,
@@ -255,6 +267,38 @@ export function computeStageFrame(
     }
   }
 
+  let prop: ComputedProp | null = null;
+  const cleanProp = sanitizeProp(beat?.prop);
+  if (cleanProp !== 'none' && figures.length > 0) {
+    const pop = titleOvershootScale(Math.max(0, localFrame - 2));
+    const floatY = Math.sin(localFrame * 0.12) * 5;
+    let px = width * 0.5;
+    let py = isVertical ? 690 : 380;
+
+    if (figures.length === 1) {
+      const f0 = figures[0];
+      if (f0.fig.at === 'left') {
+        px = f0.x + (isVertical ? 245 : 260);
+        py = isVertical ? 760 : 410;
+      } else if (f0.fig.at === 'right') {
+        px = f0.x - (isVertical ? 245 : 260);
+        py = isVertical ? 760 : 410;
+      } else {
+        px = f0.x + (isVertical ? 215 : 230);
+        py = isVertical ? 730 : 390;
+      }
+    }
+
+    const baseScale = isVertical ? 1.15 : 1.0;
+    prop = {
+      kind: cleanProp,
+      x: px,
+      y: py + floatY,
+      scale: baseScale * pop.scale,
+      opacity: localFrame < 2 ? 0 : pop.opacity,
+    };
+  }
+
   const titleLines = beat?.title ? wrapTitleLines(beat.title, isVertical ? 13 : 22) : [];
   const longestLen = titleLines.reduce((m, l) => Math.max(m, l.length), 0);
   const baseFontSize = isVertical ? 96 : 82;
@@ -277,6 +321,7 @@ export function computeStageFrame(
     floorY,
     figures,
     arrow,
+    prop,
     titleLines,
     titleFontSize,
     titleLineHeight,

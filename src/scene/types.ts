@@ -1,5 +1,7 @@
 export const ALLOWED_POSES = [
   'idle',
+  'explain',
+  'think',
   'arms_crossed',
   'point',
   'step_back',
@@ -9,7 +11,31 @@ export const ALLOWED_POSES = [
   'hands_up',
 ] as const;
 
+export const ALLOWED_EMOTIONS = [
+  'neutral',
+  'confident',
+  'curious',
+  'tense',
+  'shocked',
+  'happy',
+] as const;
+
+export const ALLOWED_PROPS = [
+  'none',
+  'lightbulb',
+  'question',
+  'exclamation',
+  'heart',
+  'eye',
+  'clock',
+  'speech',
+  'shield',
+  'steps',
+] as const;
+
 export type PoseName = (typeof ALLOWED_POSES)[number];
+export type BeatEmotion = (typeof ALLOWED_EMOTIONS)[number];
+export type BeatProp = (typeof ALLOWED_PROPS)[number];
 export type FigureWho = 'a' | 'b';
 export type FigureAt = 'left' | 'center' | 'right';
 export type VideoFormat = '9:16' | '16:9';
@@ -37,6 +63,7 @@ export interface BeatFigure {
   who: FigureWho;
   pose: PoseName;
   at: FigureAt;
+  emotion?: BeatEmotion;
 }
 
 export interface BeatArrow {
@@ -48,6 +75,7 @@ export interface Beat {
   say: string;
   figures: BeatFigure[];
   arrow?: BeatArrow;
+  prop?: BeatProp;
   title: string;
 }
 
@@ -114,6 +142,8 @@ export const EDGE_TTS_VOICES: VoiceOption[] = [
 
 export const POSE_LABELS: Record<PoseName, string> = {
   idle: 'Rustig (idle)',
+  explain: 'Uitleggen (open hand)',
+  think: 'Nadenken (hand bij kin)',
   arms_crossed: 'Armen over elkaar',
   point: 'Wijzen',
   step_back: 'Stap terug',
@@ -121,6 +151,28 @@ export const POSE_LABELS: Record<PoseName, string> = {
   walk_away: 'Weglopen',
   nod: 'Knikken',
   hands_up: 'Handen omhoog',
+};
+
+export const EMOTION_LABELS: Record<BeatEmotion, string> = {
+  neutral: 'Neutraal',
+  confident: 'Zelfverzekerd',
+  curious: 'Nieuwsgierig',
+  tense: 'Gespannen / serieus',
+  shocked: 'Verrast / schok',
+  happy: 'Blij / opgelucht',
+};
+
+export const PROP_LABELS: Record<BeatProp, string> = {
+  none: 'Geen icoon',
+  lightbulb: 'Idee / geheim (lampje)',
+  question: 'Vraag / twijfel (?)',
+  exclamation: 'Waarschuwing / impact (!)',
+  heart: 'Gevoel / aantrekking (hart)',
+  eye: 'Focus / observeren (oog)',
+  clock: 'Tijd / wachten (klok)',
+  speech: 'Gesprek / tekst (wolkje)',
+  shield: 'Grens / bescherming (schild)',
+  steps: 'Stappen / groei (grafiek)',
 };
 
 export function videoStatusLabel(status: VideoStatus): { text: string; tone: string } {

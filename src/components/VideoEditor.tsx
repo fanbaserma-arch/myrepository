@@ -21,25 +21,32 @@ import {
   MUSIC_MOOD_OPTIONS,
   MusicMood,
 } from '@/scene/music';
-import { sanitizePose } from '@/scene/poses';
+import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from '@/scene/poses';
 import {
   buildSceneTimeline,
   estimateBeatSeconds,
   normalizeBeatTitle,
   sanitizeBeats,
+  sanitizeProp,
   splitScriptToBeats,
 } from '@/scene/timeline';
 import {
+  ALLOWED_EMOTIONS,
   ALLOWED_POSES,
+  ALLOWED_PROPS,
   Beat,
   BeatArrow,
+  BeatEmotion,
   BeatFigure,
+  BeatProp,
   EDGE_TTS_VOICES,
+  EMOTION_LABELS,
   ExplainerVideoRow,
   FigureAt,
   FigureWho,
   POSE_LABELS,
   PoseName,
+  PROP_LABELS,
   VideoFormat,
   VideoTempo,
   videoStatusLabel,
@@ -266,10 +273,19 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
         if (i !== beatIdx) return b;
         const nextFigs = b.figures.map((f, j) => {
           if (j !== figIdx) return f;
+          const nextPose = patch.pose !== undefined ? sanitizePose(patch.pose) : f.pose;
+          const prevDefault = defaultEmotionForPose(f.pose);
+          const nextEmotion =
+            patch.emotion !== undefined
+              ? (sanitizeEmotion(patch.emotion) ?? defaultEmotionForPose(nextPose))
+              : patch.pose !== undefined && (!f.emotion || f.emotion === prevDefault)
+                ? defaultEmotionForPose(nextPose)
+                : f.emotion;
           return {
             ...f,
             ...patch,
-            pose: patch.pose !== undefined ? sanitizePose(patch.pose) : f.pose,
+            pose: nextPose,
+            ...(nextEmotion ? { emotion: nextEmotion } : {}),
           };
         });
         return { ...b, figures: nextFigs };
@@ -288,8 +304,8 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
         return {
           ...b,
           figures: [
-            b.figures[0] ?? { who: 'a', pose: 'idle', at: 'left' },
-            { who: 'b', pose: 'idle', at: 'right' },
+            b.figures[0] ?? { who: 'a', pose: 'idle', at: 'left', emotion: 'neutral' },
+            { who: 'b', pose: 'nod', at: 'right', emotion: 'curious' },
           ],
         };
       }),
@@ -1111,9 +1127,9 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
                       className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
                     />
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <label className="block space-y-1">
-                        <span className="text-xs font-medium text-slate-500">Titel in beeld (max 4 woorden, geel)</span>
+                        <span className="text-xs font-medium text-slate-500">Titel in beeld (max 4 woorden)</span>
                         <input
                           type="text"
                           disabled={isWorkerActive}
@@ -1123,6 +1139,25 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
                           placeholder="BIJV. EERSTE STAP"
                           className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold uppercase disabled:opacity-60"
                         />
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium text-slate-500">Visueel icoon (geel)</span>
+                        <select
+                          disabled={isWorkerActive}
+                          value={sanitizeProp(b.prop)}
+                          onChange={(e) => {
+                            const nextProp = sanitizeProp(e.target.value as BeatProp);
+                            updateBeat(idx, { prop: nextProp === 'none' ? undefined : nextProp });
+                          }}
+                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
+                        >
+                          {ALLOWED_PROPS.map((p) => (
+                            <option key={p} value={p}>
+                              {PROP_LABELS[p]}
+                            </option>
+                          ))}
+                        </select>
                       </label>
 
                       <label className="block space-y-1">
@@ -1143,41 +1178,59 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {b.figures.map((fig, figIdx) => (
-                        <div key={figIdx} className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-bold uppercase w-5 text-slate-500 shrink-0">
-                            {fig.who}
-                          </span>
-                          <select
-                            disabled={isWorkerActive}
-                            value={fig.pose}
-                            onChange={(e) =>
-                              updateFigure(idx, figIdx, { pose: e.target.value as PoseName })
-                            }
-                            aria-label={`Pose poppetje ${fig.who}`}
-                            className="flex-1 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                          >
-                            {ALLOWED_POSES.map((p) => (
-                              <option key={p} value={p}>
-                                {POSE_LABELS[p]}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            disabled={isWorkerActive}
-                            value={fig.at}
-                            onChange={(e) =>
-                              updateFigure(idx, figIdx, { at: e.target.value as FigureAt })
-                            }
-                            aria-label={`Plek poppetje ${fig.who}`}
-                            className="w-24 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                          >
-                            <option value="left">Links</option>
-                            <option value="center">Midden</option>
-                            <option value="right">Rechts</option>
-                          </select>
-                        </div>
-                      ))}
+                      {b.figures.map((fig, figIdx) => {
+                        const resolvedEmotion = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
+                        return (
+                          <div key={figIdx} className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-mono font-bold uppercase w-5 text-slate-500 shrink-0">
+                              {fig.who}
+                            </span>
+                            <select
+                              disabled={isWorkerActive}
+                              value={fig.pose}
+                              onChange={(e) =>
+                                updateFigure(idx, figIdx, { pose: e.target.value as PoseName })
+                              }
+                              aria-label={`Pose poppetje ${fig.who}`}
+                              className="flex-1 min-w-[125px] min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                            >
+                              {ALLOWED_POSES.map((p) => (
+                                <option key={p} value={p}>
+                                  {POSE_LABELS[p]}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              disabled={isWorkerActive}
+                              value={resolvedEmotion}
+                              onChange={(e) =>
+                                updateFigure(idx, figIdx, { emotion: e.target.value as BeatEmotion })
+                              }
+                              aria-label={`Emotie poppetje ${fig.who}`}
+                              className="w-32 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                            >
+                              {ALLOWED_EMOTIONS.map((em) => (
+                                <option key={em} value={em}>
+                                  {EMOTION_LABELS[em]}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              disabled={isWorkerActive}
+                              value={fig.at}
+                              onChange={(e) =>
+                                updateFigure(idx, figIdx, { at: e.target.value as FigureAt })
+                              }
+                              aria-label={`Plek poppetje ${fig.who}`}
+                              className="w-24 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                            >
+                              <option value="left">Links</option>
+                              <option value="center">Midden</option>
+                              <option value="right">Rechts</option>
+                            </select>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );

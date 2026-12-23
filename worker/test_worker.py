@@ -36,9 +36,10 @@ class WorkerLogicTests(unittest.TestCase):
             {
                 "say": "  Ze stopt plots met praten.  ",
                 "title": "dit zijn zes woorden in totaal",
+                "prop": "lightbulb",
                 "figures": [
-                    {"who": "a", "pose": "onbekende_ai_pose", "at": "left"},
-                    {"who": "b", "pose": "arms_crossed", "at": "right"},
+                    {"who": "a", "pose": "onbekende_ai_pose", "at": "left", "emotion": "curious"},
+                    {"who": "b", "pose": "think", "at": "right", "emotion": "onbekende_emotie"},
                 ],
                 "arrow": {"from": "a", "to": "b"},
             }
@@ -47,22 +48,41 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(len(cleaned), 1)
         self.assertEqual(cleaned[0]["say"], "Ze stopt plots met praten.")
         self.assertEqual(cleaned[0]["title"], "DIT ZIJN ZES WOORDEN")
+        self.assertEqual(cleaned[0]["prop"], "lightbulb")
         self.assertEqual(cleaned[0]["figures"][0]["pose"], "idle")
-        self.assertEqual(cleaned[0]["figures"][1]["pose"], "arms_crossed")
+        self.assertEqual(cleaned[0]["figures"][0].get("emotion"), "curious")
+        self.assertEqual(cleaned[0]["figures"][1]["pose"], "think")
+        self.assertNotIn("emotion", cleaned[0]["figures"][1])
         self.assertEqual(cleaned[0]["arrow"], {"from": "a", "to": "b"})
 
     def test_scene_renderer_geometry_and_timeline(self) -> None:
         for pose in scene_renderer.ALLOWED_POSES:
-            g = scene_renderer.get_pose_geometry(pose, 12)
+            g = scene_renderer.get_pose_geometry(pose, 18)
             self.assertEqual(len(g["leftLeg"]), 4)
             self.assertEqual(len(g["leftArm"]), 6)
+            self.assertIn(scene_renderer.sanitize_emotion(None, pose), scene_renderer.ALLOWED_EMOTIONS)
+
+        self.assertIn("explain", scene_renderer.ALLOWED_POSES)
+        self.assertIn("think", scene_renderer.ALLOWED_POSES)
+        self.assertEqual(scene_renderer.sanitize_prop("lightbulb"), "lightbulb")
+        self.assertEqual(scene_renderer.sanitize_prop("bogus"), "none")
 
         lines = scene_renderer.wrap_title_lines("DIT IS EEN TESTTITEL", 13)
         self.assertEqual(lines, ["DIT IS EEN", "TESTTITEL"])
 
         beats = [
-            {"say": "Een.", "title": "EEN", "figures": [{"who": "a", "pose": "point", "at": "center"}]},
-            {"say": "Twee.", "title": "TWEE", "figures": [{"who": "a", "pose": "nod", "at": "left"}]},
+            {
+                "say": "Een.",
+                "title": "EEN",
+                "prop": "lightbulb",
+                "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "confident"}],
+            },
+            {
+                "say": "Twee.",
+                "title": "TWEE",
+                "prop": "question",
+                "figures": [{"who": "a", "pose": "think", "at": "left", "emotion": "curious"}],
+            },
         ]
         ranges = scene_renderer.build_timeline_ranges(beats, [1.5, 2.0])
         self.assertEqual(ranges[0]["start_frame"], 0)

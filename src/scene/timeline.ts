@@ -1,8 +1,26 @@
-import { sanitizePose } from './poses';
-import { Beat, BeatArrow, BeatFigure, FigureAt, FigureWho, PoseName, VideoTempo } from './types';
+import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from './poses';
+import {
+  ALLOWED_PROPS,
+  Beat,
+  BeatArrow,
+  BeatEmotion,
+  BeatFigure,
+  BeatProp,
+  FigureAt,
+  FigureWho,
+  PoseName,
+  VideoTempo,
+} from './types';
 
 export const FPS = 30;
 export const SLIDE_IN_FRAMES = 12;
+
+export function sanitizeProp(prop: unknown): BeatProp {
+  if (typeof prop === 'string' && (ALLOWED_PROPS as readonly string[]).includes(prop)) {
+    return prop as BeatProp;
+  }
+  return 'none';
+}
 
 export function normalizeBeatTitle(raw: string): string {
   const words = raw
@@ -40,34 +58,123 @@ const STOPWORDS = new Set([
   'what', 'who', 'which', 'about', 'after', 'before', 'because', 'while', 'than',
 ]);
 
-const TWO_PERSON_RE = /\b(zij|ze|haar|hij|hem|vrouw|vrouwen|man|mannen|meisje|vriend|vriendin|vriendinnen|ander|anderen|mensen|iedereen|iemand|elkaar|samen|she|her|he|him|woman|women|girl|man|men|friend|friends|people|someone|everyone|they|them|each other)\b/i;
+const TWO_PERSON_RE = /\b(zij|ze|haar|hij|hem|vrouw|vrouwen|man|mannen|meisje|vriend|vriendin|vriendinnen|ander|anderen|mensen|iedereen|iemand|elkaar|samen|she|her|he|him|woman|women|girl|man|men|friend|friends|people|someone|everyone|they|them|each other|other person)\b/i;
 
 const POSE_KEYWORDS: Record<PoseName, RegExp[]> = {
   walk_away: [
-    /\b(loopt? weg|wegloop|weglopen|vertrek|verlaat|gaat weg|neemt afstand|excuseer|walk away|leaves?|leaving|back to)\b/i,
+    /\b(loopt? weg|wegloop|weglopen|vertrek|verlaat|gaat weg|neemt afstand|excuseer|walk away|leaves?|leaving|walk out|pull away)\b/i,
   ],
   step_back: [
-    /\b(stil|stilte|ongemakkelijk|schrik|deins|terug|angst|bang|gevaar|afwijz|twijfel|bevroren|bevries|fout|misluk|verlies|silence|awkward|fear|freeze|scared|danger|reject|step back|pull back|mistake)\b/i,
+    /\b(stil|stilte|ongemakkelijk|schrik|deins|terug|angst|bang|gevaar|afwijz|twijfel|bevroren|bevries|fout|misluk|verlies|valkuil|gevaarlijk|manipul|schuld|awkward|fear|freeze|scared|danger|reject|step back|pull back|mistake|trap|guilt|panic|nervous|threat|against)\b/i,
   ],
   arms_crossed: [
-    /\b(saai|gesloten|afwacht|koud|oordeel|verdedig|gesprek|wacht|hoop|maanden|blijft|boring|cold|closed|judge|hope|waiting|months|friend zone)\b/i,
+    /\b(saai|gesloten|afwacht|koud|oordeel|verdedig|gesprek|wacht|hoop|maanden|blijft|grens|weiger|boring|cold|closed|judge|hope|waiting|months|refuse|defend|resist|stubborn|crossed|guard)\b/i,
   ],
   lean_in: [
-    /\b(aantrek|leuk|interesse|geheim|dichtbij|spanning|hart|aandacht|luister|realiteit|eigenlijk|waarom|leunt|kijk goed|attract|like[sd]?|secret|tension|heart|racing|attention|closer|listen|why|reality)\b/i,
+    /\b(aantrek|leuk|interesse|geheim|dichtbij|spanning|hart|aandacht|luister|realiteit|eigenlijk|leunt|kijk goed|spiegel|attract|like[sd]?|secret|tension|heart|racing|attention|closer|listen|reality|curious|whisper|lean|mirror)\b/i,
   ],
   point: [
-    /\b(leiding|leider|besluit|keuze|kies|stap|actie|nu|direct|maak|neem|feit|regel|precies|wijs|doen|kijk|zie|lead|leader|decision|choose|choice|step up|move|action|rule|truth|now|control)\b/i,
+    /\b(leiding|leider|besluit|keuze|kies|stap|actie|nu|direct|maak|neem|feit|regel|precies|wijs|kijk|zie|eerste|tweede|derde|lead|leader|decision|choose|choice|step up|move|action|rule|truth|now|control|trick|number|first|second|third|fourth|fifth|never|always|spot)\b/i,
+  ],
+  explain: [
+    /\b(uitleg|betekent|daarom|hierdoor|brein|psycholog|onderzoek|zegt|zeg|vraag|praat|antwoord|werken|werkt|gebruik|methode|manier|because|means|brain|mind|psychology|research|studies|explain|use|using|way|how it works|tell|ask|conversation|say)\b/i,
+  ],
+  think: [
+    /\b(waarom|hoezo|denk|nadenk|stel je voor|misschien|vraag je af|twijfel|bewust|onbewust|wonder|why|think|imagine|suppose|subconscious|psychology|question|unsure|notice)\b/i,
   ],
   nod: [
-    /\b(klopt|ja|precies|begrijp|herken|natuurlijk|volgt|accepteer|eens|knik|logisch|rustig|oké|yes|true|agree|follow|understand|natural|calm)\b/i,
+    /\b(klopt|ja|precies|begrijp|herken|natuurlijk|volgt|accepteer|eens|knik|logisch|rustig|oké|vertrouw|yes|true|agree|follow|understand|natural|calm|trust|exact|nod)\b/i,
   ],
   hands_up: [
-    /\b(plots|ineens|schok|doorbraak|wint|gewonnen|vrij|bevrijd|alles|eindelijk|verrast|overwin|krachtig|suddenly|shock|breakthrough|win|free|everything|finally|surprise)\b/i,
+    /\b(plots|ineens|schok|doorbraak|wint|gewonnen|vrij|bevrijd|alles|eindelijk|verrast|overwin|krachtig|bizar|suddenly|shock|breakthrough|win|free|everything|finally|surprise|wow|insane|crazy|instant)\b/i,
   ],
   idle: [
-    /\b(stel je voor|feestje|situatie|moment|dag|begin|eerst|example|party|imagine|situation|moment)\b/i,
+    /\b(situatie|moment|dag|begin|eerst|example|party|situation|moment|daily|normal)\b/i,
   ],
 };
+
+interface IntentCue {
+  prop: BeatProp;
+  emotion: BeatEmotion;
+  preferredPoses: PoseName[];
+  patterns: RegExp[];
+}
+
+const SEMANTIC_INTENTS: IntentCue[] = [
+  {
+    prop: 'exclamation',
+    emotion: 'shocked',
+    preferredPoses: ['hands_up', 'step_back'],
+    patterns: [
+      /\b(schok|plots|ineens|gevaar|valkuil|manipul|dark|pas op|waarschuwing|fout|wrong|trick|trap|shock|suddenly|warning|against you|mistake|never|destroy)\b/i,
+    ],
+  },
+  {
+    prop: 'question',
+    emotion: 'curious',
+    preferredPoses: ['think', 'lean_in'],
+    patterns: [
+      /\?/,
+      /\b(waarom|hoe|wat als|stel je voor|twijfel|onzeker|why|how|wonder|doubt|confused|mystery|question)\b/i,
+    ],
+  },
+  {
+    prop: 'lightbulb',
+    emotion: 'confident',
+    preferredPoses: ['explain', 'point', 'hands_up'],
+    patterns: [
+      /\b(geheim|idee|inzicht|oplossing|doorbraak|brein|psycholog|slim|hack|secret|idea|insight|solution|breakthrough|brain|mind|realize|smart|genius|power of)\b/i,
+    ],
+  },
+  {
+    prop: 'eye',
+    emotion: 'curious',
+    preferredPoses: ['lean_in', 'point'],
+    patterns: [
+      /\b(oog|ogen|oogcontact|kijk|zie|observer|letten|merk|focus|aandacht|eye|eyes|eye contact|look|watch|notice|observe|attention|focus|spot|stare)\b/i,
+    ],
+  },
+  {
+    prop: 'heart',
+    emotion: 'happy',
+    preferredPoses: ['lean_in', 'nod'],
+    patterns: [
+      /\b(liefde|hart|gevoel|aantrek|leuk|emotie|vertrouw|warm|love|heart|feel|feeling|attract|like|emotion|trust|empathy|bond|care|flirt)\b/i,
+    ],
+  },
+  {
+    prop: 'clock',
+    emotion: 'tense',
+    preferredPoses: ['arms_crossed', 'think', 'idle'],
+    patterns: [
+      /\b(wacht|tijd|stil|stilte|pauze|seconde|seconden|minuut|uren|dagen|maanden|langzaam|geduld|wait|time|silence|quiet|pause|seconds?|minutes?|days?|patience|hesitate)\b/i,
+    ],
+  },
+  {
+    prop: 'speech',
+    emotion: 'confident',
+    preferredPoses: ['explain', 'lean_in', 'nod'],
+    patterns: [
+      /\b(zeg|praat|gesprek|woord|woorden|vraag|antwoord|stem|toon|say|talk|speak|conversation|words?|ask|answer|voice|tone|story)\b/i,
+    ],
+  },
+  {
+    prop: 'shield',
+    emotion: 'confident',
+    preferredPoses: ['arms_crossed', 'point', 'step_back'],
+    patterns: [
+      /\b(grens|grenzen|bescherm|verdedig|controle|weerstand|rustig|kalm|sterk|zelfverzekerd|boundary|boundaries|protect|defense|control|calm|strong|confident|respect|armor)\b/i,
+    ],
+  },
+  {
+    prop: 'steps',
+    emotion: 'confident',
+    preferredPoses: ['point', 'explain'],
+    patterns: [
+      /\b(stap|stappen|regel|nummer|eerste|tweede|derde|vijf|drie|groei|niveau|resultaat|step|steps|rule|number|first|second|third|fourth|fifth|1|2|3|4|5|level|growth|result)\b/i,
+    ],
+  },
+];
 
 function splitIntoClauses(script: string): string[] {
   const cleaned = script.replace(/\r\n/g, '\n').trim();
@@ -85,7 +192,6 @@ function splitIntoClauses(script: string): string[] {
       clauses.push(s);
       continue;
     }
-    // Splits lange zinnen netjes op natuurlijke adempauzes (; : — ,) zodat beats vlot blijven
     const parts = s.split(/(?<=[;:\u2014,])\s+/).filter(Boolean);
     if (parts.length <= 1) {
       clauses.push(s);
@@ -122,7 +228,6 @@ function extractTitleFromSentence(sentence: string): string {
   const pool = strong.length >= 1 ? strong : cleanWords.filter((w) => w.length >= 2);
   if (pool.length === 0) return '';
 
-  // Kies max 2–3 krachtige kernwoorden voor strakke leesbaarheid
   const picked = pool.slice(0, pool.length >= 3 ? 3 : pool.length);
   return normalizeBeatTitle(picked.join(' '));
 }
@@ -130,6 +235,8 @@ function extractTitleFromSentence(sentence: string): string {
 function rankPosesForSentence(sentence: string): PoseName[] {
   const scores = new Map<PoseName, number>();
   const all: PoseName[] = [
+    'explain',
+    'think',
     'lean_in',
     'point',
     'arms_crossed',
@@ -149,42 +256,66 @@ function rankPosesForSentence(sentence: string): PoseName[] {
     }
   }
 
-  // Vraagzin -> lean_in / hands_up; uitroep -> point / hands_up
+  for (const cue of SEMANTIC_INTENTS) {
+    if (cue.patterns.some((p) => p.test(sentence))) {
+      cue.preferredPoses.forEach((pp, i) => {
+        scores.set(pp, (scores.get(pp) ?? 0) + (3 - i));
+      });
+    }
+  }
+
   if (sentence.includes('?')) {
+    scores.set('think', (scores.get('think') ?? 0) + 3);
     scores.set('lean_in', (scores.get('lean_in') ?? 0) + 2);
-    scores.set('hands_up', (scores.get('hands_up') ?? 0) + 1);
   } else if (sentence.includes('!')) {
-    scores.set('point', (scores.get('point') ?? 0) + 2);
     scores.set('hands_up', (scores.get('hands_up') ?? 0) + 2);
+    scores.set('point', (scores.get('point') ?? 0) + 2);
   }
 
   return [...all].sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
 }
 
-function pickPartnerPose(poseA: PoseName, sentence: string, prevPoseB: PoseName | null): PoseName {
+function detectIntentForSentence(sentence: string, poseA: PoseName): { prop: BeatProp; emotion: BeatEmotion } {
+  for (const cue of SEMANTIC_INTENTS) {
+    if (cue.patterns.some((re) => re.test(sentence))) {
+      return { prop: cue.prop, emotion: cue.emotion };
+    }
+  }
+  return { prop: 'none', emotion: defaultEmotionForPose(poseA) };
+}
+
+function pickPartnerPose(
+  poseA: PoseName,
+  sentence: string,
+  prevPoseB: PoseName | null,
+): { poseB: PoseName; emotionB: BeatEmotion } {
   const candidatesByA: Record<PoseName, PoseName[]> = {
+    explain: ['nod', 'think', 'lean_in'],
+    think: ['lean_in', 'explain', 'arms_crossed'],
     lean_in: ['step_back', 'nod', 'arms_crossed'],
-    point: ['nod', 'step_back', 'hands_up'],
-    arms_crossed: ['walk_away', 'step_back', 'idle'],
+    point: ['step_back', 'nod', 'hands_up'],
+    arms_crossed: ['explain', 'walk_away', 'step_back'],
     step_back: ['lean_in', 'point', 'arms_crossed'],
-    walk_away: ['arms_crossed', 'step_back', 'idle'],
-    nod: ['lean_in', 'point', 'idle'],
+    walk_away: ['arms_crossed', 'step_back', 'think'],
+    nod: ['explain', 'lean_in', 'point'],
     hands_up: ['step_back', 'nod', 'point'],
-    idle: ['arms_crossed', 'nod', 'lean_in'],
+    idle: ['explain', 'nod', 'lean_in'],
   };
 
-  if (/\b(loopt? weg|walk away|verlaat|vriendinnen)\b/i.test(sentence) && poseA !== 'walk_away') {
-    return 'walk_away';
+  if (/\b(loopt? weg|walk away|verlaat|pull away)\b/i.test(sentence) && poseA !== 'walk_away') {
+    return { poseB: 'walk_away', emotionB: 'tense' };
   }
-  const list = candidatesByA[poseA] ?? ['nod', 'step_back', 'idle'];
-  const nonRepeat = list.find((p) => p !== prevPoseB && p !== poseA);
-  return nonRepeat ?? list[0];
+  const list = candidatesByA[poseA] ?? ['nod', 'step_back', 'think'];
+  const nonRepeat = list.find((p) => p !== prevPoseB && p !== poseA) ?? list[0];
+  let emotionB = defaultEmotionForPose(nonRepeat);
+  if (poseA === 'point' && nonRepeat === 'step_back') emotionB = 'tense';
+  if (poseA === 'explain' && nonRepeat === 'nod') emotionB = 'happy';
+  return { poseB: nonRepeat, emotionB };
 }
 
 /**
- * Analyseert lokaal het script (zonder LLM) tot een gevarieerde, vloeiende
- * beat-choreografie: niet te kaal, niet te druk, met ritmische afwisseling in poses,
- * 1- vs 2-persoons compositie, spaarzame pijlen en kernachtige titels.
+ * Analyseert lokaal het script (zonder LLM) tot een expressieve, afwisselende
+ * beat-choreografie die inhoudelijk meebeweegt met emotie, gebaren en visuele uitleg.
  */
 export function splitScriptToBeats(script: string): Beat[] {
   const clauses = splitIntoClauses(script);
@@ -197,9 +328,12 @@ export function splitScriptToBeats(script: string): Beat[] {
   let prevWasTwo = false;
   let sameLayoutStreak = 0;
   let prevHadArrow = false;
+  let prevProp: BeatProp = 'none';
   let consecutiveTitles = 0;
 
   const dynamicCycle: PoseName[] = [
+    'explain',
+    'think',
     'lean_in',
     'point',
     'arms_crossed',
@@ -223,6 +357,18 @@ export function splitScriptToBeats(script: string): Beat[] {
       poseA = dynamicCycle[(idx * 3) % dynamicCycle.length];
     }
 
+    const intent = detectIntentForSentence(say, poseA);
+    const emotionA: BeatEmotion = intent.emotion;
+    let prop: BeatProp = intent.prop;
+    if (prop === 'none' && (isFirst || isLast || idx % 3 === 0)) {
+      const fallbackProps: BeatProp[] = ['lightbulb', 'eye', 'steps', 'speech'];
+      prop = fallbackProps[idx % fallbackProps.length];
+    }
+    // Voorkom 2x exact hetzelfde icoon na elkaar zodat elke beat fris blijft
+    if (prop !== 'none' && prop === prevProp) {
+      prop = 'none';
+    }
+
     const semanticTwo = TWO_PERSON_RE.test(say);
     let useTwo = semanticTwo || (idx % 3 === 1 && !isFirst && !isLast);
     if (idx > 0 && semanticTwo === prevWasTwo) {
@@ -238,27 +384,28 @@ export function splitScriptToBeats(script: string): Beat[] {
     let figures: BeatFigure[];
     let poseB: PoseName | null = null;
     if (useTwo) {
-      poseB = pickPartnerPose(poseA, say, prevPoseB);
+      const partner = pickPartnerPose(poseA, say, prevPoseB);
+      poseB = partner.poseB;
       const flipRoles = idx % 2 === 1;
       figures = flipRoles
         ? [
-            { who: 'a', pose: poseA, at: 'right' },
-            { who: 'b', pose: poseB, at: 'left' },
+            { who: 'a', pose: poseA, at: 'right', emotion: emotionA },
+            { who: 'b', pose: poseB, at: 'left', emotion: partner.emotionB },
           ]
         : [
-            { who: 'a', pose: poseA, at: 'left' },
-            { who: 'b', pose: poseB, at: 'right' },
+            { who: 'a', pose: poseA, at: 'left', emotion: emotionA },
+            { who: 'b', pose: poseB, at: 'right', emotion: partner.emotionB },
           ];
     } else {
       const at = soloPositions[soloPosCursor % soloPositions.length];
       soloPosCursor += 1;
-      figures = [{ who: 'a', pose: poseA, at }];
+      figures = [{ who: 'a', pose: poseA, at, emotion: emotionA }];
     }
 
     let arrow: BeatArrow | undefined;
     const isDirectional =
       poseA === 'point' || poseA === 'lean_in' || poseA === 'step_back' || poseB === 'walk_away' || poseA === 'hands_up';
-    if (!prevHadArrow && (isDirectional || idx % 2 === 0 || isLast)) {
+    if (!prevHadArrow && prop === 'none' && (isDirectional || idx % 2 === 0 || isLast)) {
       if (useTwo) {
         arrow = poseA === 'step_back' ? { from: 'b', to: 'a' } : { from: 'a', to: 'b' };
       } else {
@@ -274,12 +421,14 @@ export function splitScriptToBeats(script: string): Beat[] {
     prevPoseB = poseB;
     prevWasTwo = useTwo;
     prevHadArrow = Boolean(arrow);
+    prevProp = prop;
     consecutiveTitles = title ? consecutiveTitles + 1 : 0;
 
     return {
       say,
       figures,
       ...(arrow ? { arrow } : {}),
+      ...(prop !== 'none' ? { prop } : {}),
       title,
     };
   });
@@ -299,17 +448,27 @@ export function sanitizeBeats(beats: Beat[]): Beat[] {
       ? b.figures.slice(0, 2)
       : [{ who: 'a' as FigureWho, pose: 'idle' as const, at: 'center' as FigureAt }];
 
-    const figures: BeatFigure[] = rawFigs.map((f, idx) => ({
-      who: f.who === 'b' ? 'b' : idx === 1 ? 'b' : 'a',
-      pose: sanitizePose(f.pose),
-      at: f.at === 'left' || f.at === 'right' || f.at === 'center' ? f.at : 'center',
-    }));
+    const figures: BeatFigure[] = rawFigs.map((f, idx) => {
+      const cleanPose = sanitizePose(f.pose);
+      const cleanEmotion = sanitizeEmotion(f.emotion) ?? defaultEmotionForPose(cleanPose);
+      return {
+        who: f.who === 'b' ? 'b' : idx === 1 ? 'b' : 'a',
+        pose: cleanPose,
+        at: f.at === 'left' || f.at === 'right' || f.at === 'center' ? f.at : 'center',
+        emotion: cleanEmotion,
+      };
+    });
 
     const out: Beat = {
       say: String(b.say || '').trim(),
       figures,
       title: normalizeBeatTitle(String(b.title || '')),
     };
+
+    const cleanProp = sanitizeProp(b.prop);
+    if (cleanProp !== 'none') {
+      out.prop = cleanProp;
+    }
 
     if (b.arrow && (b.arrow.from === 'a' || b.arrow.from === 'b') && (b.arrow.to === 'a' || b.arrow.to === 'b')) {
       out.arrow = { from: b.arrow.from, to: b.arrow.to };

@@ -1,11 +1,12 @@
 import {
   computeStageFrame,
+  ComputedProp,
   GRAIN_DOTS,
   STAGE_ACCENT,
   STAGE_BG_COLOR,
 } from './stageLayout';
 import { SceneTimeline } from './timeline';
-import { VideoFormat } from './types';
+import { BeatEmotion, VideoFormat } from './types';
 
 interface StaticCanvasLayers {
   bgCanvas: HTMLCanvasElement;
@@ -33,7 +34,6 @@ function getStaticCanvasLayers(
   const existing = staticLayerMap.get(key);
   if (existing) return existing;
 
-  // 1. Achtergrond + warme ondergloed + vloerlijn
   const bgCanvas = document.createElement('canvas');
   bgCanvas.width = width;
   bgCanvas.height = height;
@@ -63,7 +63,6 @@ function getStaticCanvasLayers(
   bgCtx.fillStyle = floorGrad;
   bgCtx.fillRect(floorX, floorY, floorW, 2);
 
-  // 2. Korrel + vignet overlay
   const overlayCanvas = document.createElement('canvas');
   overlayCanvas.width = width;
   overlayCanvas.height = height;
@@ -120,6 +119,309 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function drawFacialFeatures(
+  ctx: CanvasRenderingContext2D,
+  emotion: BeatEmotion,
+  eyeOff: number,
+): void {
+  const lx = -11 + eyeOff;
+  const rx = 11 + eyeOff;
+  const mx = eyeOff * 0.65;
+
+  ctx.fillStyle = STAGE_BG_COLOR;
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  switch (emotion) {
+    case 'confident': {
+      ctx.beginPath();
+      ctx.arc(lx, -263, 4.5, 0, Math.PI * 2);
+      ctx.arc(rx, -263, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, -275);
+      ctx.lineTo(lx + 5, -273);
+      ctx.moveTo(rx - 5, -276);
+      ctx.lineTo(rx + 6, -278);
+      ctx.moveTo(mx - 7, -245);
+      ctx.quadraticCurveTo(mx + 1, -240, mx + 9, -246);
+      ctx.stroke();
+      break;
+    }
+    case 'curious': {
+      ctx.beginPath();
+      ctx.arc(lx, -263, 4.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(rx, -264, 5.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(lx - 5, -274);
+      ctx.lineTo(lx + 5, -274);
+      ctx.moveTo(rx - 6, -277);
+      ctx.quadraticCurveTo(rx, -282, rx + 6, -277);
+      ctx.moveTo(mx - 5, -243);
+      ctx.lineTo(mx + 6, -246);
+      ctx.stroke();
+      break;
+    }
+    case 'tense': {
+      ctx.beginPath();
+      ctx.arc(lx, -263, 4.2, 0, Math.PI * 2);
+      ctx.arc(rx, -263, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, -277);
+      ctx.lineTo(lx + 6, -272);
+      ctx.moveTo(rx - 6, -272);
+      ctx.lineTo(rx + 6, -277);
+      ctx.moveTo(mx - 8, -242);
+      ctx.quadraticCurveTo(mx, -247, mx + 8, -242);
+      ctx.stroke();
+      break;
+    }
+    case 'shocked': {
+      ctx.beginPath();
+      ctx.arc(lx, -266, 5.4, 0, Math.PI * 2);
+      ctx.arc(rx, -266, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, -278);
+      ctx.quadraticCurveTo(lx, -283, lx + 6, -279);
+      ctx.moveTo(rx - 6, -279);
+      ctx.quadraticCurveTo(rx, -283, rx + 6, -278);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(mx, -245, 4.4, 5.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'happy': {
+      ctx.beginPath();
+      ctx.arc(lx, -264, 4.5, 0, Math.PI * 2);
+      ctx.arc(rx, -264, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(lx - 5, -275);
+      ctx.quadraticCurveTo(lx, -278, lx + 5, -275);
+      ctx.moveTo(rx - 5, -275);
+      ctx.quadraticCurveTo(rx, -278, rx + 5, -275);
+      ctx.stroke();
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(mx - 9, -247);
+      ctx.quadraticCurveTo(mx, -237, mx + 9, -247);
+      ctx.stroke();
+      break;
+    }
+    case 'neutral':
+    default: {
+      ctx.beginPath();
+      ctx.arc(lx, -263, 4.5, 0, Math.PI * 2);
+      ctx.arc(rx, -263, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(mx - 5, -244);
+      ctx.lineTo(mx + 5, -244);
+      ctx.stroke();
+      break;
+    }
+  }
+}
+
+function drawCanvasProp(ctx: CanvasRenderingContext2D, prop: ComputedProp): void {
+  ctx.save();
+  ctx.globalAlpha = prop.opacity;
+  ctx.translate(prop.x, prop.y);
+  ctx.scale(prop.scale, prop.scale);
+
+  // Zachte gele achtergrondgloed
+  ctx.fillStyle = 'rgba(244, 227, 74, 0.07)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 46, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = STAGE_ACCENT;
+  ctx.fillStyle = 'rgba(244, 227, 74, 0.08)';
+  ctx.lineWidth = 5.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  switch (prop.kind) {
+    case 'lightbulb': {
+      ctx.beginPath();
+      ctx.moveTo(-11, 10);
+      ctx.bezierCurveTo(-11, 2, -22, -4, -22, -14);
+      ctx.arc(0, -14, 22, Math.PI, 0, false);
+      ctx.bezierCurveTo(22, -4, 11, 2, 11, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-9, 18);
+      ctx.lineTo(9, 18);
+      ctx.moveTo(-5, 26);
+      ctx.lineTo(5, 26);
+      ctx.moveTo(0, -43);
+      ctx.lineTo(0, -51);
+      ctx.moveTo(-29, -29);
+      ctx.lineTo(-36, -35);
+      ctx.moveTo(29, -29);
+      ctx.lineTo(36, -35);
+      ctx.stroke();
+      break;
+    }
+    case 'question': {
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -20);
+      ctx.bezierCurveTo(-14, -37, 16, -37, 16, -19);
+      ctx.bezierCurveTo(16, -7, 0, -3, 0, 9);
+      ctx.stroke();
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.beginPath();
+      ctx.arc(0, 24, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'exclamation': {
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -31);
+      ctx.lineTo(0, 8);
+      ctx.stroke();
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.beginPath();
+      ctx.arc(0, 23, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 4.8;
+      ctx.beginPath();
+      ctx.moveTo(-27, -16);
+      ctx.lineTo(-18, -11);
+      ctx.moveTo(27, -16);
+      ctx.lineTo(18, -11);
+      ctx.stroke();
+      break;
+    }
+    case 'heart': {
+      ctx.fillStyle = 'rgba(244, 227, 74, 0.10)';
+      ctx.beginPath();
+      ctx.moveTo(0, 25);
+      ctx.bezierCurveTo(-26, 7, -36, -15, -20, -27);
+      ctx.bezierCurveTo(-9, -34, 0, -22, 0, -16);
+      ctx.bezierCurveTo(0, -22, 9, -34, 20, -27);
+      ctx.bezierCurveTo(36, -15, 26, 7, 0, 25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'eye': {
+      ctx.beginPath();
+      ctx.moveTo(-34, 0);
+      ctx.quadraticCurveTo(0, -25, 34, 0);
+      ctx.quadraticCurveTo(0, 25, -34, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'clock': {
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -16);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(13, 6);
+      ctx.stroke();
+      break;
+    }
+    case 'speech': {
+      ctx.beginPath();
+      ctx.moveTo(-27, -22);
+      ctx.lineTo(27, -22);
+      ctx.quadraticCurveTo(35, -22, 35, -14);
+      ctx.lineTo(35, 10);
+      ctx.quadraticCurveTo(35, 18, 27, 18);
+      ctx.lineTo(-4, 18);
+      ctx.lineTo(-18, 30);
+      ctx.lineTo(-15, 18);
+      ctx.lineTo(-27, 18);
+      ctx.quadraticCurveTo(-35, 18, -35, 10);
+      ctx.lineTo(-35, -14);
+      ctx.quadraticCurveTo(-35, -22, -27, -22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = STAGE_ACCENT;
+      for (const dx of [-13, 0, 13]) {
+        ctx.beginPath();
+        ctx.arc(dx, -2, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'shield': {
+      ctx.beginPath();
+      ctx.moveTo(0, -31);
+      ctx.lineTo(26, -19);
+      ctx.lineTo(26, 2);
+      ctx.bezierCurveTo(26, 18, 12, 28, 0, 33);
+      ctx.bezierCurveTo(-12, 28, -26, 18, -26, 2);
+      ctx.lineTo(-26, -19);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-10, 1);
+      ctx.lineTo(-2, 9);
+      ctx.lineTo(12, -8);
+      ctx.stroke();
+      break;
+    }
+    case 'steps': {
+      ctx.beginPath();
+      ctx.moveTo(-28, 22);
+      ctx.lineTo(-28, 6);
+      ctx.lineTo(-10, 6);
+      ctx.lineTo(-10, -10);
+      ctx.lineTo(8, -10);
+      ctx.lineTo(8, -26);
+      ctx.lineTo(28, -26);
+      ctx.moveTo(-32, 22);
+      ctx.lineTo(32, 22);
+      ctx.stroke();
+      ctx.lineWidth = 4.8;
+      ctx.beginPath();
+      ctx.moveTo(19, -33);
+      ctx.lineTo(28, -26);
+      ctx.lineTo(19, -19);
+      ctx.stroke();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
 export function renderStageToCanvas(
   ctx: CanvasRenderingContext2D,
   format: VideoFormat,
@@ -130,10 +432,8 @@ export function renderStageToCanvas(
   const { width, height, floorY } = data;
   const { bgCanvas, overlayCanvas } = getStaticCanvasLayers(width, height, floorY);
 
-  // 1. Statische achtergrond + warme vloergloed
   ctx.drawImage(bgCanvas, 0, 0);
 
-  // 2. Witte vlakke pictogrammen
   const figCanvas = getFigureTempCanvas();
   const figCtx = figCanvas.getContext('2d')!;
   const figOriginX = 240;
@@ -149,12 +449,10 @@ export function renderStageToCanvas(
     const headRot = ((geo.headRotate ?? 0) * Math.PI) / 180;
     const eyeOff = geo.eyeOffsetX !== undefined ? geo.eyeOffsetX : fp.partnerBiasX;
 
-    // Teken poppetje in klein scherp offscreen-canvas zodat cutout-lijnen schoon blijven vóór glow-blit
     figCtx.clearRect(0, 0, figCanvas.width, figCanvas.height);
     figCtx.save();
     figCtx.translate(figOriginX, figOriginY);
 
-    // Benen
     figCtx.strokeStyle = '#FFFFFF';
     figCtx.lineWidth = 24;
     figCtx.lineCap = 'round';
@@ -165,7 +463,6 @@ export function renderStageToCanvas(
     figCtx.lineTo(geo.rightLeg[2], geo.rightLeg[3]);
     figCtx.stroke();
 
-    // Romp & armen rond heuppunt (0, -112)
     figCtx.translate(torsoDx, torsoDy);
     figCtx.translate(0, -112);
     figCtx.rotate(torsoRot);
@@ -212,7 +509,6 @@ export function renderStageToCanvas(
     figCtx.lineTo(geo.rightArm[4], geo.rightArm[5]);
     figCtx.stroke();
 
-    // Hoofd + donkere oogstippen
     figCtx.translate(headDx, headDy);
     figCtx.translate(0, -254);
     figCtx.rotate(headRot);
@@ -223,15 +519,9 @@ export function renderStageToCanvas(
     figCtx.arc(0, -262, 37, 0, Math.PI * 2);
     figCtx.fill();
 
-    figCtx.fillStyle = STAGE_BG_COLOR;
-    figCtx.beginPath();
-    figCtx.arc(-11 + eyeOff, -262, 4.5, 0, Math.PI * 2);
-    figCtx.arc(11 + eyeOff, -262, 4.5, 0, Math.PI * 2);
-    figCtx.fill();
-
+    drawFacialFeatures(figCtx, fp.emotion, eyeOff);
     figCtx.restore();
 
-    // Blit figuur naar hoofdcanvas met subtiele grondreflectie en zachte witte gloed
     ctx.save();
     ctx.globalAlpha = fp.opacity;
     ctx.translate(fp.x + fp.slideOffset, fp.y);
@@ -251,7 +541,10 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
-  // 3. Gele pijl (#F4E34A)
+  if (data.prop) {
+    drawCanvasProp(ctx, data.prop);
+  }
+
   if (data.arrow && data.arrow.visible) {
     const a = data.arrow;
     ctx.save();
@@ -278,7 +571,6 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
-  // 4. Grote zware gele titel (#F4E34A)
   if (data.titleLines.length > 0) {
     ctx.save();
     ctx.globalAlpha = data.titleAnim.opacity;
@@ -298,6 +590,5 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
-  // 5. Statische korrel + vignet overlay
   ctx.drawImage(overlayCanvas, 0, 0);
 }

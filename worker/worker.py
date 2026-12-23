@@ -41,6 +41,8 @@ DIST_DIR = REPO_ROOT / "dist"
 
 ALLOWED_POSES = {
     "idle",
+    "explain",
+    "think",
     "arms_crossed",
     "point",
     "step_back",
@@ -48,6 +50,28 @@ ALLOWED_POSES = {
     "walk_away",
     "nod",
     "hands_up",
+}
+
+ALLOWED_EMOTIONS = {
+    "neutral",
+    "confident",
+    "curious",
+    "tense",
+    "shocked",
+    "happy",
+}
+
+ALLOWED_PROPS = {
+    "none",
+    "lightbulb",
+    "question",
+    "exclamation",
+    "heart",
+    "eye",
+    "clock",
+    "speech",
+    "shield",
+    "steps",
 }
 
 _WHISPER_MODEL = None
@@ -404,11 +428,18 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
             if at not in ("left", "center", "right"):
                 at = "center"
             who = "b" if f.get("who") == "b" else ("b" if idx == 1 else "a")
-            figs.append({"who": who, "pose": pose, "at": at})
+            fig_obj: Dict[str, str] = {"who": who, "pose": pose, "at": at}
+            emo = f.get("emotion")
+            if isinstance(emo, str) and emo in ALLOWED_EMOTIONS:
+                fig_obj["emotion"] = emo
+            figs.append(fig_obj)
         if not figs:
             figs = [{"who": "a", "pose": "idle", "at": "center"}]
 
         item: Dict[str, Any] = {"say": say, "figures": figs, "title": title}
+        prop = b.get("prop")
+        if isinstance(prop, str) and prop in ALLOWED_PROPS and prop != "none":
+            item["prop"] = prop
         arrow = b.get("arrow")
         if isinstance(arrow, dict) and arrow.get("from") in ("a", "b") and arrow.get("to") in ("a", "b"):
             item["arrow"] = {"from": arrow["from"], "to": arrow["to"]}
