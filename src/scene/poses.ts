@@ -92,164 +92,165 @@ function lerpArm(
   ];
 }
 
-const NEUTRAL_LEFT_LEG: [number, number, number, number] = [-17, -112, -23, -12];
-const NEUTRAL_RIGHT_LEG: [number, number, number, number] = [17, -112, 23, -12];
-const NEUTRAL_LEFT_ARM: [number, number, number, number, number, number] = [-30, -194, -42, -150, -34, -108];
-const NEUTRAL_RIGHT_ARM: [number, number, number, number, number, number] = [30, -194, 42, -150, 34, -108];
+const NEUTRAL_LEFT_LEG: [number, number, number, number] = [-15, -114, -20, -11];
+const NEUTRAL_RIGHT_LEG: [number, number, number, number] = [15, -114, 20, -11];
+// Shoulder sockets seated squarely inside the rounded torso (x=±22, y=-196)
+const NEUTRAL_LEFT_ARM: [number, number, number, number, number, number] = [-22, -196, -34, -152, -30, -108];
+const NEUTRAL_RIGHT_ARM: [number, number, number, number, number, number] = [22, -196, 34, -152, 30, -108];
 
 /**
- * Alle vaste poses delen exact dezelfde hoofdstraal, romp en lijndikte.
- * Ankerpunt (0, 0) = vloer tussen de voeten; romp roteert rond de heup (0, -112) zodat benen altijd naadloos aansluiten.
+ * Alle vaste poses delen exact dezelfde hoofdstraal, romp, nek en anatomisch kloppende botlengtes.
+ * Ankerpunt (0, 0) = vloer tussen de voeten; romp roteert rond de heup (0, -114) zodat benen altijd naadloos aansluiten.
+ * outlineLeftArm / outlineRightArm tekenen uitsluitend een subtiele scheidingslijn langs de onderarm/hand
+ * (nooit bij de schouder, zodat de arm altijd natuurlijk uit de romp groeit).
  */
 export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeometry {
   const pose = sanitizePose(poseInput);
-  const breath = Math.sin(beatFrame * 0.11) * 2.2;
-  const headBreath = Math.sin(beatFrame * 0.11 - 0.5) * 1.5;
+  const breath = Math.sin(beatFrame * 0.11) * 2.0;
+  const headBreath = Math.sin(beatFrame * 0.11 - 0.5) * 1.3;
   const actionT = easeOut((beatFrame - 2) / 13);
 
   switch (pose) {
     case 'explain': {
-      const talk = beatFrame > 14 ? Math.sin((beatFrame - 14) * 0.19) * 7 : 0;
-      const talkL = beatFrame > 14 ? Math.cos((beatFrame - 14) * 0.15) * 4 : 0;
+      const talk = beatFrame > 14 ? Math.sin((beatFrame - 14) * 0.19) * 6 : 0;
+      const talkL = beatFrame > 14 ? Math.cos((beatFrame - 14) * 0.15) * 3.5 : 0;
       return {
-        torsoRotate: lerp(0, 4, actionT) + Math.sin(beatFrame * 0.08) * 1.2,
-        torsoDy: breath * 0.8,
+        torsoRotate: lerp(0, 3.5, actionT) + Math.sin(beatFrame * 0.08) * 1.1,
+        torsoDy: breath * 0.75,
         headDy: headBreath,
-        headRotate: Math.sin(beatFrame * 0.09) * 2.5,
+        headRotate: Math.sin(beatFrame * 0.09) * 2.2,
         eyeOffsetX: lerp(0, 3, actionT),
-        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-17, -112, -26, -12], actionT),
-        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [17, -112, 26, -12], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -192, -64, -162 + talkL * 0.4, -84, -142 + talkL], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -192, 68, -166 + talk * 0.4, 114, -184 + talk], actionT),
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -23, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -52, -164 + talkL * 0.35, -80, -150 + talkL], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -168 + talk * 0.35, 96, -184 + talk], actionT),
       };
     }
     case 'think': {
-      const tilt = lerp(0, -8, actionT) + Math.sin(beatFrame * 0.07) * 1.2;
+      const tilt = lerp(0, 6, actionT) + Math.sin(beatFrame * 0.07) * 1.0;
       return {
-        torsoRotate: lerp(0, -3, actionT),
-        torsoDy: breath * 0.7,
+        torsoRotate: lerp(0, -2, actionT),
+        torsoDy: breath * 0.65,
         headDy: headBreath,
         headRotate: tilt,
         eyeOffsetX: lerp(0, 4, actionT),
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -192, -52, -150, -18, -228], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -192, 36, -152, -8, -146], actionT),
+        // Supporting left arm resting naturally across the waist
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -34, -152, 14, -152], actionT),
+        // Right arm gently bent with hand resting softly under the chin corner
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -198, 48, -174, 15, -218], actionT),
         outlineLeftArm: actionT > 0.3,
-        outlineRightArm: actionT > 0.35,
+        outlineRightArm: actionT > 0.3,
       };
     }
     case 'arms_crossed': {
-      const crossed = actionT > 0.35;
+      const crossed = actionT > 0.32;
       return {
-        torsoDy: breath * 0.7,
+        torsoDy: breath * 0.65,
         headDy: headBreath * 0.6,
-        headRotate: lerp(0, 4, actionT),
+        headRotate: lerp(0, 3.5, actionT),
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -192, -48, -152, 24, -148], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -192, 48, -152, -24, -154], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -38, -152, 14, -148], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 38, -154, -14, -158], actionT),
         outlineLeftArm: crossed,
         outlineRightArm: crossed,
       };
     }
     case 'point': {
-      const pulse = beatFrame > 15 ? Math.sin((beatFrame - 15) * 0.24) * 5 : 0;
+      const pulse = beatFrame > 15 ? Math.sin((beatFrame - 15) * 0.24) * 4.5 : 0;
       return {
-        torsoRotate: lerp(0, 6, actionT),
-        torsoDy: breath * 0.7,
+        torsoRotate: lerp(0, 5, actionT),
+        torsoDy: breath * 0.65,
         headDy: headBreath,
-        eyeOffsetX: lerp(0, 6, actionT),
-        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-17, -112, -30, -12], actionT),
-        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [17, -112, 28, -12], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -194, -48, -150, -36, -108], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -194, 80, -200 + pulse * 0.3, 134, -206 + pulse], actionT),
+        eyeOffsetX: lerp(0, 5.5, actionT),
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -26, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 25, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -42, -154, -38, -112], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 64, -192 + pulse * 0.25, 106, -202 + pulse], actionT),
       };
     }
     case 'step_back': {
       return {
-        torsoRotate: lerp(0, -11, actionT),
-        torsoDy: breath * 0.7,
+        torsoRotate: lerp(0, -9.5, actionT),
+        torsoDy: breath * 0.65,
         headDy: headBreath,
-        headRotate: lerp(0, 5, actionT),
+        headRotate: lerp(0, 4.5, actionT),
         eyeOffsetX: lerp(0, -5, actionT),
-        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-17, -112, -40, -12], actionT),
-        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [17, -112, 38, -24], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -192, -62, -162, -26, -154], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -192, 62, -168, 28, -162], actionT),
-        outlineLeftArm: actionT > 0.35,
-        outlineRightArm: actionT > 0.35,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -36, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 34, -22], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -54, -176, -48, -208], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 54, -170, 66, -196], actionT),
       };
     }
     case 'lean_in': {
       return {
-        torsoRotate: lerp(0, 12, actionT),
-        torsoDy: breath * 0.7,
-        headDx: lerp(0, 6, actionT),
+        torsoRotate: lerp(0, 10, actionT),
+        torsoDy: breath * 0.65,
+        headDx: lerp(0, 5, actionT),
         headDy: headBreath,
-        eyeOffsetX: lerp(0, 6, actionT),
-        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-17, -112, -29, -12], actionT),
-        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [17, -112, 31, -12], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -192, -12, -148, 20, -134], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -192, 58, -156, 76, -144], actionT),
+        eyeOffsetX: lerp(0, 5.5, actionT),
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -26, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 28, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -28, -154, 12, -142], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 48, -158, 76, -146], actionT),
         outlineLeftArm: actionT > 0.3,
       };
     }
     case 'walk_away': {
       const cycle = beatFrame * 0.25;
       const stride = Math.sin(cycle);
-      const bounce = -Math.abs(Math.cos(cycle)) * 4.5;
+      const bounce = -Math.abs(Math.cos(cycle)) * 4.0;
       return {
-        torsoRotate: 6,
+        torsoRotate: 5.5,
         torsoDy: bounce,
         headDy: bounce * 0.4,
-        eyeOffsetX: 7,
-        leftLeg: [-14, -112 + bounce, -22 + stride * 26, -12 - Math.max(0, stride) * 8],
-        rightLeg: [14, -112 + bounce, 22 - stride * 26, -12 - Math.max(0, -stride) * 8],
-        leftArm: [-30, -194, -46 - stride * 22, -150, -48 - stride * 32, -110],
-        rightArm: [30, -194, 46 + stride * 22, -150, 52 + stride * 32, -110],
-        outlineLeftArm: true,
-        outlineRightArm: true,
+        eyeOffsetX: 6.5,
+        leftLeg: [-13, -114 + bounce, -19 + stride * 24, -11 - Math.max(0, stride) * 8],
+        rightLeg: [13, -114 + bounce, 19 - stride * 24, -11 - Math.max(0, -stride) * 8],
+        leftArm: [-22, -196, -36 - stride * 18, -154, -40 - stride * 26, -112],
+        rightArm: [22, -196, 36 + stride * 18, -154, 42 + stride * 26, -112],
       };
     }
     case 'nod': {
       let nodWave = 0;
       if (beatFrame >= 8 && beatFrame <= 56) {
-        nodWave = Math.sin(((beatFrame - 8) / 16) * Math.PI * 2) * 0.9;
+        nodWave = Math.sin(((beatFrame - 8) / 16) * Math.PI * 2) * 0.85;
       }
       return {
-        torsoDy: breath * 0.8,
-        headDy: Math.max(0, nodWave) * 10 + headBreath * 0.5,
-        headRotate: nodWave * 9,
+        torsoDy: breath * 0.75,
+        headDy: Math.max(0, nodWave) * 9 + headBreath * 0.5,
+        headRotate: nodWave * 8.5,
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
         leftArm: NEUTRAL_LEFT_ARM,
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -192, 52, -162, 64, -142], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 44, -158, 62, -138], actionT),
       };
     }
     case 'hands_up': {
       const energy = beatFrame > 14 ? Math.sin((beatFrame - 14) * 0.2) * 4 : 0;
       return {
-        torsoDy: lerp(0, -4, actionT) + breath * 0.8,
-        headDy: lerp(0, -6, actionT) + headBreath,
-        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-17, -112, -27, -12], actionT),
-        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [17, -112, 27, -12], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-30, -194, -72, -234, -64, -290 + energy], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [30, -194, 72, -234, 64, -290 + energy], actionT),
+        torsoDy: lerp(0, -3.5, actionT) + breath * 0.7,
+        headDy: lerp(0, -5, actionT) + headBreath,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -24, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -58, -220, -56, -264 + energy], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 58, -220, 56, -264 + energy], actionT),
       };
     }
     case 'idle':
     default: {
-      const sway = Math.sin(beatFrame * 0.08) * 2.0;
+      const sway = Math.sin(beatFrame * 0.08) * 1.8;
       return {
         torsoRotate: sway,
         torsoDy: breath,
         headDy: headBreath,
-        headRotate: Math.cos(beatFrame * 0.06) * 2.0,
+        headRotate: Math.cos(beatFrame * 0.06) * 1.8,
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
-        leftArm: [-30, -194, -44 - sway * 0.6, -150, -36, -108 + breath * 0.9],
-        rightArm: [30, -194, 44 + sway * 0.6, -150, 36, -108 + breath * 0.9],
+        leftArm: [-22, -196, -35 - sway * 0.5, -152, -31, -108 + breath * 0.8],
+        rightArm: [22, -196, 35 + sway * 0.5, -152, 31, -108 + breath * 0.8],
       };
     }
   }

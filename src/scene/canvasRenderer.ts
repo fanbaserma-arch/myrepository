@@ -1,3 +1,4 @@
+import { getPoseGeometry, PoseGeometry } from './poses';
 import {
   computeStageFrame,
   ComputedProp,
@@ -6,7 +7,7 @@ import {
   STAGE_BG_COLOR,
 } from './stageLayout';
 import { SceneTimeline } from './timeline';
-import { BeatEmotion, VideoFormat } from './types';
+import { BeatEmotion, PoseName, VideoFormat } from './types';
 
 interface StaticCanvasLayers {
   bgCanvas: HTMLCanvasElement;
@@ -97,7 +98,7 @@ function getStaticCanvasLayers(
   return created;
 }
 
-function drawRoundedRectPath(
+export function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -119,7 +120,7 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawFacialFeatures(
+export function drawFacialFeatures(
   ctx: CanvasRenderingContext2D,
   emotion: BeatEmotion,
   eyeOff: number,
@@ -269,7 +270,7 @@ function drawFacialFeatures(
   }
 }
 
-function drawCanvasProp(ctx: CanvasRenderingContext2D, prop: ComputedProp): void {
+export function drawCanvasProp(ctx: CanvasRenderingContext2D, prop: ComputedProp): void {
   ctx.save();
   ctx.globalAlpha = prop.opacity;
   ctx.translate(prop.x, prop.y);
@@ -455,6 +456,258 @@ function drawCanvasProp(ctx: CanvasRenderingContext2D, prop: ComputedProp): void
   ctx.restore();
 }
 
+function quadPoint(
+  p0x: number,
+  p0y: number,
+  cx: number,
+  cy: number,
+  p2x: number,
+  p2y: number,
+  t: number,
+): [number, number] {
+  const mt = 1 - t;
+  return [
+    mt * mt * p0x + 2 * mt * t * cx + t * t * p2x,
+    mt * mt * p0y + 2 * mt * t * cy + t * t * p2y,
+  ];
+}
+
+function quadTangent(
+  p0x: number,
+  p0y: number,
+  cx: number,
+  cy: number,
+  p2x: number,
+  p2y: number,
+  t: number,
+): [number, number] {
+  const mt = 1 - t;
+  const dx = 2 * mt * (cx - p0x) + 2 * t * (p2x - cx);
+  const dy = 2 * mt * (cy - p0y) + 2 * t * (p2y - cy);
+  const len = Math.hypot(dx, dy) || 1;
+  return [dx / len, dy / len];
+}
+
+/**
+ * Draws crisp subtle dark edge lines ONLY along the two outer sides of a forearm
+ * (and smoothly around the rounded hand tip), NEVER slicing across the middle of
+ * the elbow or shoulder joint.
+ */
+function drawForearmEdgeContours(
+  ctx: CanvasRenderingContext2D,
+  arm: [number, number, number, number, number, number],
+  tStart: number,
+  armWidth = 17,
+  edgeWidth = 2.6,
+): void {
+  const [sx, sy, ex, ey, hx, hy] = arm;
+  const steps = 14;
+  const r = armWidth / 2 + edgeWidth * 0.45;
+  const upperPts: Array<[number, number]> = [];
+  const lowerPts: Array<[number, number]> = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const t = tStart + (1 - tStart) * (i / steps);
+    const [px, py] = quadPoint(sx, sy, ex, ey, hx, hy, t);
+    const [tx, ty] = quadTangent(sx, sy, ex, ey, hx, hy, t);
+    const nx = -ty;
+    const ny = tx;
+    upperPts.push([px + nx * r, py + ny * r]);
+    lowerPts.push([px - nx * r, py - ny * r]);
+  }
+
+  ctx.save();
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineWidth = edgeWidth;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Side edge 1
+  ctx.beginPath();
+  upperPts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+  ctx.stroke();
+
+  // Side edge 2
+  ctx.beginPath();
+  lowerPts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+  ctx.stroke();
+
+  // Smooth rounded cap only around the fingertip (never at tStart!)
+  const [endX, endY] = quadPoint(sx, sy, ex, ey, hx, hy, 1);
+  const [etx, ety] = quadTangent(sx, sy, ex, ey, hx, hy, 1);
+  const startAngle = Math.atan2(etx, -ety);
+  ctx.beginPath();
+  ctx.arc(endX, endY, r, startAngle, startAngle - Math.PI, true);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSmoothArm(
+  ctx: CanvasRenderingContext2D,
+  arm: [number, number, number, number, number, number],
+  outlineForearm: boolean,
+  armWidth = 17,
+): void {
+  const [sx, sy, ex, ey, hx, hy] = arm;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Continuous seamless white upper-arm -> elbow -> forearm -> hand
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = armWidth;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.quadraticCurveTo(ex, ey, hx, hy);
+  ctx.stroke();
+
+  if (outlineForearm) {
+    drawForearmEdgeContours(ctx, arm, 0.42, armWidth, 2.6);
+  }
+}
+
+function drawHandOnChin(
+  ctx: CanvasRenderingContext2D,
+  arm: [number, number, number, number, number, number],
+  armWidth = 17,
+): void {
+  const [sx, sy, ex, ey, hx, hy] = arm;
+  const steps = 12;
+  const tStart = 0.52;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Repaint the forearm tip cleanly in front of the jawline (white fill, NO cross-cut!)
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = armWidth;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const t = tStart + (1 - tStart) * (i / steps);
+    const [px, py] = quadPoint(sx, sy, ex, ey, hx, hy, t);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Only side edge contours + fingertip arc (continuous from the elbow!)
+  drawForearmEdgeContours(ctx, arm, 0.54, armWidth, 2.6);
+  ctx.restore();
+}
+
+export interface DrawFigureOptions {
+  pose: PoseName;
+  geo?: PoseGeometry;
+  emotion: BeatEmotion;
+  x: number;
+  y: number;
+  scale: number;
+  eyeOff: number;
+  opacity?: number;
+  isTalking?: boolean;
+  localFrame?: number;
+  glowColor?: string;
+  glowBlur?: number;
+}
+
+/**
+ * Shared natural pictogram figure renderer used identically by both the video
+ * preview/frame renderer and the standalone custom thumbnail generator.
+ */
+export function drawPictogramFigureToContext(
+  ctx: CanvasRenderingContext2D,
+  opts: DrawFigureOptions,
+): void {
+  const localFrame = opts.localFrame ?? 18;
+  const geo = opts.geo ?? getPoseGeometry(opts.pose, localFrame);
+  const torsoRot = ((geo.torsoRotate ?? 0) * Math.PI) / 180;
+  const torsoDx = geo.torsoDx ?? 0;
+  const torsoDy = geo.torsoDy ?? 0;
+  const headDx = geo.headDx ?? 0;
+  const headDy = geo.headDy ?? 0;
+  const headRot = ((geo.headRotate ?? 0) * Math.PI) / 180;
+  const opacity = opts.opacity ?? 1;
+
+  const figCanvas = getFigureTempCanvas();
+  const figCtx = figCanvas.getContext('2d')!;
+  const figOriginX = 240;
+  const figOriginY = 440;
+
+  figCtx.clearRect(0, 0, figCanvas.width, figCanvas.height);
+  figCtx.save();
+  figCtx.translate(figOriginX, figOriginY);
+
+  // Legs (natural balanced thickness, resting cleanly on y=0)
+  figCtx.strokeStyle = '#FFFFFF';
+  figCtx.lineWidth = 21;
+  figCtx.lineCap = 'round';
+  figCtx.beginPath();
+  figCtx.moveTo(geo.leftLeg[0], geo.leftLeg[1]);
+  figCtx.lineTo(geo.leftLeg[2], geo.leftLeg[3]);
+  figCtx.moveTo(geo.rightLeg[0], geo.rightLeg[1]);
+  figCtx.lineTo(geo.rightLeg[2], geo.rightLeg[3]);
+  figCtx.stroke();
+
+  // Torso pivots cleanly around hips (0, -114)
+  figCtx.translate(torsoDx, torsoDy);
+  figCtx.translate(0, -114);
+  figCtx.rotate(torsoRot);
+  figCtx.translate(0, 114);
+
+  // Slim smooth rounded neck connecting torso organically to head
+  figCtx.fillStyle = '#FFFFFF';
+  drawRoundedRectPath(figCtx, -9, -232, 18, 26, 9);
+  figCtx.fill();
+
+  // Rounded torso capsule
+  drawRoundedRectPath(figCtx, -29, -214, 58, 106, 28);
+  figCtx.fill();
+
+  // Arms behind head (forearm-only separator keeps shoulders 100% seamless)
+  drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm));
+  drawSmoothArm(figCtx, geo.rightArm, opts.pose === 'think' ? false : Boolean(geo.outlineRightArm));
+
+  // Head
+  figCtx.save();
+  figCtx.translate(headDx, headDy);
+  figCtx.translate(0, -254);
+  figCtx.rotate(headRot);
+  figCtx.translate(0, 254);
+
+  figCtx.fillStyle = '#FFFFFF';
+  figCtx.beginPath();
+  figCtx.arc(0, -262, 37, 0, Math.PI * 2);
+  figCtx.fill();
+
+  drawFacialFeatures(figCtx, opts.emotion, opts.eyeOff, Boolean(opts.isTalking), localFrame);
+  figCtx.restore();
+
+  // In 'think' pose, draw the right hand gently resting in front of the jawline
+  if (opts.pose === 'think' && geo.outlineRightArm) {
+    drawHandOnChin(figCtx, geo.rightArm);
+  }
+
+  figCtx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.translate(opts.x, opts.y);
+  ctx.scale(opts.scale, opts.scale);
+
+  // Soft floor reflection shadow
+  ctx.save();
+  ctx.globalAlpha = opacity * 0.08;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 58, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.shadowColor = opts.glowColor ?? 'rgba(255, 255, 255, 0.28)';
+  ctx.shadowBlur = opts.glowBlur ?? 14;
+  ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
+  ctx.restore();
+}
+
 export function renderStageToCanvas(
   ctx: CanvasRenderingContext2D,
   format: VideoFormat,
@@ -467,111 +720,20 @@ export function renderStageToCanvas(
 
   ctx.drawImage(bgCanvas, 0, 0);
 
-  const figCanvas = getFigureTempCanvas();
-  const figCtx = figCanvas.getContext('2d')!;
-  const figOriginX = 240;
-  const figOriginY = 440;
-
   for (const fp of data.figures) {
-    const { geo } = fp;
-    const torsoRot = ((geo.torsoRotate ?? 0) * Math.PI) / 180;
-    const torsoDx = geo.torsoDx ?? 0;
-    const torsoDy = geo.torsoDy ?? 0;
-    const headDx = geo.headDx ?? 0;
-    const headDy = geo.headDy ?? 0;
-    const headRot = ((geo.headRotate ?? 0) * Math.PI) / 180;
-    const eyeOff = geo.eyeOffsetX !== undefined ? geo.eyeOffsetX : fp.partnerBiasX;
-
-    figCtx.clearRect(0, 0, figCanvas.width, figCanvas.height);
-    figCtx.save();
-    figCtx.translate(figOriginX, figOriginY);
-
-    figCtx.strokeStyle = '#FFFFFF';
-    figCtx.lineWidth = 24;
-    figCtx.lineCap = 'round';
-    figCtx.beginPath();
-    figCtx.moveTo(geo.leftLeg[0], geo.leftLeg[1]);
-    figCtx.lineTo(geo.leftLeg[2], geo.leftLeg[3]);
-    figCtx.moveTo(geo.rightLeg[0], geo.rightLeg[1]);
-    figCtx.lineTo(geo.rightLeg[2], geo.rightLeg[3]);
-    figCtx.stroke();
-
-    figCtx.translate(torsoDx, torsoDy);
-    figCtx.translate(0, -112);
-    figCtx.rotate(torsoRot);
-    figCtx.translate(0, 112);
-
-    figCtx.fillStyle = '#FFFFFF';
-    drawRoundedRectPath(figCtx, -30, -212, 60, 110, 28);
-    figCtx.fill();
-
-    figCtx.lineJoin = 'round';
-    figCtx.lineCap = 'round';
-
-    if (geo.outlineLeftArm) {
-      figCtx.strokeStyle = STAGE_BG_COLOR;
-      figCtx.lineWidth = 25;
-      figCtx.beginPath();
-      figCtx.moveTo(geo.leftArm[0], geo.leftArm[1]);
-      figCtx.lineTo(geo.leftArm[2], geo.leftArm[3]);
-      figCtx.lineTo(geo.leftArm[4], geo.leftArm[5]);
-      figCtx.stroke();
-    }
-    figCtx.strokeStyle = '#FFFFFF';
-    figCtx.lineWidth = 21;
-    figCtx.beginPath();
-    figCtx.moveTo(geo.leftArm[0], geo.leftArm[1]);
-    figCtx.lineTo(geo.leftArm[2], geo.leftArm[3]);
-    figCtx.lineTo(geo.leftArm[4], geo.leftArm[5]);
-    figCtx.stroke();
-
-    if (geo.outlineRightArm) {
-      figCtx.strokeStyle = STAGE_BG_COLOR;
-      figCtx.lineWidth = 25;
-      figCtx.beginPath();
-      figCtx.moveTo(geo.rightArm[0], geo.rightArm[1]);
-      figCtx.lineTo(geo.rightArm[2], geo.rightArm[3]);
-      figCtx.lineTo(geo.rightArm[4], geo.rightArm[5]);
-      figCtx.stroke();
-    }
-    figCtx.strokeStyle = '#FFFFFF';
-    figCtx.lineWidth = 21;
-    figCtx.beginPath();
-    figCtx.moveTo(geo.rightArm[0], geo.rightArm[1]);
-    figCtx.lineTo(geo.rightArm[2], geo.rightArm[3]);
-    figCtx.lineTo(geo.rightArm[4], geo.rightArm[5]);
-    figCtx.stroke();
-
-    figCtx.translate(headDx, headDy);
-    figCtx.translate(0, -254);
-    figCtx.rotate(headRot);
-    figCtx.translate(0, 254);
-
-    figCtx.fillStyle = '#FFFFFF';
-    figCtx.beginPath();
-    figCtx.arc(0, -262, 37, 0, Math.PI * 2);
-    figCtx.fill();
-
-    drawFacialFeatures(figCtx, fp.emotion, eyeOff, fp.isTalking, data.localFrame);
-    figCtx.restore();
-
-    ctx.save();
-    ctx.globalAlpha = fp.opacity;
-    ctx.translate(fp.x + fp.slideOffset, fp.y);
-    ctx.scale(fp.scale, fp.scale);
-
-    ctx.save();
-    ctx.globalAlpha = fp.opacity * 0.07;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 58, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.shadowColor = 'rgba(255, 255, 255, 0.28)';
-    ctx.shadowBlur = 14;
-    ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
-    ctx.restore();
+    const eyeOff = fp.geo.eyeOffsetX !== undefined ? fp.geo.eyeOffsetX : fp.partnerBiasX;
+    drawPictogramFigureToContext(ctx, {
+      pose: fp.fig.pose,
+      geo: fp.geo,
+      emotion: fp.emotion,
+      x: fp.x + fp.slideOffset,
+      y: fp.y,
+      scale: fp.scale,
+      eyeOff,
+      opacity: fp.opacity,
+      isTalking: fp.isTalking,
+      localFrame: data.localFrame,
+    });
   }
 
   if (data.bubble) {

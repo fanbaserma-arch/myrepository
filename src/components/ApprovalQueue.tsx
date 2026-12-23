@@ -19,6 +19,7 @@ import {
   HookType,
   lintShortTitle,
 } from '@/scene/viralEngine';
+import CustomThumbnailCard from './CustomThumbnailCard';
 import ThumbnailSelector, { ThumbnailCandidate } from './ThumbnailSelector';
 import VideoPreviewPlayer from './VideoPreviewPlayer';
 import {
@@ -439,18 +440,25 @@ export default function ApprovalQueue({
 
       {activeVideo && (
         <>
-          {/* Stap 1: Thumbnail kiezen uit ALLE shots */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <ThumbnailSelector
-              beats={beats}
+          {/* Stap 1: Eigen gegenereerde thumbnail (los PNG in videoformaat) + keuze uit shots */}
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
+            <CustomThumbnailCard
+              title={chosenTitle || activeVideo.title || 'Nieuwe uitlegvideo'}
+              script={activeVideo.script || ''}
               format={activeVideo.format === '16:9' ? '16:9' : '9:16'}
-              tempo={tempo}
-              beatDurations={activeVideo.beat_durations}
-              mode="all_beats"
-              selectedBeatIndex={existingApproval?.thumbnailBeatIndex ?? null}
-              onSelect={setSelectedThumb}
-              onCandidatesReady={setAllThumbs}
             />
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+              <ThumbnailSelector
+                beats={beats}
+                format={activeVideo.format === '16:9' ? '16:9' : '9:16'}
+                tempo={tempo}
+                beatDurations={activeVideo.beat_durations}
+                mode="all_beats"
+                selectedBeatIndex={existingApproval?.thumbnailBeatIndex ?? null}
+                onSelect={setSelectedThumb}
+                onCandidatesReady={setAllThumbs}
+              />
+            </div>
           </section>
 
           {/* Stap 2 (Video) + Stap 3 & 4 (Titel & Tijd NL) */}

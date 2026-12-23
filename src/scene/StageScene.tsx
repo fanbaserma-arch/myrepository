@@ -107,6 +107,80 @@ function FacialFeatures({
   }
 }
 
+function quadSubpathD(
+  arm: [number, number, number, number, number, number],
+  tStart: number,
+  steps = 10,
+): string {
+  const [sx, sy, ex, ey, hx, hy] = arm;
+  const parts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = tStart + (1 - tStart) * (i / steps);
+    const mt = 1 - t;
+    const x = mt * mt * sx + 2 * mt * t * ex + t * t * hx;
+    const y = mt * mt * sy + 2 * mt * t * ey + t * t * hy;
+    parts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+  return parts.join(' ');
+}
+
+function forearmEdgeD(
+  arm: [number, number, number, number, number, number],
+  tStart: number,
+  armWidth = 17,
+  edgeWidth = 2.6,
+): string {
+  const [sx, sy, ex, ey, hx, hy] = arm;
+  const steps = 14;
+  const r = armWidth / 2 + edgeWidth * 0.45;
+  const upper: string[] = [];
+  const lower: string[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const t = tStart + (1 - tStart) * (i / steps);
+    const mt = 1 - t;
+    const px = mt * mt * sx + 2 * mt * t * ex + t * t * hx;
+    const py = mt * mt * sy + 2 * mt * t * ey + t * t * hy;
+    const dx = 2 * mt * (ex - sx) + 2 * t * (hx - ex);
+    const dy = 2 * mt * (ey - sy) + 2 * t * (hy - ey);
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    upper.push(`${(px + nx * r).toFixed(1)},${(py + ny * r).toFixed(1)}`);
+    lower.push(`${(px - nx * r).toFixed(1)},${(py - ny * r).toFixed(1)}`);
+  }
+
+  // Continuous U-shaped contour running along edge 1, curving smoothly around the fingertip, back along edge 2
+  const lowerRev = [...lower].reverse();
+  const [lx, ly] = lowerRev[0].split(',');
+  return `M ${upper.join(' L ')} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 0 ${lx},${ly} L ${lowerRev.slice(1).join(' L ')}`;
+}
+
+function SmoothArm({
+  arm,
+  outlineForearm,
+}: {
+  arm: [number, number, number, number, number, number];
+  outlineForearm: boolean;
+}) {
+  const fullD = `M ${arm[0]} ${arm[1]} Q ${arm[2]} ${arm[3]} ${arm[4]} ${arm[5]}`;
+  return (
+    <g>
+      <path d={fullD} fill="none" stroke="#FFFFFF" strokeWidth={17} strokeLinecap="round" strokeLinejoin="round" />
+      {outlineForearm && (
+        <path
+          d={forearmEdgeD(arm, 0.42)}
+          fill="none"
+          stroke={BG_COLOR}
+          strokeWidth={2.6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </g>
+  );
+}
+
 function PictogramFigure({ fp, localFrame }: { fp: ComputedFigure; localFrame: number }) {
   const { geo, emotion } = fp;
   const torsoRot = geo.torsoRotate ?? 0;
@@ -116,6 +190,7 @@ function PictogramFigure({ fp, localFrame }: { fp: ComputedFigure; localFrame: n
   const headDy = geo.headDy ?? 0;
   const headRot = geo.headRotate ?? 0;
   const eyeOff = geo.eyeOffsetX !== undefined ? geo.eyeOffsetX : fp.partnerBiasX;
+  const isThink = fp.fig.pose === 'think';
 
   return (
     <g
@@ -123,7 +198,7 @@ function PictogramFigure({ fp, localFrame }: { fp: ComputedFigure; localFrame: n
       opacity={fp.opacity}
     >
       {/* Zachte grondreflectie onder het poppetje */}
-      <ellipse cx={0} cy={2} rx={58} ry={8} fill="#FFFFFF" opacity={0.07} />
+      <ellipse cx={0} cy={2} rx={58} ry={8} fill="#FFFFFF" opacity={0.08} />
 
       <g filter="url(#white-figure-glow)">
         {/* Benen */}
@@ -133,7 +208,7 @@ function PictogramFigure({ fp, localFrame }: { fp: ComputedFigure; localFrame: n
           x2={geo.leftLeg[2]}
           y2={geo.leftLeg[3]}
           stroke="#FFFFFF"
-          strokeWidth={24}
+          strokeWidth={21}
           strokeLinecap="round"
         />
         <line
@@ -142,65 +217,47 @@ function PictogramFigure({ fp, localFrame }: { fp: ComputedFigure; localFrame: n
           x2={geo.rightLeg[2]}
           y2={geo.rightLeg[3]}
           stroke="#FFFFFF"
-          strokeWidth={24}
+          strokeWidth={21}
           strokeLinecap="round"
         />
 
-        {/* Romp & Armen (roteert rond heuppunt 0, -112 zodat benen naadloos aansluiten) */}
-        <g transform={`translate(${torsoDx}, ${torsoDy}) rotate(${torsoRot}, 0, -112)`}>
-          <rect
-            x={-30}
-            y={-212}
-            width={60}
-            height={110}
-            rx={28}
-            fill="#FFFFFF"
-          />
+        {/* Romp, nek & armen (roteert rond heuppunt 0, -114 zodat benen naadloos aansluiten) */}
+        <g transform={`translate(${torsoDx}, ${torsoDy}) rotate(${torsoRot}, 0, -114)`}>
+          {/* Natuurlijke nek tussen romp en hoofd */}
+          <rect x={-9} y={-232} width={18} height={26} rx={9} fill="#FFFFFF" />
+          <rect x={-29} y={-214} width={58} height={106} rx={28} fill="#FFFFFF" />
 
-          {/* Armen */}
-          {geo.outlineLeftArm && (
-            <path
-              d={`M ${geo.leftArm[0]} ${geo.leftArm[1]} L ${geo.leftArm[2]} ${geo.leftArm[3]} L ${geo.leftArm[4]} ${geo.leftArm[5]}`}
-              fill="none"
-              stroke={BG_COLOR}
-              strokeWidth={25}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-          <path
-            d={`M ${geo.leftArm[0]} ${geo.leftArm[1]} L ${geo.leftArm[2]} ${geo.leftArm[3]} L ${geo.leftArm[4]} ${geo.leftArm[5]}`}
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth={21}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          {/* Vloeiende armen (dunne randlijnen langs de onderarm, nooit een snee door schouder of elleboog) */}
+          <SmoothArm arm={geo.leftArm} outlineForearm={Boolean(geo.outlineLeftArm)} />
+          <SmoothArm arm={geo.rightArm} outlineForearm={isThink ? false : Boolean(geo.outlineRightArm)} />
 
-          {geo.outlineRightArm && (
-            <path
-              d={`M ${geo.rightArm[0]} ${geo.rightArm[1]} L ${geo.rightArm[2]} ${geo.rightArm[3]} L ${geo.rightArm[4]} ${geo.rightArm[5]}`}
-              fill="none"
-              stroke={BG_COLOR}
-              strokeWidth={25}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-          <path
-            d={`M ${geo.rightArm[0]} ${geo.rightArm[1]} L ${geo.rightArm[2]} ${geo.rightArm[3]} L ${geo.rightArm[4]} ${geo.rightArm[5]}`}
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth={21}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* Hoofd: wit vlak pictogram met minimalistische gezichtsuitdrukking */}
+          {/* Hoofd */}
           <g transform={`translate(${headDx}, ${headDy}) rotate(${headRot}, 0, -254)`}>
             <circle cx={0} cy={-262} r={37} fill="#FFFFFF" />
             <FacialFeatures emotion={emotion} eyeOff={eyeOff} isTalking={fp.isTalking} localFrame={localFrame} />
           </g>
+
+          {/* Bij 'think' rust de rechterhand naadloos vóór de kaaklijn */}
+          {isThink && geo.outlineRightArm && (
+            <g>
+              <path
+                d={quadSubpathD(geo.rightArm, 0.52)}
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth={17}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d={forearmEdgeD(geo.rightArm, 0.54)}
+                fill="none"
+                stroke={BG_COLOR}
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
         </g>
       </g>
     </g>

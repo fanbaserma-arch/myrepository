@@ -61,10 +61,10 @@ GRAIN_DOTS = [
     for i in range(76)
 ]
 
-NEUTRAL_LEFT_LEG = (-17.0, -112.0, -23.0, -12.0)
-NEUTRAL_RIGHT_LEG = (17.0, -112.0, 23.0, -12.0)
-NEUTRAL_LEFT_ARM = (-30.0, -194.0, -42.0, -150.0, -34.0, -108.0)
-NEUTRAL_RIGHT_ARM = (30.0, -194.0, 42.0, -150.0, 34.0, -108.0)
+NEUTRAL_LEFT_LEG = (-15.0, -114.0, -20.0, -11.0)
+NEUTRAL_RIGHT_LEG = (15.0, -114.0, 20.0, -11.0)
+NEUTRAL_LEFT_ARM = (-22.0, -196.0, -34.0, -152.0, -30.0, -108.0)
+NEUTRAL_RIGHT_ARM = (22.0, -196.0, 34.0, -152.0, 30.0, -108.0)
 
 
 def _clamp01(t: float) -> float:
@@ -181,113 +181,113 @@ def wrap_bubble_lines(text: str, max_chars: int = 24, max_lines: int = 3) -> Lis
 
 def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
     pose = sanitize_pose(pose_input)
-    breath = math.sin(beat_frame * 0.11) * 2.2
-    head_breath = math.sin(beat_frame * 0.11 - 0.5) * 1.5
+    breath = math.sin(beat_frame * 0.11) * 2.0
+    head_breath = math.sin(beat_frame * 0.11 - 0.5) * 1.3
     action_t = _ease_out_cubic((beat_frame - 2) / 13.0)
 
     if pose == "explain":
-        talk = math.sin((beat_frame - 14) * 0.19) * 7.0 if beat_frame > 14 else 0.0
-        talk_l = math.cos((beat_frame - 14) * 0.15) * 4.0 if beat_frame > 14 else 0.0
+        talk = math.sin((beat_frame - 14) * 0.19) * 6.0 if beat_frame > 14 else 0.0
+        talk_l = math.cos((beat_frame - 14) * 0.15) * 3.5 if beat_frame > 14 else 0.0
         return {
-            "torsoRotate": _lerp(0.0, 4.0, action_t) + math.sin(beat_frame * 0.08) * 1.2,
+            "torsoRotate": _lerp(0.0, 3.5, action_t) + math.sin(beat_frame * 0.08) * 1.1,
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.8,
+            "torsoDy": breath * 0.75,
             "headDx": 0.0,
             "headDy": head_breath,
-            "headRotate": math.sin(beat_frame * 0.09) * 2.5,
+            "headRotate": math.sin(beat_frame * 0.09) * 2.2,
             "eyeOffsetX": _lerp(0.0, 3.0, action_t),
-            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-17, -112, -26, -12), action_t),
-            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (17, -112, 26, -12), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -192, -64, -162 + talk_l * 0.4, -84, -142 + talk_l), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -192, 68, -166 + talk * 0.4, 114, -184 + talk), action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -23, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -52, -164 + talk_l * 0.35, -80, -150 + talk_l), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -168 + talk * 0.35, 96, -184 + talk), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
         }
 
     if pose == "think":
-        tilt = _lerp(0.0, -8.0, action_t) + math.sin(beat_frame * 0.07) * 1.2
+        tilt = _lerp(0.0, 6.0, action_t) + math.sin(beat_frame * 0.07) * 1.0
         return {
-            "torsoRotate": _lerp(0.0, -3.0, action_t),
+            "torsoRotate": _lerp(0.0, -2.0, action_t),
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.7,
+            "torsoDy": breath * 0.65,
             "headDx": 0.0,
             "headDy": head_breath,
             "headRotate": tilt,
             "eyeOffsetX": _lerp(0.0, 4.0, action_t),
             "leftLeg": NEUTRAL_LEFT_LEG,
             "rightLeg": NEUTRAL_RIGHT_LEG,
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -192, -52, -150, -18, -228), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -192, 36, -152, -8, -146), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -34, -152, 14, -152), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -198, 48, -174, 15, -218), action_t),
             "outlineLeftArm": action_t > 0.3,
-            "outlineRightArm": action_t > 0.35,
+            "outlineRightArm": action_t > 0.3,
         }
 
     if pose == "arms_crossed":
-        crossed = action_t > 0.35
+        crossed = action_t > 0.32
         return {
             "torsoRotate": 0.0,
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.7,
+            "torsoDy": breath * 0.65,
             "headDx": 0.0,
             "headDy": head_breath * 0.6,
-            "headRotate": _lerp(0.0, 4.0, action_t),
+            "headRotate": _lerp(0.0, 3.5, action_t),
             "eyeOffsetX": None,
             "leftLeg": NEUTRAL_LEFT_LEG,
             "rightLeg": NEUTRAL_RIGHT_LEG,
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -192, -48, -152, 24, -148), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -192, 48, -152, -24, -154), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -38, -152, 14, -148), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 38, -154, -14, -158), action_t),
             "outlineLeftArm": crossed,
             "outlineRightArm": crossed,
         }
 
     if pose == "point":
-        pulse = math.sin((beat_frame - 15) * 0.24) * 5.0 if beat_frame > 15 else 0.0
+        pulse = math.sin((beat_frame - 15) * 0.24) * 4.5 if beat_frame > 15 else 0.0
         return {
-            "torsoRotate": _lerp(0.0, 6.0, action_t),
+            "torsoRotate": _lerp(0.0, 5.0, action_t),
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.7,
+            "torsoDy": breath * 0.65,
             "headDx": 0.0,
             "headDy": head_breath,
             "headRotate": 0.0,
-            "eyeOffsetX": _lerp(0.0, 6.0, action_t),
-            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-17, -112, -30, -12), action_t),
-            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (17, -112, 28, -12), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -194, -48, -150, -36, -108), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -194, 80, -200 + pulse * 0.3, 134, -206 + pulse), action_t),
+            "eyeOffsetX": _lerp(0.0, 5.5, action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -26, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 25, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -42, -154, -38, -112), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 64, -192 + pulse * 0.25, 106, -202 + pulse), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
         }
 
     if pose == "step_back":
         return {
-            "torsoRotate": _lerp(0.0, -11.0, action_t),
+            "torsoRotate": _lerp(0.0, -9.5, action_t),
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.7,
+            "torsoDy": breath * 0.65,
             "headDx": 0.0,
             "headDy": head_breath,
-            "headRotate": _lerp(0.0, 5.0, action_t),
+            "headRotate": _lerp(0.0, 4.5, action_t),
             "eyeOffsetX": _lerp(0.0, -5.0, action_t),
-            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-17, -112, -40, -12), action_t),
-            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (17, -112, 38, -24), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -192, -62, -162, -26, -154), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -192, 62, -168, 28, -162), action_t),
-            "outlineLeftArm": action_t > 0.35,
-            "outlineRightArm": action_t > 0.35,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -36, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 34, -22), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -54, -176, -48, -208), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 54, -170, 66, -196), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
         }
 
     if pose == "lean_in":
         return {
-            "torsoRotate": _lerp(0.0, 12.0, action_t),
+            "torsoRotate": _lerp(0.0, 10.0, action_t),
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.7,
-            "headDx": _lerp(0.0, 6.0, action_t),
+            "torsoDy": breath * 0.65,
+            "headDx": _lerp(0.0, 5.0, action_t),
             "headDy": head_breath,
             "headRotate": 0.0,
-            "eyeOffsetX": _lerp(0.0, 6.0, action_t),
-            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-17, -112, -29, -12), action_t),
-            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (17, -112, 31, -12), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -192, -12, -148, 20, -134), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -192, 58, -156, 76, -144), action_t),
+            "eyeOffsetX": _lerp(0.0, 5.5, action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -26, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 28, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -28, -154, 12, -142), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 48, -158, 76, -146), action_t),
             "outlineLeftArm": action_t > 0.3,
             "outlineRightArm": False,
         }
@@ -295,39 +295,39 @@ def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
     if pose == "walk_away":
         cycle = beat_frame * 0.25
         stride = math.sin(cycle)
-        bounce = -abs(math.cos(cycle)) * 4.5
+        bounce = -abs(math.cos(cycle)) * 4.0
         return {
-            "torsoRotate": 6.0,
+            "torsoRotate": 5.5,
             "torsoDx": 0.0,
             "torsoDy": bounce,
             "headDx": 0.0,
             "headDy": bounce * 0.4,
             "headRotate": 0.0,
-            "eyeOffsetX": 7.0,
-            "leftLeg": (-14.0, -112.0 + bounce, -22.0 + stride * 26.0, -12.0 - max(0.0, stride) * 8.0),
-            "rightLeg": (14.0, -112.0 + bounce, 22.0 - stride * 26.0, -12.0 - max(0.0, -stride) * 8.0),
-            "leftArm": (-30.0, -194.0, -46.0 - stride * 22.0, -150.0, -48.0 - stride * 32.0, -110.0),
-            "rightArm": (30.0, -194.0, 46.0 + stride * 22.0, -150.0, 52.0 + stride * 32.0, -110.0),
-            "outlineLeftArm": True,
-            "outlineRightArm": True,
+            "eyeOffsetX": 6.5,
+            "leftLeg": (-13.0, -114.0 + bounce, -19.0 + stride * 24.0, -11.0 - max(0.0, stride) * 8.0),
+            "rightLeg": (13.0, -114.0 + bounce, 19.0 - stride * 24.0, -11.0 - max(0.0, -stride) * 8.0),
+            "leftArm": (-22.0, -196.0, -36.0 - stride * 18.0, -154.0, -40.0 - stride * 26.0, -112.0),
+            "rightArm": (22.0, -196.0, 36.0 + stride * 18.0, -154.0, 42.0 + stride * 26.0, -112.0),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
         }
 
     if pose == "nod":
         nod_wave = 0.0
         if 8 <= beat_frame <= 56:
-            nod_wave = math.sin(((beat_frame - 8) / 16.0) * math.pi * 2.0) * 0.9
+            nod_wave = math.sin(((beat_frame - 8) / 16.0) * math.pi * 2.0) * 0.85
         return {
             "torsoRotate": 0.0,
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.8,
+            "torsoDy": breath * 0.75,
             "headDx": 0.0,
-            "headDy": max(0.0, nod_wave) * 10.0 + head_breath * 0.5,
-            "headRotate": nod_wave * 9.0,
+            "headDy": max(0.0, nod_wave) * 9.0 + head_breath * 0.5,
+            "headRotate": nod_wave * 8.5,
             "eyeOffsetX": None,
             "leftLeg": NEUTRAL_LEFT_LEG,
             "rightLeg": NEUTRAL_RIGHT_LEG,
             "leftArm": NEUTRAL_LEFT_ARM,
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -192, 52, -162, 64, -142), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 44, -158, 62, -138), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
         }
@@ -337,32 +337,32 @@ def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
         return {
             "torsoRotate": 0.0,
             "torsoDx": 0.0,
-            "torsoDy": _lerp(0.0, -4.0, action_t) + breath * 0.8,
+            "torsoDy": _lerp(0.0, -3.5, action_t) + breath * 0.7,
             "headDx": 0.0,
-            "headDy": _lerp(0.0, -6.0, action_t) + head_breath,
+            "headDy": _lerp(0.0, -5.0, action_t) + head_breath,
             "headRotate": 0.0,
             "eyeOffsetX": None,
-            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-17, -112, -27, -12), action_t),
-            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (17, -112, 27, -12), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-30, -194, -72, -234, -64, -290 + energy), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (30, -194, 72, -234, 64, -290 + energy), action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -24, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -58, -220, -56, -264 + energy), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 58, -220, 56, -264 + energy), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
         }
 
-    sway = math.sin(beat_frame * 0.08) * 2.0
+    sway = math.sin(beat_frame * 0.08) * 1.8
     return {
         "torsoRotate": sway,
         "torsoDx": 0.0,
         "torsoDy": breath,
         "headDx": 0.0,
         "headDy": head_breath,
-        "headRotate": math.cos(beat_frame * 0.06) * 2.0,
+        "headRotate": math.cos(beat_frame * 0.06) * 1.8,
         "eyeOffsetX": None,
         "leftLeg": NEUTRAL_LEFT_LEG,
         "rightLeg": NEUTRAL_RIGHT_LEG,
-        "leftArm": (-30.0, -194.0, -44.0 - sway * 0.6, -150.0, -36.0, -108.0 + breath * 0.9),
-        "rightArm": (30.0, -194.0, 44.0 + sway * 0.6, -150.0, 36.0, -108.0 + breath * 0.9),
+        "leftArm": (-22.0, -196.0, -35.0 - sway * 0.5, -152.0, -31.0, -108.0 + breath * 0.8),
+        "rightArm": (22.0, -196.0, 35.0 + sway * 0.5, -152.0, 31.0, -108.0 + breath * 0.8),
         "outlineLeftArm": False,
         "outlineRightArm": False,
     }
@@ -644,40 +644,75 @@ def _render_figure_sprite(
 
     for leg_key in ("leftLeg", "rightLeg"):
         x1, y1, x2, y2 = geo[leg_key]
-        _draw_thick_round_segment(bd, to_px(x1, y1), to_px(x2, y2), 24 * sc, (255, 255, 255, 255))
+        _draw_thick_round_segment(bd, to_px(x1, y1), to_px(x2, y2), 21 * sc, (255, 255, 255, 255))
 
     torso_dx = geo["torsoDx"]
     torso_dy = geo["torsoDy"]
     torso_rot = geo["torsoRotate"]
 
     def xform_torso(lx: float, ly: float) -> Tuple[float, float]:
-        rx_pt, ry_pt = _rotate_pt(lx, ly, 0.0, -112.0, torso_rot)
+        rx_pt, ry_pt = _rotate_pt(lx, ly, 0.0, -114.0, torso_rot)
         return to_px(rx_pt + torso_dx, ry_pt + torso_dy)
 
-    pts_torso: List[Tuple[float, float]] = []
-    rx_t = 28.0
-    x0, y0, tw, th = -30.0, -212.0, 60.0, 110.0
-    for ccx, ccy, a0, a1 in (
-        (x0 + tw - rx_t, y0 + rx_t, -90, 0),
-        (x0 + tw - rx_t, y0 + th - rx_t, 0, 90),
-        (x0 + rx_t, y0 + th - rx_t, 90, 180),
-        (x0 + rx_t, y0 + rx_t, 180, 270),
-    ):
-        for s in range(7):
-            ang = math.radians(a0 + (a1 - a0) * (s / 6.0))
-            pts_torso.append(xform_torso(ccx + math.cos(ang) * rx_t, ccy + math.sin(ang) * rx_t))
-    bd.polygon(pts_torso, fill=(255, 255, 255, 255))
+    def draw_rounded_capsule(x0: float, y0: float, tw: float, th: float, rad: float) -> None:
+        pts_c: List[Tuple[float, float]] = []
+        for ccx, ccy, a0, a1 in (
+            (x0 + tw - rad, y0 + rad, -90, 0),
+            (x0 + tw - rad, y0 + th - rad, 0, 90),
+            (x0 + rad, y0 + th - rad, 90, 180),
+            (x0 + rad, y0 + rad, 180, 270),
+        ):
+            for s in range(7):
+                ang = math.radians(a0 + (a1 - a0) * (s / 6.0))
+                pts_c.append(xform_torso(ccx + math.cos(ang) * rad, ccy + math.sin(ang) * rad))
+        bd.polygon(pts_c, fill=(255, 255, 255, 255))
 
-    for arm_key, out_key in (("leftArm", "outlineLeftArm"), ("rightArm", "outlineRightArm")):
-        ax1, ay1, ax2, ay2, ax3, ay3 = geo[arm_key]
-        p1 = xform_torso(ax1, ay1)
-        p2 = xform_torso(ax2, ay2)
-        p3 = xform_torso(ax3, ay3)
-        if geo[out_key]:
-            _draw_thick_round_segment(bd, p1, p2, 25 * sc, (7, 8, 12, 255))
-            _draw_thick_round_segment(bd, p2, p3, 25 * sc, (7, 8, 12, 255))
-        _draw_thick_round_segment(bd, p1, p2, 21 * sc, (255, 255, 255, 255))
-        _draw_thick_round_segment(bd, p2, p3, 21 * sc, (255, 255, 255, 255))
+    # Natuurlijke nek tussen romp en hoofd
+    draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
+    # Romp
+    draw_rounded_capsule(-29.0, -214.0, 58.0, 106.0, 28.0)
+
+    def draw_forearm_edges(arm: Tuple[float, ...], t_start: float, arm_w: float = 17.0, edge_w: float = 2.6) -> None:
+        ax1, ay1, ax2, ay2, ax3, ay3 = arm
+        r = arm_w / 2.0 + edge_w * 0.45
+        upper_pts: List[Tuple[float, float]] = []
+        lower_pts: List[Tuple[float, float]] = []
+        steps = 14
+        for i in range(steps + 1):
+            t = t_start + (1.0 - t_start) * (i / steps)
+            mt = 1.0 - t
+            qx = mt * mt * ax1 + 2.0 * mt * t * ax2 + t * t * ax3
+            qy = mt * mt * ay1 + 2.0 * mt * t * ay2 + t * t * ay3
+            dx = 2.0 * mt * (ax2 - ax1) + 2.0 * t * (ax3 - ax2)
+            dy = 2.0 * mt * (ay2 - ay1) + 2.0 * t * (ay3 - ay2)
+            ln = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / ln, dx / ln
+            upper_pts.append(xform_torso(qx + nx * r, qy + ny * r))
+            lower_pts.append(xform_torso(qx - nx * r, qy - ny * r))
+        # Smooth fingertip arc connecting upper end -> lower end
+        dx_e = 2.0 * (ax3 - ax2)
+        dy_e = 2.0 * (ay3 - ay2)
+        ln_e = math.hypot(dx_e, dy_e) or 1.0
+        tx_e, ty_e = dx_e / ln_e, dy_e / ln_e
+        nx_e, ny_e = -ty_e, tx_e
+        cap_pts: List[Tuple[float, float]] = []
+        for s in range(1, 8):
+            ang = (s / 8.0) * math.pi
+            cx_d = math.cos(ang) * nx_e + math.sin(ang) * tx_e
+            cy_d = math.cos(ang) * ny_e + math.sin(ang) * ty_e
+            cap_pts.append(xform_torso(ax3 + cx_d * r, ay3 + cy_d * r))
+        contour = upper_pts + cap_pts + list(reversed(lower_pts))
+        _draw_thick_round_polyline(bd, contour, edge_w * sc, (7, 8, 12, 255))
+
+    def draw_smooth_arm(arm: Tuple[float, ...], outline_forearm: bool, t_start: float = 0.42) -> None:
+        ax1, ay1, ax2, ay2, ax3, ay3 = arm
+        full_pts = [xform_torso(x, y) for x, y in _sample_quad_pts((ax1, ay1), (ax2, ay2), (ax3, ay3), 16)]
+        _draw_thick_round_polyline(bd, full_pts, 17 * sc, (255, 255, 255, 255))
+        if outline_forearm:
+            draw_forearm_edges(arm, t_start)
+
+    draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
+    draw_smooth_arm(geo["rightArm"], False if pose == "think" else bool(geo["outlineRightArm"]))
 
     hdx, hdy, hrot = geo["headDx"], geo["headDy"], geo["headRotate"]
     eye_off = geo["eyeOffsetX"] if geo["eyeOffsetX"] is not None else partner_bias_x
@@ -691,6 +726,19 @@ def _render_figure_sprite(
     bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=(255, 255, 255, 255))
 
     _draw_facial_features(bd, xform_head, emotion, eye_off, sc, is_talking=is_talking, local_frame=local_frame)
+
+    if pose == "think" and geo["outlineRightArm"]:
+        ax1, ay1, ax2, ay2, ax3, ay3 = geo["rightArm"]
+        chin_pts: List[Tuple[float, float]] = []
+        t_start = 0.52
+        for i in range(13):
+            t = t_start + (1.0 - t_start) * (i / 12.0)
+            mt = 1.0 - t
+            qx = mt * mt * ax1 + 2.0 * mt * t * ax2 + t * t * ax3
+            qy = mt * mt * ay1 + 2.0 * mt * t * ay2 + t * t * ay3
+            chin_pts.append(xform_torso(qx, qy))
+        _draw_thick_round_polyline(bd, chin_pts, 17 * sc, (255, 255, 255, 255))
+        draw_forearm_edges(geo["rightArm"], 0.54)
 
     body_1x = body_hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
     shadow_1x = hi.resize((out_w, out_h), Image.Resampling.BILINEAR)

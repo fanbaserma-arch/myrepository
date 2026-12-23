@@ -52,6 +52,7 @@ import {
   videoStatusLabel,
 } from '@/scene/types';
 import { auditShortRetention } from '@/scene/viralEngine';
+import CustomThumbnailCard from './CustomThumbnailCard';
 import ThumbnailSelector from './ThumbnailSelector';
 import VideoPreviewPlayer from './VideoPreviewPlayer';
 import {
@@ -1342,6 +1343,15 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
             )}
           </section>
         )}
+
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <CustomThumbnailCard
+            title={title || 'Nieuwe uitlegvideo'}
+            script={script}
+            format={format}
+            compact
+          />
+        </section>
 
         {video?.status === 'ready' && finalSignedUrl && (
           <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 p-4 space-y-3">
