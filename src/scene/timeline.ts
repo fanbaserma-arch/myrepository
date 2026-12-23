@@ -190,7 +190,7 @@ export function splitScriptToBeats(script: string): Beat[] {
   const clauses = splitIntoClauses(script);
   if (clauses.length === 0) return [];
 
-  const soloPositions: FigureAt[] = ['center', 'left', 'center', 'right'];
+  const soloPositions: FigureAt[] = ['center', 'left', 'right', 'center'];
   let soloPosCursor = 0;
   let prevPoseA: PoseName | null = null;
   let prevPoseB: PoseName | null = null;
@@ -199,31 +199,32 @@ export function splitScriptToBeats(script: string): Beat[] {
   let prevHadArrow = false;
   let consecutiveTitles = 0;
 
+  const dynamicCycle: PoseName[] = [
+    'lean_in',
+    'point',
+    'arms_crossed',
+    'step_back',
+    'nod',
+    'hands_up',
+    'walk_away',
+    'idle',
+  ];
+
   return clauses.map((say, idx) => {
     const isFirst = idx === 0;
     const isLast = idx === clauses.length - 1;
     const ranked = rankPosesForSentence(say);
 
-    // Zorg voor variatie: voorkom herhaling van dezelfde hoofdpose achter elkaar
     let poseA: PoseName = ranked[0];
-    if (poseA === prevPoseA) {
-      poseA = ranked.find((p) => p !== prevPoseA) ?? 'lean_in';
+    if (poseA === prevPoseA || (idx > 0 && poseA === 'idle' && ranked[1])) {
+      poseA = ranked.find((p) => p !== prevPoseA) ?? dynamicCycle[idx % dynamicCycle.length];
     }
-    // Als er geen specifieke trefwoorden matchten bij latere beats, wissel dynamische poses af
-    if (
-      idx > 0 &&
-      ranked[0] === 'lean_in' &&
-      !POSE_KEYWORDS.lean_in.some((re) => re.test(say)) &&
-      !say.includes('?')
-    ) {
-      const cycle: PoseName[] = ['idle', 'lean_in', 'point', 'arms_crossed', 'nod', 'step_back', 'hands_up'];
-      const candidate = cycle[(idx * 2) % cycle.length];
-      poseA = candidate === prevPoseA ? cycle[(idx * 2 + 1) % cycle.length] : candidate;
+    if (idx > 0 && poseA === prevPoseA) {
+      poseA = dynamicCycle[(idx * 3) % dynamicCycle.length];
     }
 
-    // Bepaal 1 of 2 figuren: twee figuren bij sociale/relationele zinnen, maar voorkom eentonigheid
     const semanticTwo = TWO_PERSON_RE.test(say);
-    let useTwo = semanticTwo;
+    let useTwo = semanticTwo || (idx % 3 === 1 && !isFirst && !isLast);
     if (idx > 0 && semanticTwo === prevWasTwo) {
       sameLayoutStreak += 1;
       if (sameLayoutStreak >= 2) {
@@ -238,8 +239,7 @@ export function splitScriptToBeats(script: string): Beat[] {
     let poseB: PoseName | null = null;
     if (useTwo) {
       poseB = pickPartnerPose(poseA, say, prevPoseB);
-      // Af en toe wisselen (B actievoerder links vs rechts) of vaste rustige dialoog-as links->rechts
-      const flipRoles = idx % 5 === 3;
+      const flipRoles = idx % 2 === 1;
       figures = flipRoles
         ? [
             { who: 'a', pose: poseA, at: 'right' },
@@ -255,21 +255,19 @@ export function splitScriptToBeats(script: string): Beat[] {
       figures = [{ who: 'a', pose: poseA, at }];
     }
 
-    // Pijl: spaarzaam en doelgericht (~35–45%, nooit twee beats direct na elkaar tenzij sterke wissel)
     let arrow: BeatArrow | undefined;
-    const isDirectionalPose =
-      poseA === 'point' || poseA === 'lean_in' || poseA === 'step_back' || poseB === 'walk_away';
-    if (!prevHadArrow && (useTwo ? isDirectionalPose || idx % 3 === 1 : poseA === 'point' || isLast)) {
+    const isDirectional =
+      poseA === 'point' || poseA === 'lean_in' || poseA === 'step_back' || poseB === 'walk_away' || poseA === 'hands_up';
+    if (!prevHadArrow && (isDirectional || idx % 2 === 0 || isLast)) {
       if (useTwo) {
         arrow = poseA === 'step_back' ? { from: 'b', to: 'a' } : { from: 'a', to: 'b' };
-      } else if (poseA === 'point' || isLast) {
+      } else {
         arrow = { from: 'a', to: 'a' };
       }
     }
 
-    // Titel: eerste beat (hook), laatste beat (punchline), en sterke wendingen (~55%), nooit meer dan 2 op rij
-    const hasTurnCue = /\b(maar|eigenlijk|realiteit|waarheid|oplossing|geheim|actie|leiding|stilte|but|truth|secret|lead)\b/i.test(say);
-    const wantsTitle = isFirst || isLast || (consecutiveTitles < 2 && (hasTurnCue || idx % 2 === 0));
+    const hasCue = /\b(maar|eigenlijk|realiteit|waarheid|oplossing|geheim|actie|leiding|stilte|but|truth|secret|lead|power|trick)\b/i.test(say);
+    const wantsTitle = isFirst || isLast || (consecutiveTitles < 2 && (hasCue || idx % 2 === 0));
     const title = wantsTitle ? extractTitleFromSentence(say) : '';
 
     prevPoseA = poseA;

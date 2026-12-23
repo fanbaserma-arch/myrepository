@@ -80,7 +80,9 @@ CREATE POLICY "auth_update_own_storage" ON storage.objects
 
 CREATE POLICY "auth_delete_own_storage" ON storage.objects
   FOR DELETE TO authenticated
-  USING (bucket_id = 'videos' AND (storage.foldername(name))[1] = auth.uid()::text);`;
+  USING (bucket_id = 'videos' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+NOTIFY pgrst, 'reload schema';`;
 
 export function isMissingTableError(message: string | null | undefined): boolean {
   if (!message) return false;
@@ -89,9 +91,9 @@ export function isMissingTableError(message: string | null | undefined): boolean
     low.includes('pgrst205') ||
     low.includes('42p01') ||
     low.includes('schema cache') ||
-    low.includes('does not exist') ||
     low.includes('could not find the table') ||
-    low.includes('explainer_videos')
+    low.includes('relation "public.explainer_videos" does not exist') ||
+    low.includes('relation "explainer_videos" does not exist')
   );
 }
 
@@ -172,4 +174,29 @@ export function upsertLocalVideo(input: LocalVideoDraftInput): ExplainerVideoRow
 export function deleteLocalVideo(ownerId: string, videoId: string): void {
   const rows = loadLocalVideos(ownerId).filter((r) => r.id !== videoId);
   saveLocalVideos(ownerId, rows);
+}
+
+export function loadAllLocalVideos(userId: string): ExplainerVideoRow[] {
+  const seen = new Set<string>();
+  const merged: ExplainerVideoRow[] = [];
+  for (const owner of [userId, 'local_guest']) {
+    if (!owner) continue;
+    for (const row of loadLocalVideos(owner)) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        merged.push(row);
+      }
+    }
+  }
+  return merged;
+}
+
+export function removeLocalVideoFromAllStores(userId: string, videoId: string): void {
+  for (const owner of [userId, 'local_guest']) {
+    if (!owner) continue;
+    const current = loadLocalVideos(owner);
+    if (current.some((r) => r.id === videoId)) {
+      saveLocalVideos(owner, current.filter((r) => r.id !== videoId));
+    }
+  }
 }

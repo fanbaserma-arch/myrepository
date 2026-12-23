@@ -104,10 +104,14 @@ def render_chunk_mp4(
                 )
 
                 stage = page.locator("#render-stage")
-                for f in range(start_frame, end_frame):
+                total_chunk_frames = max(1, end_frame - start_frame)
+                for offset, f in enumerate(range(start_frame, end_frame), start=1):
                     page.evaluate("(idx) => window.__setFrame(idx)", f)
-                    png_bytes = stage.screenshot(type="png")
+                    png_bytes = stage.screenshot(type="png", animations="disabled")
                     ff_proc.stdin.write(png_bytes)
+                    if offset % 150 == 0 or offset == total_chunk_frames:
+                        pct = int(round((offset / total_chunk_frames) * 100))
+                        print(f"[Renderer] Frames {offset}/{total_chunk_frames} ({pct}%)", flush=True)
             finally:
                 browser.close()
 

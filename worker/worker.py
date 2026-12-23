@@ -196,19 +196,19 @@ def check_initial_frames_not_blank(mp4_path: Path) -> Tuple[bool, float]:
 
 async def _tts_to_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> None:
     comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await comm.save(str(out_mp3))
+    await asyncio.wait_for(comm.save(str(out_mp3)), timeout=25.0)
 
 
 def generate_beat_tts_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> None:
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
                 return
         except Exception as exc:
-            if attempt >= 2:
-                raise RuntimeError(f"edge-tts mislukt: {exc}") from exc
-            time.sleep(2.0 * (attempt + 1))
+            if attempt >= 3:
+                raise RuntimeError(f"edge-tts mislukt na {attempt + 1} pogingen: {exc}") from exc
+            time.sleep(1.5 * (attempt + 1))
     raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
 
 
@@ -221,6 +221,23 @@ def get_whisper_model():
     return _WHISPER_MODEL
 
 
+def _decode_wav_16k_float32(wav_path: Path):
+    import wave
+    import numpy as np
+
+    pcm_16k = wav_path.with_name(f"{wav_path.stem}_16k.wav")
+    run_cmd([
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(wav_path), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(pcm_16k),
+    ])
+    try:
+        with wave.open(str(pcm_16k), "rb") as wf:
+            frames = wf.readframes(wf.getnframes())
+        return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    finally:
+        pcm_16k.unlink(missing_ok=True)
+
+
 def run_whisper_timestamps(wav_path: Path, voice_name: str) -> List[Dict[str, Any]]:
     model = get_whisper_model()
     lang: Optional[str] = None
@@ -229,14 +246,28 @@ def run_whisper_timestamps(wav_path: Path, voice_name: str) -> List[Dict[str, An
     elif voice_name.startswith("en-"):
         lang = "en"
 
-    segments, _ = model.transcribe(
-        str(wav_path),
-        language=lang,
-        word_timestamps=True,
-        vad_filter=False,
-    )
+    try:
+        segments, _ = model.transcribe(
+            str(wav_path),
+            language=lang,
+            word_timestamps=True,
+            vad_filter=False,
+        )
+        segments_list = list(segments)
+    except TypeError as exc:
+        if "metadata_errors" not in str(exc):
+            raise
+        audio_arr = _decode_wav_16k_float32(wav_path)
+        segments, _ = model.transcribe(
+            audio_arr,
+            language=lang,
+            word_timestamps=True,
+            vad_filter=False,
+        )
+        segments_list = list(segments)
+
     words_out: List[Dict[str, Any]] = []
-    for seg in segments:
+    for seg in segments_list:
         for w in (seg.words or []):
             tok = (w.word or "").strip()
             if tok:
@@ -431,6 +462,8 @@ def step_voicing(video: Dict[str, Any]) -> None:
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
             generate_beat_tts_mp3(beat["say"], voice, rate_str, mp3_p)
+            if (idx + 1) % 8 == 0 or idx + 1 == len(beats):
+                print(f"[Worker] TTS voortgang: {idx + 1}/{len(beats)} beats ingesproken.", flush=True)
             run_cmd([
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-i", str(mp3_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_p),
@@ -800,16 +833,30 @@ def main() -> int:
         sys.stdout.reconfigure(line_buffering=True)
 
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-        print("FOUT: SUPABASE_URL en SUPABASE_SERVICE_KEY moeten gezet zijn in GitHub Secrets.", file=sys.stderr)
+        msg = "FOUT: SUPABASE_URL en SUPABASE_SERVICE_KEY moeten gezet zijn."
+        print(msg, flush=True)
+        print(msg, file=sys.stderr)
+        return 1
+
+    if "PLAK_HIER" in SUPABASE_URL or "PLAK_HIER" in SUPABASE_SERVICE_KEY:
+        msg = "FOUT: Vervang de placeholder door je echte SUPABASE_URL en SUPABASE_SERVICE_KEY (service_role)."
+        print(msg, flush=True)
         return 1
 
     run_start_ts = time.time()
     print("[Worker] Gestart (CPU-only, zonder Agnes).", flush=True)
 
     # Pak precies de eerste video die niet ready, posted, draft of failed is
-    rows = sb_get(
-        "explainer_videos?status=in.(queued,voicing,rendering,checking)&order=updated_at.asc&limit=1"
-    )
+    try:
+        rows = sb_get(
+            "explainer_videos?status=in.(queued,voicing,rendering,checking)&order=updated_at.asc&limit=1"
+        )
+    except Exception as exc:
+        err_msg = f"[Worker] Supabase-fout bij ophalen wachtrij: {exc}"
+        print(err_msg, flush=True)
+        print(err_msg, file=sys.stderr)
+        return 1
+
     if not rows:
         print("[Worker] Geen openstaande video in wachtrij.", flush=True)
         return 0
@@ -831,6 +878,7 @@ def main() -> int:
         return 0
     except Exception as exc:
         err_msg = str(exc)[:700]
+        print(f"[Worker] Fout bij video '{vid}' ({status}): {err_msg}", flush=True)
         print(f"[Worker] Fout bij video '{vid}' ({status}): {err_msg}", file=sys.stderr)
         # Zet status op failed maar bewaar last_completed_step (zodat 'opnieuw' vanaf de laatste geslaagde stap hervat)
         if status == "queued":

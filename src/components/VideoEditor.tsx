@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
   createSignedVideoUrl,
@@ -7,7 +7,11 @@ import {
   formatDateTimeNl,
   uploadPrivateVideoAsset,
 } from '@/lib/storage';
-import { deleteLocalVideo, upsertLocalVideo } from '@/lib/localVideos';
+import {
+  deleteLocalVideo,
+  removeLocalVideoFromAllStores,
+  upsertLocalVideo,
+} from '@/lib/localVideos';
 import {
   decodeAutoMusic,
   detectMusicMood,
@@ -94,10 +98,15 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
   const [uploadingMusic, setUploadingMusic] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const prevVideoIdRef = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
-    setError(null);
-    setMessage(null);
+    const nextId = video?.id ?? null;
+    if (prevVideoIdRef.current !== nextId) {
+      setError(null);
+      setMessage(null);
+      prevVideoIdRef.current = nextId;
+    }
     if (video) {
       setTitle(video.title || '');
       setScript(video.script || '');
@@ -198,12 +207,6 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
   const detectedMood = useMemo(() => detectMusicMood(script), [script]);
   const hasUploadedMusic = isUploadedMusicPath(musicPath);
   const selectedMusicMood: MusicMood = decodeAutoMusic(musicPath);
-  const canQueue =
-    !localOnly &&
-    effectiveBeatCount > 0 &&
-    !hasEmptyBeatSay &&
-    !exceedsLength &&
-    (!video || video.status === 'draft' || video.status === 'posted' || video.status === 'failed');
 
   const isWorkerActive =
     video !== null &&
@@ -416,12 +419,36 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
       }
     }
 
-    const { error: upErr } = await supabase
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(video.id);
+    if (isUuid) {
+      const { data: updatedRow, error: upErr } = await supabase
+        .from('explainer_videos')
+        .update(updatePayload)
+        .eq('id', video.id)
+        .select('id')
+        .maybeSingle();
+      if (upErr) throw new Error(upErr.message);
+      if (updatedRow?.id) {
+        removeLocalVideoFromAllStores(userId, video.id);
+        return updatedRow.id as string;
+      }
+    }
+
+    const insertPayload = {
+      ...basePayload,
+      ...(isUuid ? { id: video.id } : {}),
+      status: nextStatus ?? 'draft',
+      last_completed_step: nextStatus === 'queued' ? 'queued' : 'draft',
+      error_message: null,
+    };
+    const { data: insData, error: insErr } = await supabase
       .from('explainer_videos')
-      .update(updatePayload)
-      .eq('id', video.id);
-    if (upErr) throw new Error(upErr.message);
-    return video.id;
+      .insert(insertPayload)
+      .select('id')
+      .single();
+    if (insErr || !insData) throw new Error(insErr?.message || 'Kon video niet opslaan in Supabase.');
+    removeLocalVideoFromAllStores(userId, video.id);
+    return insData.id as string;
   }
 
   async function handleSaveDraft() {
@@ -430,7 +457,7 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
     setMessage(null);
     try {
       const id = await saveVideoRow('draft');
-      setMessage(localOnly ? 'Concept lokaal opgeslagen in je browser.' : 'Concept opgeslagen.');
+      setMessage(localOnly ? 'Concept lokaal opgeslagen in je browser.' : 'Concept opgeslagen in Supabase.');
       await onSaved(id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Opslaan mislukt.');
@@ -439,12 +466,16 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
   }
 
   async function handleQueue() {
+    if (localOnly || !supabase) {
+      setError('De cloud-wachtrij vereist een actieve Supabase-verbinding en database. Controleer bovenaan de SQL-tabel of gebruik “Exporteer voor Colab (.json)”.');
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const id = await saveVideoRow('queued');
-      setMessage('Video staat in de wachtrij. De worker pakt in elke run één stap op.');
+      setMessage('Video staat in de wachtrij (status: In wachtrij). De Colab-worker pakt dit concept automatisch op.');
       await onSaved(id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'In wachtrij zetten mislukt.');
@@ -675,6 +706,23 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
           <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-800 dark:text-red-200 flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {video && isWorkerActive && (
+          <div className="rounded-2xl border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-sm font-semibold text-sky-950 dark:text-sky-200 flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span>{statusMeta?.text || 'In wachtrij'}</span>
+              </p>
+              <p className="text-xs text-sky-900/80 dark:text-sky-200/80">
+                Laat Google Colab open staan — de worker controleert Supabase automatisch.
+                {video.render_progress?.total_chunks
+                  ? ` Voortgang: ${video.render_progress.completed_chunks ?? 0}/${video.render_progress.total_chunks} blokken gerenderd.`
+                  : ''}
+              </p>
+            </div>
           </div>
         )}
 
@@ -1128,19 +1176,17 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
 
             <button
               type="button"
-              disabled={busy || !canQueue}
+              disabled={busy}
               onClick={handleQueue}
               className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-40"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              Zet in de wachtrij
+              {isWorkerActive ? 'Opnieuw in wachtrij zetten' : 'Zet in de wachtrij'}
             </button>
 
-            {localOnly && (
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Wachtrij gebruikt Supabase; of gebruik “Exporteer voor Colab (.json)” zonder database.
-              </span>
-            )}
+            <span className="text-xs text-slate-500 dark:text-slate-400 block w-full pt-1">
+              Zodra een video op <strong>In wachtrij</strong> staat, pakt de actieve Google Colab-worker hem automatisch op.
+            </span>
           </div>
         </section>
       </div>
