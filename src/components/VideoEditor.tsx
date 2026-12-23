@@ -51,6 +51,8 @@ import {
   VideoTempo,
   videoStatusLabel,
 } from '@/scene/types';
+import { auditShortRetention } from '@/scene/viralEngine';
+import ThumbnailSelector from './ThumbnailSelector';
 import VideoPreviewPlayer from './VideoPreviewPlayer';
 import {
   AlertTriangle,
@@ -213,6 +215,11 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
   const effectiveBeatCount = beats.length > 0 ? beats.length : splitScriptToBeats(script).length;
   const detectedMood = useMemo(() => detectMusicMood(script), [script]);
   const hasUploadedMusic = isUploadedMusicPath(musicPath);
+  const retentionAudit = useMemo(() => {
+    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    if (activeBeats.length === 0) return null;
+    return auditShortRetention(title, activeBeats, tempo);
+  }, [beats, script, title, tempo]);
   const selectedMusicMood: MusicMood = decodeAutoMusic(musicPath);
 
   const isWorkerActive =
@@ -1294,6 +1301,47 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
             whisperWords={savedSpeechMatches ? (video?.whisper_words ?? []) : []}
           />
         </section>
+
+        {retentionAudit && (
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Viral Shorts-check
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Hook, tempo, loop-einde en titel vóór publicatie.
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-[#F4E34A]">
+                  {retentionAudit.totalScore}
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">/100 ({retentionAudit.grade})</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {retentionAudit.checks.map((c) => (
+                <div key={c.key} className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-slate-700 dark:text-slate-200">{c.label}</span>
+                    <span className={`font-mono tabular-nums ${c.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                      {c.score}/{c.maxScore}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">{c.tip}</p>
+                </div>
+              ))}
+            </div>
+
+            {beats.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                <ThumbnailSelector beats={beats} format={format} tempo={tempo} />
+              </div>
+            )}
+          </section>
+        )}
 
         {video?.status === 'ready' && finalSignedUrl && (
           <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 p-4 space-y-3">

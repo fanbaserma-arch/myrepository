@@ -273,23 +273,23 @@ export function computeStageFrame(
     const pop = titleOvershootScale(Math.max(0, localFrame - 2));
     const floatY = Math.sin(localFrame * 0.12) * 5;
     let px = width * 0.5;
-    let py = isVertical ? 690 : 380;
+    let py = isVertical ? 655 : 370;
 
     if (figures.length === 1) {
       const f0 = figures[0];
       if (f0.fig.at === 'left') {
-        px = f0.x + (isVertical ? 245 : 260);
-        py = isVertical ? 760 : 410;
+        px = f0.x + (isVertical ? 280 : 295);
+        py = isVertical ? 745 : 405;
       } else if (f0.fig.at === 'right') {
-        px = f0.x - (isVertical ? 245 : 260);
-        py = isVertical ? 760 : 410;
+        px = f0.x - (isVertical ? 280 : 295);
+        py = isVertical ? 745 : 405;
       } else {
-        px = f0.x + (isVertical ? 215 : 230);
-        py = isVertical ? 730 : 390;
+        px = f0.x + (isVertical ? 245 : 265);
+        py = isVertical ? 705 : 385;
       }
     }
 
-    const baseScale = isVertical ? 1.15 : 1.0;
+    const baseScale = isVertical ? 1.58 : 1.35;
     prop = {
       kind: cleanProp,
       x: px,

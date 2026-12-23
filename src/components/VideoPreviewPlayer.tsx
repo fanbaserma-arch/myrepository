@@ -148,7 +148,7 @@ export default function VideoPreviewPlayer({
             {activeSubtitleChunk.length > 0 && (
               <div
                 className={`pointer-events-none absolute inset-x-3 text-center ${
-                  format === '9:16' ? 'bottom-11' : 'bottom-4'
+                  format === '9:16' ? 'bottom-[25.5%]' : 'bottom-4'
                 }`}
               >
                 <span className="inline-block rounded px-2 py-0.5 text-[13px] font-extrabold tracking-wide drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">

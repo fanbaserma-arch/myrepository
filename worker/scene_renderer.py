@@ -734,7 +734,7 @@ class FastStageRenderer:
         if cached is not None:
             return cached
 
-        out_size = max(48, int(round(130 * target_scale)))
+        out_size = max(64, int(round(136 * target_scale)))
         ss = 2
         hi_size = out_size * ss
         sc = target_scale * ss
@@ -859,22 +859,22 @@ class FastStageRenderer:
         pop_scale, pop_op = _title_overshoot_scale(max(0, local_frame - 2))
         float_y = math.sin(local_frame * 0.12) * 5.0
         px = self.width * 0.5
-        py = 690.0 if self.is_vertical else 380.0
+        py = 655.0 if self.is_vertical else 370.0
 
         if len(fig_positions) == 1:
             f0 = fig_positions[0]
             at = f0["fig"].get("at")
             if at == "left":
-                px = f0["x"] + (245.0 if self.is_vertical else 260.0)
-                py = 760.0 if self.is_vertical else 410.0
+                px = f0["x"] + (280.0 if self.is_vertical else 295.0)
+                py = 745.0 if self.is_vertical else 405.0
             elif at == "right":
-                px = f0["x"] - (245.0 if self.is_vertical else 260.0)
-                py = 760.0 if self.is_vertical else 410.0
+                px = f0["x"] - (280.0 if self.is_vertical else 295.0)
+                py = 745.0 if self.is_vertical else 405.0
             else:
-                px = f0["x"] + (215.0 if self.is_vertical else 230.0)
-                py = 730.0 if self.is_vertical else 390.0
+                px = f0["x"] + (245.0 if self.is_vertical else 265.0)
+                py = 705.0 if self.is_vertical else 385.0
 
-        base_scale = 1.15 if self.is_vertical else 1.0
+        base_scale = 1.58 if self.is_vertical else 1.35
         eff_scale = base_scale * pop_scale
         sprite = self._get_prop_sprite(clean_prop, eff_scale)
 

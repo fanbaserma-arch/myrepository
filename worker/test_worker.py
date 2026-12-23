@@ -224,7 +224,7 @@ class WorkerLogicTests(unittest.TestCase):
         ]
         ass_text = worker.build_ass_subtitles(words, "9:16")
         self.assertIn("Style: Default,DejaVu Sans,64,", ass_text)
-        self.assertIn(",270,1", ass_text)
+        self.assertIn(",490,1", ass_text)
         self.assertIn("&H004AE3F4&", ass_text)
 
         dialogues = [l for l in ass_text.splitlines() if l.startswith("Dialogue:")]
@@ -334,6 +334,23 @@ class WorkerLogicTests(unittest.TestCase):
                 info = worker.ffprobe_info(out_wav)
                 self.assertTrue(info["has_audio"])
                 self.assertGreater(info["duration"], 0.2)
+
+    def test_tts_no_pronunciation_normalization(self) -> None:
+        beat = {
+            "say": "NO! STOP using AI blindly. No. Just say no.",
+            "prop": "exclamation",
+            "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}],
+        }
+        profile = worker.compute_beat_voice_profile(beat, "normaal")
+        self.assertEqual(profile["mode"], "shout")
+        spoken = worker._prepare_expressive_tts_text(beat["say"], profile["mode"])
+        self.assertNotIn("NO", spoken)
+        self.assertNotIn("STOP", spoken)
+        self.assertNotIn("No.", spoken)
+        self.assertIn("no!", spoken)
+        self.assertIn("stop", spoken)
+        self.assertIn("AI", spoken)
+        self.assertIn("No,", spoken)
 
     def test_colab_render_pipeline_without_supabase(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ctest_") as tmp:
@@ -476,6 +493,58 @@ class WorkerLogicTests(unittest.TestCase):
             worker.mix_final_video(lit_mp4, vo_wav, ass_path, final_nomusic, work, None)
             info2 = worker.ffprobe_info(final_nomusic)
             self.assertTrue(info2["has_audio"])
+
+    def test_viral_engine_and_thumbnail_picker(self) -> None:
+        import autopilot
+        import thumbnail_picker
+        import viral_engine
+
+        lint_bad = viral_engine.lint_short_title("DIT IS EEN VEEL TE LANGE TITEL MET #SHORTS ERIN VOOR TESTEN")
+        self.assertNotIn("#SHORTS", lint_bad["title"])
+        self.assertLess(lint_bad["score"], 20)
+
+        payload = viral_engine.build_viral_short_payload(
+            "Waarom stilte werkt",
+            locked_voice="nl-NL-FennaNeural",
+            language="nl",
+            loop_endings=True,
+        )
+        self.assertEqual(payload["voice"], "nl-NL-FennaNeural")
+        self.assertEqual(payload["format"], "9:16")
+        self.assertTrue(payload["audit"]["has_seamless_loop"])
+        self.assertGreaterEqual(payload["audit"]["total_score"], 75)
+        self.assertEqual(payload["audit"]["blockers"], [])
+
+        insights = viral_engine.analyze_channel_performance([
+            {"video_id": "v1", "title": "Waarom stilte respect afdwingt", "duration_sec": 26, "views": 18000, "avg_view_percentage": 96.0},
+            {"video_id": "v2", "title": "De 3 seconden stilte regel", "duration_sec": 29, "views": 14000, "avg_view_percentage": 91.5},
+            {"video_id": "v3", "title": "Veel te lange uitleg", "duration_sec": 56, "views": 1200, "avg_view_percentage": 52.0},
+        ])
+        self.assertTrue(insights["has_sufficient_data"])
+        self.assertIn("stilte", insights["winning_hook_keywords"])
+        self.assertLessEqual(insights["best_duration_max_sec"], 36)
+
+        cands = thumbnail_picker.pick_candidate_timestamps(payload["beats"], [2.2] * len(payload["beats"]), 15.4)
+        self.assertEqual(len(cands), 3)
+        self.assertEqual([c["slot"] for c in cands], ["hook", "peak", "climax"])
+
+        self.assertEqual(autopilot._parse_iso_duration("PT1M12S"), 72)
+        self.assertEqual(autopilot._parse_iso_duration("PT28S"), 28)
+        self.assertTrue(autopilot._should_generate_now({"shorts_per_day": 1, "last_run_at": None}))
+        self.assertFalse(
+            autopilot._should_generate_now({
+                "shorts_per_day": 1,
+                "last_run_at": "2099-01-01T00:00:00+00:00",
+            })
+        )
+
+        import connect_youtube
+
+        url = connect_youtube.build_auth_url("cid123", "st456", "shivangoat@gmail.com")
+        self.assertIn("login_hint=shivangoat%40gmail.com", url)
+        self.assertIn("access_type=offline", url)
+        self.assertIn("youtube.upload", url)
+        self.assertIn("yt-analytics.readonly", url)
 
 
 if __name__ == "__main__":

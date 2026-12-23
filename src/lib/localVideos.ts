@@ -82,6 +82,60 @@ CREATE POLICY "auth_delete_own_storage" ON storage.objects
   FOR DELETE TO authenticated
   USING (bucket_id = 'videos' AND (storage.foldername(name))[1] = auth.uid()::text);
 
+CREATE TABLE IF NOT EXISTS autopilot_settings (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  enabled boolean NOT NULL DEFAULT false,
+  auto_publish boolean NOT NULL DEFAULT false,
+  privacy_status text NOT NULL DEFAULT 'unlisted' CHECK (privacy_status IN ('private', 'unlisted', 'public')),
+  locked_voice text NOT NULL DEFAULT 'nl-NL-FennaNeural',
+  language text NOT NULL DEFAULT 'nl' CHECK (language IN ('nl', 'en')),
+  niche text NOT NULL DEFAULT 'psychologie & gedrag',
+  topics jsonb NOT NULL DEFAULT '[]'::jsonb,
+  shorts_per_day integer NOT NULL DEFAULT 1 CHECK (shorts_per_day BETWEEN 1 AND 4),
+  publish_hour_utc integer NOT NULL DEFAULT 17 CHECK (publish_hour_utc BETWEEN 0 AND 23),
+  loop_endings boolean NOT NULL DEFAULT true,
+  min_hook_score integer NOT NULL DEFAULT 72 CHECK (min_hook_score BETWEEN 40 AND 95),
+  target_min_sec integer NOT NULL DEFAULT 20,
+  target_max_sec integer NOT NULL DEFAULT 38,
+  music_mode text NOT NULL DEFAULT 'auto:auto',
+  last_run_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE autopilot_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON autopilot_settings FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON autopilot_settings TO authenticated;
+DROP POLICY IF EXISTS "owner_all_autopilot_settings" ON autopilot_settings;
+CREATE POLICY "owner_all_autopilot_settings" ON autopilot_settings
+  FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE TABLE IF NOT EXISTS youtube_analytics_snapshots (
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  video_id text NOT NULL,
+  title text NOT NULL DEFAULT '',
+  published_at timestamptz,
+  duration_sec integer NOT NULL DEFAULT 0,
+  views bigint NOT NULL DEFAULT 0,
+  likes bigint NOT NULL DEFAULT 0,
+  comments bigint NOT NULL DEFAULT 0,
+  avg_view_duration_sec numeric(10,2),
+  avg_view_percentage numeric(6,2),
+  subscribers_gained integer NOT NULL DEFAULT 0,
+  fetched_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, video_id)
+);
+
+ALTER TABLE youtube_analytics_snapshots ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON youtube_analytics_snapshots FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON youtube_analytics_snapshots TO authenticated;
+DROP POLICY IF EXISTS "owner_all_yt_snapshots" ON youtube_analytics_snapshots;
+CREATE POLICY "owner_all_yt_snapshots" ON youtube_analytics_snapshots
+  FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
 NOTIFY pgrst, 'reload schema';`;
 
 export function isMissingTableError(message: string | null | undefined): boolean {

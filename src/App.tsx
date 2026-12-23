@@ -8,9 +8,12 @@ import {
   loadAllLocalVideos,
   loadLocalVideos,
   removeLocalVideoFromAllStores,
+  upsertLocalVideo,
 } from '@/lib/localVideos';
 import { buildSceneTimeline, sanitizeBeats, splitScriptToBeats } from '@/scene/timeline';
 import { ExplainerVideoRow, videoStatusLabel } from '@/scene/types';
+import { ViralShortDraft } from '@/scene/viralEngine';
+import AutopilotDashboard from '@/components/AutopilotDashboard';
 import LoginScreen from '@/components/LoginScreen';
 import VideoEditor from '@/components/VideoEditor';
 import {
@@ -53,7 +56,7 @@ export default function App() {
 
   const [videos, setVideos] = useState<ExplainerVideoRow[]>([]);
   const [localOnlyIds, setLocalOnlyIds] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | 'new' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | 'new' | 'autopilot' | null>(null);
   const [loading, setLoading] = useState(false);
   const [dataWarning, setDataWarning] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -164,7 +167,7 @@ export default function App() {
 
   const colabCellSnippet = useMemo(() => {
     const sbUrl = config.url || 'PLAK_HIER_JE_SUPABASE_URL';
-    return `import os, subprocess, sys, time
+    return `import os, shutil, subprocess, sys, time
 
 os.environ["DEBIAN_FRONTEND"] = "noninteractive"
 os.environ["PYTHONUNBUFFERED"] = "1"
@@ -184,18 +187,34 @@ def run_step(titel, cmd):
         print("".join(tail), flush=True)
         raise RuntimeError(f"Stap mislukt ({rc}): {titel}")
 
+# Stop eventuele oude worker-processen netjes vóór herstart
+subprocess.run("pkill -f 'worker/worker.py' || true", shell=True)
 os.chdir("/content")
-run_step("[1/4] Code ophalen van GitHub...", "rm -rf /content/studio && git clone --depth 1 https://github.com/fanbaserma-arch/myrepository.git /content/studio")
+run_step("[1/4] Nieuwste code ophalen van GitHub...", "rm -rf /content/studio && git clone --depth 1 https://github.com/fanbaserma-arch/myrepository.git /content/studio")
 os.chdir("/content/studio")
 
-run_step("[2/4] FFmpeg en lettertype installeren...", "apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core")
-run_step("[3/4] Python-pakketten installeren (10-15 sec)...", 'pip install -q -r worker/requirements.txt "av<19"')
+if shutil.which("ffmpeg") and os.path.exists("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+    print("\\n>>> [2/4] FFmpeg & lettertype staan al klaar.", flush=True)
+else:
+    run_step("[2/4] FFmpeg en lettertype installeren...", "apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core")
+
+pkg_check = subprocess.run([sys.executable, "-c", "import requests, edge_tts, faster_whisper, av, PIL, numpy"], capture_output=True)
+if pkg_check.returncode == 0:
+    print("\\n>>> [3/4] Python-pakketten staan al klaar.", flush=True)
+else:
+    run_step("[3/4] Python-pakketten installeren (10-15 sec)...", 'pip install -q -r worker/requirements.txt "av<19"')
 
 print("\\n>>> [4/4] Google Colab worker is gestart (snelle Python-renderer, zonder Chrome)!", flush=True)
-p = subprocess.Popen([sys.executable, "worker/worker.py", "--loop"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-for line in p.stdout:
-    print(f"[{time.strftime('%H:%M:%S')}] {line}", end="", flush=True)
-p.wait()`;
+p = subprocess.Popen([sys.executable, "-u", "worker/worker.py", "--loop"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+try:
+    for line in p.stdout:
+        print(f"[{time.strftime('%H:%M:%S')}] {line}", end="", flush=True)
+    rc = p.wait()
+    if rc != 0:
+        raise RuntimeError(f"Worker gestopt met foutcode {rc}")
+finally:
+    if p.poll() is None:
+        p.terminate()`;
   }, [config.url]);
 
   async function handleCopyColabSnippet() {
@@ -389,6 +408,17 @@ p.wait()`;
               }`}
             >
               Nieuwe video
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedId('autopilot')}
+              className={`min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                selectedId === 'autopilot'
+                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Autopilot
             </button>
           </nav>
 
@@ -678,6 +708,51 @@ p.wait()`;
               })}
             </div>
           )
+        ) : selectedId === 'autopilot' ? (
+          <AutopilotDashboard
+            supabase={localGuestMode ? null : supabase}
+            userId={activeOwnerId}
+            localOnly={localOnly}
+            onCreateShortFromDraft={async (draft: ViralShortDraft) => {
+              const targetSec = Math.max(18, Math.min(58, Math.ceil(draft.audit.estimatedSeconds + 1)));
+              if (!localOnly && supabase && session?.user && dbMode === 'cloud') {
+                const { data: created, error: insErr } = await supabase
+                  .from('explainer_videos')
+                  .insert({
+                    user_id: session.user.id,
+                    title: draft.title,
+                    script: draft.script,
+                    format: draft.format,
+                    target_seconds: targetSec,
+                    tempo: draft.tempo,
+                    voice: draft.voice,
+                    music_path: draft.musicPath,
+                    beats: draft.beats,
+                    status: 'draft',
+                    last_completed_step: 'draft',
+                  })
+                  .select('id')
+                  .single();
+                if (insErr) throw new Error(insErr.message);
+                await refreshVideos();
+                setSelectedId(created.id);
+              } else {
+                const row = upsertLocalVideo({
+                  userId: activeOwnerId,
+                  title: draft.title,
+                  script: draft.script,
+                  format: draft.format,
+                  targetSeconds: targetSec,
+                  tempo: draft.tempo,
+                  voice: draft.voice,
+                  musicPath: draft.musicPath,
+                  beats: draft.beats,
+                });
+                await refreshVideos();
+                setSelectedId(row.id);
+              }
+            }}
+          />
         ) : (
           <VideoEditor
             supabase={localGuestMode ? null : supabase}

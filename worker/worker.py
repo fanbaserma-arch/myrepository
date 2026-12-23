@@ -238,10 +238,22 @@ _SECRET_WORDS_RE = re.compile(
 _QUOTE_RE = re.compile(r'["“”\']([^"“”\']{4,})["“”\']')
 
 
+_KNOWN_ACRONYMS = {"AI", "IQ", "TV", "USA", "EU", "UK", "CEO", "VIP", "PC", "ADHD", "OCD", "DM"}
+
+
 def _prepare_expressive_tts_text(say: str, mode: str) -> str:
     txt = re.sub(r"\s+", " ", say).strip()
     if not txt:
         return txt
+
+    # Voorkom dat hoofdletters (zoals 'NO' -> 'N O') of 'No.' ('Number') door edge-tts worden gespeld
+    def _norm_caps(m: re.Match[str]) -> str:
+        w = m.group(0)
+        return w if w in _KNOWN_ACRONYMS else w.lower()
+
+    txt = re.sub(r"\b[A-Z]{2,}\b", _norm_caps, txt)
+    txt = re.sub(r"\bNo\.(?=\s|$)", "No,", txt)
+
     # Zorg voor natuurlijke adem-pauze bij dubbele punt of gedachtestreepje
     txt = re.sub(r"\s*[:—]\s+", ", ", txt)
     if mode in ("shout", "emphatic"):
@@ -477,7 +489,7 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
     res_y = 1920 if is_vert else 1080
     font_size = 64 if is_vert else 56
     margin_lr = 68 if is_vert else 140
-    margin_v = 270 if is_vert else 88
+    margin_v = 490 if is_vert else 88
 
     # #F4E34A in ASS BGR-volgorde = &H004AE3F4&
     header = f"""[Script Info]
