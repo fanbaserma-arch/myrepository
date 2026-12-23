@@ -218,15 +218,143 @@ def check_initial_frames_not_blank(mp4_path: Path) -> Tuple[bool, float]:
     return min_ymax >= 35.0, min_ymax
 
 
-async def _tts_to_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> None:
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+_SHOUT_WORDS_RE = re.compile(
+    r"\b(schreeuw|boos|woedend|woede|kwaad|razend|houd op|genoeg|angry|furious|yell|scream|shout|rage|hate|stop it|shut up)\b",
+    re.IGNORECASE,
+)
+_CAPS_SHOUT_RE = re.compile(r"\b[A-Z]{3,}\b")
+_EMPHATIC_WORDS_RE = re.compile(
+    r"\b(luister|belangrijk|onthoud|echt|feit|waarheid|regel|precies|moet|nooit|altijd|listen|important|remember|truth|rule|fact|must|never|always|seriously|really)\b",
+    re.IGNORECASE,
+)
+_DANGER_WORDS_RE = re.compile(
+    r"\b(gevaar|pas op|valkuil|fout|manipul|dark|trap|warning|mistake|danger|against you|fear|angst|schrik|paniek)\b",
+    re.IGNORECASE,
+)
+_SECRET_WORDS_RE = re.compile(
+    r"\b(geheim|fluister|stiekem|zacht|onbewust|secret|whisper|quiet|subconscious|hidden)\b",
+    re.IGNORECASE,
+)
+_QUOTE_RE = re.compile(r'["“”\']([^"“”\']{4,})["“”\']')
+
+
+def _prepare_expressive_tts_text(say: str, mode: str) -> str:
+    txt = re.sub(r"\s+", " ", say).strip()
+    if not txt:
+        return txt
+    # Zorg voor natuurlijke adem-pauze bij dubbele punt of gedachtestreepje
+    txt = re.sub(r"\s*[:—]\s+", ", ", txt)
+    if mode in ("shout", "emphatic"):
+        # Laat directe quotes met een kleine aanlooppauze duidelijk uitkomen
+        txt = re.sub(r'(?<!,)\s+(["“][^"”]{4,}["”])', r', \1', txt)
+    return txt
+
+
+def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, Any]:
+    """Bepaalt gratis per-beat toonhoogte, spreektempo, volume, EQ en adempauze voor edge-tts + ffmpeg."""
+    base_rate = -12 if tempo == "rustig" else (14 if tempo == "snel" else 0)
+    say = str(beat.get("say") or "").strip()
+    figs = beat.get("figures") or []
+    fig0 = figs[0] if isinstance(figs, list) and figs and isinstance(figs[0], dict) else {}
+    pose = str(fig0.get("pose") or "idle")
+    emotion = str(fig0.get("emotion") or "")
+    prop = str(beat.get("prop") or "none")
+
+    has_shout_words = bool(_SHOUT_WORDS_RE.search(say))
+    has_caps = bool(_CAPS_SHOUT_RE.search(say))
+    has_exclaim = "!" in say
+    has_quote = bool(_QUOTE_RE.search(say))
+    has_emphatic = bool(_EMPHATIC_WORDS_RE.search(say))
+    has_danger = bool(_DANGER_WORDS_RE.search(say))
+    has_secret = bool(_SECRET_WORDS_RE.search(say))
+    has_question = "?" in say
+
+    if (
+        has_shout_words
+        or has_caps
+        or (emotion == "shocked" and (has_exclaim or prop == "exclamation" or has_danger))
+        or (emotion == "tense" and has_exclaim)
+    ):
+        mode = "shout"
+        rate_delta, pitch_hz, volume_pct = 9, 18, 24
+        af = "highpass=f=120,equalizer=f=2400:t=q:w=1.3:g=4.5,acompressor=threshold=-20dB:ratio=4.0:attack=5:release=60,volume=1.32"
+        pause_before = True
+    elif emotion == "tense" or pose in ("step_back", "arms_crossed", "walk_away") or has_danger or prop == "exclamation":
+        mode = "tense"
+        rate_delta, pitch_hz, volume_pct = -5, -10, 6
+        af = "equalizer=f=220:t=q:w=1.2:g=2.5,equalizer=f=2700:t=q:w=1.4:g=2.5,acompressor=threshold=-19dB:ratio=2.8:attack=10:release=80,volume=1.08"
+        pause_before = False
+    elif has_quote or has_emphatic or emotion == "confident" or pose in ("point", "explain") or prop in ("steps", "shield"):
+        mode = "emphatic"
+        rate_delta, pitch_hz, volume_pct = -7, -4, 12
+        af = "equalizer=f=3000:t=q:w=1.4:g=3.2,acompressor=threshold=-19dB:ratio=2.6:attack=10:release=85,volume=1.15"
+        pause_before = True
+    elif has_secret:
+        mode = "whisper"
+        rate_delta, pitch_hz, volume_pct = -6, -7, -6
+        af = "lowpass=f=6400,equalizer=f=3400:t=q:w=1.5:g=2.0,volume=0.94"
+        pause_before = False
+    elif has_question or emotion == "curious" or pose in ("think", "lean_in") or prop in ("question", "lightbulb", "eye"):
+        mode = "curious"
+        rate_delta, pitch_hz, volume_pct = -2, 8, 0
+        af = "equalizer=f=2800:t=q:w=1.4:g=1.5"
+        pause_before = False
+    elif emotion == "happy" or pose == "nod" or prop == "heart":
+        mode = "warm"
+        rate_delta, pitch_hz, volume_pct = 2, 6, 4
+        af = "equalizer=f=240:t=q:w=1.2:g=1.5"
+        pause_before = False
+    else:
+        mode = "neutral"
+        rate_delta, pitch_hz, volume_pct = 0, 0, 0
+        af = ""
+        pause_before = False
+
+    eff_rate = max(-28, min(32, base_rate + rate_delta))
+    return {
+        "mode": mode,
+        "text": _prepare_expressive_tts_text(say, mode),
+        "rate": f"{eff_rate:+d}%",
+        "pitch": f"{pitch_hz:+d}Hz",
+        "volume": f"{volume_pct:+d}%",
+        "af": af,
+        "pause_before": pause_before,
+    }
+
+
+def convert_beat_mp3_to_wav(mp3_path: Path, wav_path: Path, af_filter: str = "") -> None:
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_path)]
+    if af_filter:
+        cmd.extend(["-af", af_filter])
+    cmd.extend(["-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
+    run_cmd(cmd)
+
+
+async def _tts_to_mp3(
+    text: str,
+    voice: str,
+    rate: str,
+    out_mp3: Path,
+    pitch: str = "+0Hz",
+    volume: str = "+0%",
+) -> None:
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch, volume=volume)
     await asyncio.wait_for(comm.save(str(out_mp3)), timeout=25.0)
 
 
-def generate_beat_tts_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> None:
+def generate_beat_tts_mp3(
+    text: str,
+    voice: str,
+    rate: str,
+    out_mp3: Path,
+    pitch: str = "+0Hz",
+    volume: str = "+0%",
+) -> None:
     for attempt in range(4):
         try:
-            asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3))
+            use_pitch = "+0Hz" if attempt >= 2 else pitch
+            use_vol = "+0%" if attempt >= 2 else volume
+            asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch=use_pitch, volume=use_vol))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
                 return
         except Exception as exc:
@@ -236,17 +364,23 @@ def generate_beat_tts_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> No
     raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
 
 
-async def _tts_batch_async(items: List[Tuple[int, str, Path]], voice: str, rate: str, concurrency: int = 4) -> None:
+async def _tts_batch_async(
+    items: List[Tuple[int, str, str, str, str, Path]],
+    voice: str,
+    concurrency: int = 4,
+) -> None:
     sem = asyncio.Semaphore(concurrency)
     total = len(items)
     done_count = 0
 
-    async def _one(idx: int, text: str, out_mp3: Path) -> None:
+    async def _one(idx: int, text: str, rate: str, pitch: str, volume: str, out_mp3: Path) -> None:
         nonlocal done_count
         async with sem:
             for attempt in range(4):
                 try:
-                    await _tts_to_mp3(text, voice, rate, out_mp3)
+                    use_pitch = "+0Hz" if attempt >= 2 else pitch
+                    use_vol = "+0%" if attempt >= 2 else volume
+                    await _tts_to_mp3(text, voice, rate, out_mp3, pitch=use_pitch, volume=use_vol)
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
                         done_count += 1
                         if done_count % 8 == 0 or done_count == total:
@@ -258,7 +392,7 @@ async def _tts_batch_async(items: List[Tuple[int, str, Path]], voice: str, rate:
                     await asyncio.sleep(1.2 * (attempt + 1))
             raise RuntimeError(f"edge-tts leverde leeg bestand voor beat {idx + 1}.")
 
-    await asyncio.gather(*(_one(idx, txt, path) for idx, txt, path in items))
+    await asyncio.gather(*(_one(idx, txt, r, p, v, path) for idx, txt, r, p, v, path in items))
 
 
 def get_whisper_model():
@@ -498,35 +632,45 @@ def step_voicing(video: Dict[str, Any]) -> None:
         raise RuntimeError("Elke beat moet een geldige zin bevatten voordat voicing kan starten.")
 
     tempo = str(video.get("tempo") or "normaal")
-    rate_str = "-12%" if tempo == "rustig" else ("+14%" if tempo == "snel" else "+0%")
     voice = str(video.get("voice") or "nl-NL-FennaNeural").strip() or "nl-NL-FennaNeural"
+    profiles = [compute_beat_voice_profile(b, tempo) for b in beats]
 
-    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats inspreken met {voice} ({rate_str})...", flush=True)
+    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats dynamisch inspreken met {voice}...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="vo_") as tmp:
         work = Path(tmp)
         silence_wav = work / "silence_120ms.wav"
+        silence_dramatic_wav = work / "silence_220ms.wav"
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={GAP_SILENCE_SEC:.3f}",
             "-c:a", "pcm_s16le", str(silence_wav),
         ])
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.220",
+            "-c:a", "pcm_s16le", str(silence_dramatic_wav),
+        ])
 
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
 
-        tts_jobs: List[Tuple[int, str, Path]] = [
-            (idx, beat["say"], work / f"beat_{idx:03d}.mp3")
-            for idx, beat in enumerate(beats)
+        tts_jobs: List[Tuple[int, str, str, str, str, Path]] = [
+            (
+                idx,
+                profiles[idx]["text"],
+                profiles[idx]["rate"],
+                profiles[idx]["pitch"],
+                profiles[idx]["volume"],
+                work / f"beat_{idx:03d}.mp3",
+            )
+            for idx in range(len(beats))
         ]
-        asyncio.run(_tts_batch_async(tts_jobs, voice, rate_str, concurrency=4))
+        asyncio.run(_tts_batch_async(tts_jobs, voice, concurrency=4))
 
-        for idx, _, mp3_p in tts_jobs:
+        for idx, _, _, _, _, mp3_p in tts_jobs:
             wav_p = work / f"beat_{idx:03d}.wav"
-            run_cmd([
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(mp3_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_p),
-            ])
+            convert_beat_mp3_to_wav(mp3_p, wav_p, profiles[idx]["af"])
             info = ffprobe_info(wav_p)
             speech_dur = info["duration"]
             if speech_dur <= 0:
@@ -534,8 +678,10 @@ def step_voicing(video: Dict[str, Any]) -> None:
 
             concat_parts.append(wav_p)
             if idx < len(beats) - 1:
-                concat_parts.append(silence_wav)
-                beat_durations.append(round(speech_dur + GAP_SILENCE_SEC, 4))
+                use_dramatic = bool(profiles[idx + 1]["pause_before"])
+                gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
+                concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
+                beat_durations.append(round(speech_dur + gap_sec, 4))
             else:
                 beat_durations.append(round(speech_dur, 4))
 

@@ -35,10 +35,10 @@ def render_project_to_mp4(
 
     fmt = "16:9" if project.get("format") == "16:9" else "9:16"
     tempo = str(project.get("tempo") or "normaal")
-    rate_str = "-12%" if tempo == "rustig" else ("+14%" if tempo == "snel" else "+0%")
     voice = str(project.get("voice") or "nl-NL-FennaNeural").strip() or "nl-NL-FennaNeural"
     music_spec = project.get("music_path")
     script_text = str(project.get("script") or " ".join(b["say"] for b in beats))
+    profiles = [worker.compute_beat_voice_profile(b, tempo) for b in beats]
 
     if render_frames.RENDER_ENGINE == "chrome" and not dist_dir.exists():
         raise RuntimeError(
@@ -47,31 +47,44 @@ def render_project_to_mp4(
 
     with tempfile.TemporaryDirectory(prefix="colab_ren_") as tmp:
         work = Path(tmp)
-        print(f"[Colab 1/4] Spraak genereren voor {len(beats)} beats ({voice}, {rate_str})...", flush=True)
+        print(f"[Colab 1/4] Spraak dynamisch genereren voor {len(beats)} beats ({voice})...", flush=True)
         silence_wav = work / "silence_120ms.wav"
+        silence_dramatic_wav = work / "silence_220ms.wav"
         worker.run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={worker.GAP_SILENCE_SEC:.3f}",
             "-c:a", "pcm_s16le", str(silence_wav),
         ])
+        worker.run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.220",
+            "-c:a", "pcm_s16le", str(silence_dramatic_wav),
+        ])
 
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
         for idx, beat in enumerate(beats):
+            prof = profiles[idx]
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
-            worker.generate_beat_tts_mp3(beat["say"], voice, rate_str, mp3_p)
-            worker.run_cmd([
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(mp3_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_p),
-            ])
+            worker.generate_beat_tts_mp3(
+                prof["text"],
+                voice,
+                prof["rate"],
+                mp3_p,
+                pitch=prof["pitch"],
+                volume=prof["volume"],
+            )
+            worker.convert_beat_mp3_to_wav(mp3_p, wav_p, prof["af"])
             speech_dur = worker.ffprobe_info(wav_p)["duration"]
             if speech_dur <= 0:
                 raise RuntimeError(f"Beat {idx + 1} leverde een audioduur van 0s op.")
             concat_parts.append(wav_p)
             if idx < len(beats) - 1:
-                concat_parts.append(silence_wav)
-                beat_durations.append(round(speech_dur + worker.GAP_SILENCE_SEC, 4))
+                use_dramatic = bool(profiles[idx + 1]["pause_before"])
+                gap_sec = 0.220 if use_dramatic else worker.GAP_SILENCE_SEC
+                concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
+                beat_durations.append(round(speech_dur + gap_sec, 4))
             else:
                 beat_durations.append(round(speech_dur, 4))
 

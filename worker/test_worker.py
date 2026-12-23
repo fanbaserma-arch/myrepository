@@ -270,6 +270,71 @@ class WorkerLogicTests(unittest.TestCase):
                 self.assertTrue(info["has_audio"])
                 self.assertGreaterEqual(info["duration"], 4.0)
 
+    def test_beat_voice_profile_variation(self) -> None:
+        shout_p = worker.compute_beat_voice_profile(
+            {
+                "say": "STOP daar nu meteen mee!",
+                "prop": "exclamation",
+                "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}],
+            },
+            "normaal",
+        )
+        self.assertEqual(shout_p["mode"], "shout")
+        self.assertEqual(shout_p["pitch"], "+18Hz")
+        self.assertEqual(shout_p["volume"], "+24%")
+        self.assertTrue(shout_p["pause_before"])
+        self.assertIn("equalizer=", shout_p["af"])
+
+        emph_p = worker.compute_beat_voice_profile(
+            {
+                "say": 'En toen zei ze: "Dit moet je echt onthouden."',
+                "figures": [{"who": "a", "pose": "point", "at": "left", "emotion": "confident"}],
+            },
+            "normaal",
+        )
+        self.assertEqual(emph_p["mode"], "emphatic")
+        self.assertEqual(emph_p["rate"], "-7%")
+        self.assertEqual(emph_p["pitch"], "-4Hz")
+        self.assertTrue(emph_p["pause_before"])
+
+        curious_p = worker.compute_beat_voice_profile(
+            {
+                "say": "Waarom werkt dat eigenlijk zo?",
+                "figures": [{"who": "a", "pose": "think", "at": "center", "emotion": "curious"}],
+            },
+            "normaal",
+        )
+        self.assertEqual(curious_p["mode"], "curious")
+        self.assertEqual(curious_p["pitch"], "+8Hz")
+
+        tense_p = worker.compute_beat_voice_profile(
+            {"say": "Let goed op dit gevaar.", "figures": [{"who": "a", "pose": "step_back", "at": "center", "emotion": "tense"}]},
+            "normaal",
+        )
+        whisper_p = worker.compute_beat_voice_profile(
+            {"say": "Het grootste geheim zit vanbinnen.", "figures": [{"who": "a", "pose": "lean_in", "at": "center"}]},
+            "normaal",
+        )
+        warm_p = worker.compute_beat_voice_profile(
+            {"say": "Dat voelt meteen veel fijner.", "prop": "heart", "figures": [{"who": "a", "pose": "nod", "at": "center", "emotion": "happy"}]},
+            "normaal",
+        )
+
+        with tempfile.TemporaryDirectory(prefix="vftest_") as tmp:
+            work = Path(tmp)
+            sample_mp3 = work / "sample.mp3"
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "sine=frequency=320:sample_rate=44100:duration=0.4",
+                "-c:a", "libmp3lame", str(sample_mp3),
+            ])
+            for p in (shout_p, tense_p, emph_p, whisper_p, curious_p, warm_p):
+                out_wav = work / f"{p['mode']}.wav"
+                worker.convert_beat_mp3_to_wav(sample_mp3, out_wav, p["af"])
+                info = worker.ffprobe_info(out_wav)
+                self.assertTrue(info["has_audio"])
+                self.assertGreater(info["duration"], 0.2)
+
     def test_colab_render_pipeline_without_supabase(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ctest_") as tmp:
             work = Path(tmp)
@@ -281,7 +346,7 @@ class WorkerLogicTests(unittest.TestCase):
             orig_wh = worker.run_whisper_timestamps
             orig_ren = colab_render.render_frames.render_chunk_mp4
             try:
-                def fake_tts(text: str, voice: str, rate: str, out_mp3: Path) -> None:
+                def fake_tts(text: str, voice: str, rate: str, out_mp3: Path, **_kwargs) -> None:
                     worker.run_cmd([
                         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                         "-f", "lavfi", "-i", "sine=frequency=240:sample_rate=44100:duration=1.6",
