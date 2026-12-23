@@ -31,7 +31,7 @@ from render_frames import render_chunk_mp4
 FPS = 30
 GAP_SILENCE_SEC = 0.120
 MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
-MAX_CHUNK_SECONDS = 75.0
+MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
@@ -391,7 +391,7 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
 
 
 def compute_frame_chunks(beat_durations: List[float]) -> List[Dict[str, int]]:
-    """Verdeelt beats in chunk-blokken van max ~60-75s zodat lange video's hervatbaar blijven."""
+    """Verdeelt beats in chunk-blokken van max ~35s zodat voortgang vaak opgeslagen wordt."""
     cum_sec = 0.0
     prev_end_frame = 0
     beat_ranges: List[Tuple[int, int, float]] = []
@@ -746,7 +746,7 @@ def mix_final_video(
             "[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0,volume=2.0,alimiter=limit=-1.0dB[aout]",
             "-map", "0:v:0", "-map", "[aout]",
             "-vf", f"ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])
@@ -757,7 +757,7 @@ def mix_final_video(
             "-i", str(vo_norm),
             "-map", "0:v:0", "-map", "1:a:0",
             "-vf", f"ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])

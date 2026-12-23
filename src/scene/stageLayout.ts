@@ -1,0 +1,286 @@
+import { getPoseGeometry, PoseGeometry } from './poses';
+import { findBeatAtFrame, SceneTimeline, SLIDE_IN_FRAMES } from './timeline';
+import { BeatFigure, FigureAt, VideoFormat } from './types';
+
+export const STAGE_ACCENT = '#F4E34A';
+export const STAGE_BG_COLOR = '#07080c';
+
+export const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
+  const x = (i * 29 + 11) % 64;
+  const y = (i * 43 + 7) % 64;
+  const light = i % 2 === 0;
+  return { x, y, light };
+});
+
+export function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 3);
+}
+
+export function easeOutQuint(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 5);
+}
+
+export function titleOvershootScale(localFrame: number): { scale: number; opacity: number } {
+  if (localFrame < 1) {
+    return { scale: 0.84, opacity: 0.35 };
+  }
+  if (localFrame <= 10) {
+    const t = easeOutCubic((localFrame - 1) / 9);
+    return { scale: 0.84 + t * (1.045 - 0.84), opacity: 0.35 + t * 0.65 };
+  }
+  if (localFrame <= 16) {
+    const t = easeOutCubic((localFrame - 10) / 6);
+    return { scale: 1.045 - t * 0.045, opacity: 1 };
+  }
+  return { scale: 1, opacity: 1 };
+}
+
+export function getSlotX(at: FigureAt, width: number, isVertical: boolean): number {
+  if (isVertical) {
+    if (at === 'left') return width * 0.27;
+    if (at === 'right') return width * 0.73;
+    return width * 0.5;
+  }
+  if (at === 'left') return width * 0.26;
+  if (at === 'right') return width * 0.74;
+  return width * 0.5;
+}
+
+export function wrapTitleLines(title: string, maxCharsPerLine: number): string[] {
+  const words = title.trim().split(/\s+/).filter(Boolean).slice(0, 4);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) {
+      cur = w;
+    } else if (cur.length + 1 + w.length <= maxCharsPerLine) {
+      cur = `${cur} ${w}`;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 2);
+}
+
+export function quadBezierLength(
+  x1: number,
+  y1: number,
+  cx: number,
+  cy: number,
+  x2: number,
+  y2: number,
+): number {
+  let len = 0;
+  let px = x1;
+  let py = y1;
+  const steps = 16;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const x = mt * mt * x1 + 2 * mt * t * cx + t * t * x2;
+    const y = mt * mt * y1 + 2 * mt * t * cy + t * t * y2;
+    len += Math.hypot(x - px, y - py);
+    px = x;
+    py = y;
+  }
+  return Math.max(1, len);
+}
+
+export interface ComputedFigure {
+  fig: BeatFigure;
+  x: number;
+  y: number;
+  scale: number;
+  partnerBiasX: number;
+  slideOffset: number;
+  opacity: number;
+  geo: PoseGeometry;
+}
+
+export interface ComputedArrow {
+  visible: boolean;
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+  strokeWidth: number;
+  pathLen: number;
+  progress: number;
+  hx1: number;
+  hy1: number;
+  hx2: number;
+  hy2: number;
+  headOpacity: number;
+}
+
+export interface ComputedStageFrame {
+  width: number;
+  height: number;
+  isVertical: boolean;
+  beatIndex: number;
+  localFrame: number;
+  floorY: number;
+  figures: ComputedFigure[];
+  arrow: ComputedArrow | null;
+  titleLines: string[];
+  titleFontSize: number;
+  titleLineHeight: number;
+  titleCenterY: number;
+  titleAnim: { scale: number; opacity: number };
+}
+
+export function computeStageFrame(
+  format: VideoFormat,
+  timeline: SceneTimeline,
+  frame: number,
+): ComputedStageFrame {
+  const isVertical = format === '9:16';
+  const width = isVertical ? 1080 : 1920;
+  const height = isVertical ? 1920 : 1080;
+
+  const active = findBeatAtFrame(timeline, frame);
+  const beat = active?.item.beat ?? null;
+  const localFrame = active?.localFrame ?? 0;
+
+  const rawFigures = beat?.figures ?? [];
+  const sameAt = rawFigures.length === 2 && rawFigures[0].at === rawFigures[1].at;
+
+  const slideProgress = easeOutQuint(localFrame / SLIDE_IN_FRAMES);
+  const figOpacity = 0.2 + slideProgress * 0.8;
+
+  const figures: ComputedFigure[] = rawFigures.map((fig, idx) => {
+    let fx = getSlotX(fig.at, width, isVertical);
+    if (sameAt) {
+      fx += idx === 0 ? (isVertical ? -155 : -195) : (isVertical ? 155 : 195);
+    }
+    const fy = isVertical ? 1310 : 825;
+    const scale = isVertical ? 1.62 : 1.32;
+    const partnerBiasX =
+      rawFigures.length === 2
+        ? fig.at === 'left'
+          ? 3.5
+          : fig.at === 'right'
+            ? -3.5
+            : 0
+        : 0;
+    const slideDir = fig.at === 'left' ? -1 : 1;
+    const slideOffset = (1 - slideProgress) * 56 * slideDir;
+    const geo = getPoseGeometry(fig.pose, localFrame);
+
+    return {
+      fig,
+      x: fx,
+      y: fy,
+      scale,
+      partnerBiasX,
+      slideOffset,
+      opacity: figOpacity,
+      geo,
+    };
+  });
+
+  let arrow: ComputedArrow | null = null;
+  if (beat?.arrow && figures.length > 0) {
+    const fromPos = figures.find((p) => p.fig.who === beat.arrow?.from) ?? figures[0];
+    const toPos = figures.find((p) => p.fig.who === beat.arrow?.to) ?? figures[figures.length - 1];
+    const arrowYOffset = isVertical ? -555 : -455;
+    const progress = easeOutCubic((localFrame - 4) / 16);
+    const strokeWidth = isVertical ? 10 : 9;
+
+    if (fromPos && toPos && fromPos !== toPos) {
+      const dir = toPos.x >= fromPos.x ? 1 : -1;
+      const x1 = fromPos.x + dir * (isVertical ? 14 : 18);
+      const y1 = fromPos.y + arrowYOffset;
+      const x2 = toPos.x - dir * (isVertical ? 14 : 18);
+      const y2 = toPos.y + arrowYOffset;
+      const cx = (x1 + x2) / 2;
+      const arcLift = isVertical ? 140 : 120;
+      const cy = Math.min(y1, y2) - arcLift;
+      const angle = Math.atan2(y2 - cy, x2 - cx);
+      const pathLen = quadBezierLength(x1, y1, cx, cy, x2, y2);
+      const headLen = isVertical ? 30 : 26;
+
+      arrow = {
+        visible: localFrame >= 5,
+        x1,
+        y1,
+        cx,
+        cy,
+        x2,
+        y2,
+        strokeWidth,
+        pathLen,
+        progress,
+        hx1: x2 - headLen * Math.cos(angle - Math.PI / 6),
+        hy1: y2 - headLen * Math.sin(angle - Math.PI / 6),
+        hx2: x2 - headLen * Math.cos(angle + Math.PI / 6),
+        hy2: y2 - headLen * Math.sin(angle + Math.PI / 6),
+        headOpacity: progress > 0.78 ? Math.min(1, (progress - 0.78) / 0.22) : 0,
+      };
+    } else if (fromPos) {
+      const x1 = fromPos.x - 105;
+      const y1 = fromPos.y + arrowYOffset - 125;
+      const x2 = fromPos.x - 12;
+      const y2 = fromPos.y + arrowYOffset + 10;
+      const cx = fromPos.x - 20;
+      const cy = y1 - 35;
+      const angle = Math.atan2(y2 - cy, x2 - cx);
+      const pathLen = quadBezierLength(x1, y1, cx, cy, x2, y2);
+      const headLen = isVertical ? 28 : 24;
+
+      arrow = {
+        visible: localFrame >= 5,
+        x1,
+        y1,
+        cx,
+        cy,
+        x2,
+        y2,
+        strokeWidth,
+        pathLen,
+        progress,
+        hx1: x2 - headLen * Math.cos(angle - Math.PI / 6),
+        hy1: y2 - headLen * Math.sin(angle - Math.PI / 6),
+        hx2: x2 - headLen * Math.cos(angle + Math.PI / 6),
+        hy2: y2 - headLen * Math.sin(angle + Math.PI / 6),
+        headOpacity: progress > 0.78 ? Math.min(1, (progress - 0.78) / 0.22) : 0,
+      };
+    }
+  }
+
+  const titleLines = beat?.title ? wrapTitleLines(beat.title, isVertical ? 13 : 22) : [];
+  const longestLen = titleLines.reduce((m, l) => Math.max(m, l.length), 0);
+  const baseFontSize = isVertical ? 96 : 82;
+  const maxWidthSafe = width * 0.84;
+  const titleFontSize =
+    longestLen > 10
+      ? Math.max(54, Math.min(baseFontSize, Math.floor(maxWidthSafe / (longestLen * 0.62))))
+      : baseFontSize;
+  const titleLineHeight = Math.round(titleFontSize * 1.13);
+  const titleAnim = titleOvershootScale(localFrame);
+  const titleCenterY = isVertical ? 340 : 190;
+  const floorY = isVertical ? 1316 : 830;
+
+  return {
+    width,
+    height,
+    isVertical,
+    beatIndex: active?.item.index ?? 0,
+    localFrame,
+    floorY,
+    figures,
+    arrow,
+    titleLines,
+    titleFontSize,
+    titleLineHeight,
+    titleCenterY,
+    titleAnim,
+  };
+}

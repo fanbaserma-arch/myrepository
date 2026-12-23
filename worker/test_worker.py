@@ -50,13 +50,101 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(cleaned[0]["figures"][1]["pose"], "arms_crossed")
         self.assertEqual(cleaned[0]["arrow"], {"from": "a", "to": "b"})
 
-    def test_compute_frame_chunks_splits_over_75s(self) -> None:
-        durations = [25.0, 25.0, 25.0, 25.0, 25.0]  # 125s totaal -> moet 2 chunks opleveren
+    def test_compute_frame_chunks_splits_over_limit(self) -> None:
+        durations = [12.0, 12.0, 12.0, 12.0, 12.0]  # 60s totaal bij MAX_CHUNK_SECONDS=35 -> 3 chunks (24s, 24s, 12s)
         chunks = worker.compute_frame_chunks(durations)
-        self.assertEqual(len(chunks), 2)
+        self.assertEqual(len(chunks), 3)
         self.assertEqual(chunks[0]["start_frame"], 0)
         self.assertEqual(chunks[0]["end_frame"], chunks[1]["start_frame"])
-        self.assertEqual(chunks[-1]["end_frame"], round(125.0 * worker.FPS))
+        self.assertEqual(chunks[1]["end_frame"], chunks[2]["start_frame"])
+        self.assertEqual(chunks[-1]["end_frame"], round(60.0 * worker.FPS))
+
+    def test_mjpeg_image2pipe_frame_doubling_duration(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mjtest_") as tmp:
+            work = Path(tmp)
+            frame_jpg = work / "frame.jpg"
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=#07080c:s=1080x1920:d=0.1",
+                "-vf", "drawbox=x=440:y=700:w=200:h=400:color=white:t=fill",
+                "-frames:v", "1", "-q:v", "3", str(frame_jpg),
+            ])
+            jpg_bytes = frame_jpg.read_bytes()
+            out_mp4 = work / "pipe_out.mp4"
+            proc = subprocess.Popen(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", "30", "-i", "-",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p",
+                    str(out_mp4),
+                ],
+                stdin=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            assert proc.stdin is not None
+            total_frames = 45  # 1.50s op 30fps (oneven om laatste restframe te testen)
+            for f in range(0, total_frames, 2):
+                for _ in range(min(2, total_frames - f)):
+                    proc.stdin.write(jpg_bytes)
+            proc.stdin.close()
+            rc = proc.wait()
+            self.assertEqual(rc, 0)
+            info = worker.ffprobe_info(out_mp4)
+            self.assertEqual(info["width"], 1080)
+            self.assertEqual(info["height"], 1920)
+            self.assertAlmostEqual(info["duration"], 1.5, delta=0.08)
+            ok_blank, _ = worker.check_initial_frames_not_blank(out_mp4)
+            self.assertTrue(ok_blank)
+
+    def test_render_bridge_http_post_streams_to_ffmpeg(self) -> None:
+        import urllib.request
+        import render_frames
+
+        with tempfile.TemporaryDirectory(prefix="brtest_") as tmp:
+            work = Path(tmp)
+            frame_jpg = work / "frame.jpg"
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=#07080c:s=1080x1920:d=0.1",
+                "-vf", "drawbox=x=440:y=700:w=200:h=400:color=white:t=fill",
+                "-frames:v", "1", "-q:v", "3", str(frame_jpg),
+            ])
+            jpg_bytes = frame_jpg.read_bytes()
+            out_mp4 = work / "bridge_out.mp4"
+            proc = subprocess.Popen(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", "30", "-i", "-",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p",
+                    str(out_mp4),
+                ],
+                stdin=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            assert proc.stdin is not None
+            state = {"stdin": proc.stdin, "written": 0, "total": 30, "next_log": 120, "t0": 0.0}
+            httpd, port = render_frames._start_bridge_server(work, state)
+            try:
+                for _ in range(15):
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/frame?repeat=2",
+                        data=jpg_bytes,
+                        method="POST",
+                        headers={"Content-Type": "image/jpeg"},
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.read(), b"ok")
+                proc.stdin.close()
+                self.assertEqual(proc.wait(), 0)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+            info = worker.ffprobe_info(out_mp4)
+            self.assertEqual(info["width"], 1080)
+            self.assertEqual(info["height"], 1920)
+            self.assertAlmostEqual(info["duration"], 1.0, delta=0.06)
 
     def test_ass_subtitles_monotonic_no_overlap(self) -> None:
         words = [

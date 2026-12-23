@@ -8,6 +8,7 @@ interface StageSceneProps {
   timeline: SceneTimeline;
   frame: number;
   className?: string;
+  fastRender?: boolean;
 }
 
 const ACCENT = '#F4E34A';
@@ -205,7 +206,7 @@ function PictogramFigure({
   );
 }
 
-// Deterministische 64x64 korrelpatronen
+// Deterministische 64x64 korrelpatronen (eenmalig gebakken als lichtgewicht tegel-afbeelding i.p.v. ~39.000 losse SVG-rects per frame)
 const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
   const x = (i * 29 + 11) % 64;
   const y = (i * 43 + 7) % 64;
@@ -213,7 +214,104 @@ const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
   return { x, y, light };
 });
 
-export default function StageScene({ format, timeline, frame, className }: StageSceneProps) {
+const GRAIN_TILE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">${GRAIN_DOTS.map(
+  (d) =>
+    `<rect x="${d.x}" y="${d.y}" width="1.5" height="1.5" fill="${d.light ? '#FFFFFF' : '#000000'}" fill-opacity="${d.light ? 0.045 : 0.08}"/>`,
+).join('')}</svg>`;
+
+const GRAIN_TILE_URI = `data:image/svg+xml;utf8,${encodeURIComponent(GRAIN_TILE_SVG)}`;
+
+interface StaticLayerCache {
+  bgUri: string;
+  overlayUri: string;
+}
+
+const staticLayerCache = new Map<string, StaticLayerCache>();
+
+function getStaticLayers(width: number, height: number, floorY: number): StaticLayerCache | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${width}x${height}_${floorY}`;
+  const cached = staticLayerCache.get(key);
+  if (cached) return cached;
+
+  try {
+    // 1. Achtergrond + warme ondergloed + vloerlijn (eenmalig gerasteriseerd)
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = width;
+    bgCanvas.height = height;
+    const bgCtx = bgCanvas.getContext('2d');
+    if (!bgCtx) return null;
+
+    bgCtx.fillStyle = BG_COLOR;
+    bgCtx.fillRect(0, 0, width, height);
+
+    const glowRadius = Math.max(width, height) * 0.68;
+    const glowGrad = bgCtx.createRadialGradient(width * 0.5, height, 0, width * 0.5, height, glowRadius);
+    glowGrad.addColorStop(0, 'rgba(244, 227, 74, 0.13)');
+    glowGrad.addColorStop(0.46, 'rgba(217, 155, 38, 0.045)');
+    glowGrad.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    bgCtx.fillStyle = glowGrad;
+    bgCtx.fillRect(0, 0, width, height);
+
+    const floorX = width * 0.1;
+    const floorW = width * 0.8;
+    const floorGrad = bgCtx.createLinearGradient(floorX, floorY, floorX + floorW, floorY);
+    floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    floorGrad.addColorStop(0.2, 'rgba(255, 255, 255, 0.14)');
+    floorGrad.addColorStop(0.8, 'rgba(255, 255, 255, 0.14)');
+    floorGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    bgCtx.fillStyle = floorGrad;
+    bgCtx.fillRect(floorX, floorY, floorW, 2);
+
+    // 2. Korrel + vignet als enkele statische overlay (eenmalig gerasteriseerd)
+    const ovCanvas = document.createElement('canvas');
+    ovCanvas.width = width;
+    ovCanvas.height = height;
+    const ovCtx = ovCanvas.getContext('2d');
+    if (!ovCtx) return null;
+
+    const tileCanvas = document.createElement('canvas');
+    tileCanvas.width = 64;
+    tileCanvas.height = 64;
+    const tileCtx = tileCanvas.getContext('2d');
+    if (tileCtx) {
+      for (const d of GRAIN_DOTS) {
+        tileCtx.fillStyle = d.light ? 'rgba(255, 255, 255, 0.045)' : 'rgba(0, 0, 0, 0.08)';
+        tileCtx.fillRect(d.x, d.y, 1.5, 1.5);
+      }
+      const pat = ovCtx.createPattern(tileCanvas, 'repeat');
+      if (pat) {
+        ovCtx.fillStyle = pat;
+        ovCtx.fillRect(0, 0, width, height);
+      }
+    }
+
+    const vigRadius = Math.hypot(width * 0.5, height * 0.5) * 1.02;
+    const vigGrad = ovCtx.createRadialGradient(
+      width * 0.5,
+      height * 0.5,
+      vigRadius * 0.5,
+      width * 0.5,
+      height * 0.5,
+      vigRadius,
+    );
+    vigGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vigGrad.addColorStop(1, 'rgba(0, 0, 0, 0.74)');
+    ovCtx.fillStyle = vigGrad;
+    ovCtx.fillRect(0, 0, width, height);
+
+    const nextCache: StaticLayerCache = {
+      bgUri: bgCanvas.toDataURL('image/png'),
+      overlayUri: ovCanvas.toDataURL('image/png'),
+    };
+    staticLayerCache.set(key, nextCache);
+    return nextCache;
+  } catch {
+    return null;
+  }
+}
+
+export default function StageScene({ format, timeline, frame, className, fastRender = false }: StageSceneProps) {
   const isVertical = format === '9:16';
   const width = isVertical ? 1080 : 1920;
   const height = isVertical ? 1920 : 1080;
@@ -348,6 +446,7 @@ export default function StageScene({ format, timeline, frame, className }: Stage
   const titleAnim = titleOvershootScale(localFrame);
   const titleCenterY = isVertical ? 340 : 190;
   const floorY = isVertical ? 1316 : 830;
+  const staticLayers = getStaticLayers(width, height, floorY);
 
   return (
     <svg
@@ -358,10 +457,17 @@ export default function StageScene({ format, timeline, frame, className }: Stage
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        {/* SVG 1.1 glow-filter: werkt in zowel Chromium als librsvg/ffmpeg */}
-        <filter id="white-figure-glow" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur in="SourceAlpha" stdDeviation="9" result="blur" />
-          <feFlood floodColor="#FFFFFF" floodOpacity="0.28" result="glowColor" />
+        {/* SVG 1.1 glow-filter geoptimaliseerd met sRGB voor snelle CPU-rendering */}
+        <filter
+          id="white-figure-glow"
+          x="-20%"
+          y="-20%"
+          width="140%"
+          height="140%"
+          colorInterpolationFilters="sRGB"
+        >
+          <feGaussianBlur in="SourceAlpha" stdDeviation={fastRender ? 5.5 : 9} result="blur" />
+          <feFlood floodColor="#FFFFFF" floodOpacity={fastRender ? 0.32 : 0.28} result="glowColor" />
           <feComposite in="glowColor" in2="blur" operator="in" result="softGlow" />
           <feMerge>
             <feMergeNode in="softGlow" />
@@ -369,47 +475,42 @@ export default function StageScene({ format, timeline, frame, className }: Stage
           </feMerge>
         </filter>
 
-        <radialGradient id="bottom-warm-glow" cx="50%" cy="100%" r="68%">
-          <stop offset="0%" stopColor={ACCENT} stopOpacity="0.13" />
-          <stop offset="46%" stopColor="#D99B26" stopOpacity="0.045" />
-          <stop offset="100%" stopColor={BG_COLOR} stopOpacity="0" />
-        </radialGradient>
+        {!staticLayers && (
+          <>
+            <radialGradient id="bottom-warm-glow" cx="50%" cy="100%" r="68%">
+              <stop offset="0%" stopColor={ACCENT} stopOpacity="0.13" />
+              <stop offset="46%" stopColor="#D99B26" stopOpacity="0.045" />
+              <stop offset="100%" stopColor={BG_COLOR} stopOpacity="0" />
+            </radialGradient>
 
-        <linearGradient id="floor-fade" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-          <stop offset="20%" stopColor="#FFFFFF" stopOpacity="0.14" />
-          <stop offset="80%" stopColor="#FFFFFF" stopOpacity="0.14" />
-          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-        </linearGradient>
+            <linearGradient id="floor-fade" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="20%" stopColor="#FFFFFF" stopOpacity="0.14" />
+              <stop offset="80%" stopColor="#FFFFFF" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
 
-        <radialGradient id="vignette-grad" cx="50%" cy="50%" r="72%">
-          <stop offset="50%" stopColor="#000000" stopOpacity="0" />
-          <stop offset="100%" stopColor="#000000" stopOpacity="0.74" />
-        </radialGradient>
+            <radialGradient id="vignette-grad" cx="50%" cy="50%" r="72%">
+              <stop offset="50%" stopColor="#000000" stopOpacity="0" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0.74" />
+            </radialGradient>
 
-        <pattern id="fine-grain" width="64" height="64" patternUnits="userSpaceOnUse">
-          {GRAIN_DOTS.map((d, idx) => (
-            <rect
-              key={idx}
-              x={d.x}
-              y={d.y}
-              width="1.5"
-              height="1.5"
-              fill={d.light ? '#FFFFFF' : '#000000'}
-              opacity={d.light ? 0.045 : 0.08}
-            />
-          ))}
-        </pattern>
+            <pattern id="fine-grain" width="64" height="64" patternUnits="userSpaceOnUse">
+              <image href={GRAIN_TILE_URI} width="64" height="64" />
+            </pattern>
+          </>
+        )}
       </defs>
 
-      {/* Donker vlak #07080c */}
-      <rect width={width} height={height} fill={BG_COLOR} />
-
-      {/* Zwakke warme gloed langs de onderkant */}
-      <rect width={width} height={height} fill="url(#bottom-warm-glow)" />
-
-      {/* Zachte vloerlijn die aan de randen wegvalt */}
-      <rect x={width * 0.10} y={floorY} width={width * 0.80} height={2} fill="url(#floor-fade)" />
+      {staticLayers ? (
+        <image href={staticLayers.bgUri} x={0} y={0} width={width} height={height} />
+      ) : (
+        <>
+          <rect width={width} height={height} fill={BG_COLOR} />
+          <rect width={width} height={height} fill="url(#bottom-warm-glow)" />
+          <rect x={width * 0.1} y={floorY} width={width * 0.8} height={2} fill="url(#floor-fade)" />
+        </>
+      )}
 
       {/* Witte vlakke pictogrammen */}
       {figPositions.map((fp) => (
@@ -456,8 +557,21 @@ export default function StageScene({ format, timeline, frame, className }: Stage
       )}
 
       {/* Fijne korrel en vignette */}
-      <rect width={width} height={height} fill="url(#fine-grain)" pointerEvents="none" />
-      <rect width={width} height={height} fill="url(#vignette-grad)" pointerEvents="none" />
+      {staticLayers ? (
+        <image
+          href={staticLayers.overlayUri}
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          pointerEvents="none"
+        />
+      ) : (
+        <>
+          <rect width={width} height={height} fill="url(#fine-grain)" pointerEvents="none" />
+          <rect width={width} height={height} fill="url(#vignette-grad)" pointerEvents="none" />
+        </>
+      )}
     </svg>
   );
 }
