@@ -40,9 +40,9 @@ def render_project_to_mp4(
     music_spec = project.get("music_path")
     script_text = str(project.get("script") or " ".join(b["say"] for b in beats))
 
-    if not dist_dir.exists():
+    if render_frames.RENDER_ENGINE == "chrome" and not dist_dir.exists():
         raise RuntimeError(
-            f"Map '{dist_dir}' ontbreekt. Draai eerst 'npm ci && npm run build' in de projectmap."
+            f"Map '{dist_dir}' ontbreekt. Draai eerst 'npm install && npm run build' in de projectmap."
         )
 
     with tempfile.TemporaryDirectory(prefix="colab_ren_") as tmp:

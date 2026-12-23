@@ -1,6 +1,7 @@
 """
-Rendert exact dezelfde StageScene-geometrie (?render=1 uit dist/) naar H.264 MP4-chunks
-via headless Chrome 2D Canvas + directe HTTP-stream naar ffmpeg image2pipe.
+Rendert de vaste StageScene-visuals naar H.264 MP4-chunks.
+Standaard gebruikt deze de razendsnelle pure-Python Pillow+NumPy engine (zonder Chrome),
+met optionele RENDER_ENGINE=chrome fallback via Playwright + 2D Canvas.
 """
 
 from __future__ import annotations
@@ -15,16 +16,20 @@ from pathlib import Path
 from typing import Any, Dict, List
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import sync_playwright
+from scene_renderer import render_chunk_pillow_mp4
 
 FRAME_STEP = max(1, int(os.environ.get("RENDER_FRAME_STEP", "2")))
+RENDER_ENGINE = os.environ.get("RENDER_ENGINE", "pillow").strip().lower()
 
 
-class _RenderBridgeServer(socketserver.TCPServer):
+class _RenderBridgeServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
+    daemon_threads = True
 
 
 def _make_handler(dist_dir: Path, state: Dict[str, Any]):
+    pipe_lock = threading.Lock()
+
     class _Handler(http.server.SimpleHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -59,21 +64,23 @@ def _make_handler(dist_dir: Path, state: Dict[str, Any]):
                 return
 
             try:
-                for _ in range(repeat):
-                    ff_stdin.write(jpg_bytes)
-                state["written"] = int(state["written"]) + repeat
-                written = state["written"]
-                total = state["total"]
-                if written >= state["next_log"] or written >= total:
-                    elapsed = max(0.1, time.perf_counter() - state["t0"])
-                    pct = min(100, int(round((written / max(1, total)) * 100)))
-                    fps_eff = written / elapsed
-                    eta_s = max(0, int(round((total - written) / max(0.1, fps_eff))))
-                    print(
-                        f"[Renderer] Frames {written}/{total} ({pct}%) · {elapsed:.0f}s (~{eta_s}s resterend)",
-                        flush=True,
-                    )
-                    state["next_log"] = written + 120
+                with pipe_lock:
+                    for _ in range(repeat):
+                        ff_stdin.write(jpg_bytes)
+                    ff_stdin.flush()
+                    state["written"] = int(state["written"]) + repeat
+                    written = state["written"]
+                    total = state["total"]
+                    if written >= state["next_log"] or written >= total:
+                        elapsed = max(0.1, time.perf_counter() - state["t0"])
+                        pct = min(100, int(round((written / max(1, total)) * 100)))
+                        fps_eff = written / elapsed
+                        eta_s = max(0, int(round((total - written) / max(0.1, fps_eff))))
+                        print(
+                            f"[Renderer] Frames {written}/{total} ({pct}%) · {elapsed:.0f}s (~{eta_s}s resterend)",
+                            flush=True,
+                        )
+                        state["next_log"] = written + 120
             except Exception as exc:
                 err_b = str(exc).encode("utf-8", errors="ignore")
                 self.send_response(500)
@@ -112,7 +119,7 @@ def _find_chrome_executable() -> str | None:
     return None
 
 
-def render_chunk_mp4(
+def _render_chunk_chrome_mp4(
     dist_dir: Path,
     fmt: str,
     beats: List[Dict[str, Any]],
@@ -122,6 +129,8 @@ def render_chunk_mp4(
     end_frame: int,
     out_mp4: Path,
 ) -> None:
+    from playwright.sync_api import sync_playwright
+
     if not dist_dir.exists():
         raise RuntimeError(f"Map '{dist_dir}' ontbreekt; bouw eerst de frontend (npm run build).")
 
@@ -232,3 +241,37 @@ def render_chunk_mp4(
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def render_chunk_mp4(
+    dist_dir: Path,
+    fmt: str,
+    beats: List[Dict[str, Any]],
+    tempo: str,
+    beat_durations: List[float],
+    start_frame: int,
+    end_frame: int,
+    out_mp4: Path,
+) -> None:
+    if RENDER_ENGINE == "chrome":
+        _render_chunk_chrome_mp4(
+            dist_dir=dist_dir,
+            fmt=fmt,
+            beats=beats,
+            tempo=tempo,
+            beat_durations=beat_durations,
+            start_frame=start_frame,
+            end_frame=end_frame,
+            out_mp4=out_mp4,
+        )
+        return
+
+    render_chunk_pillow_mp4(
+        fmt=fmt,
+        beats=beats,
+        beat_durations=beat_durations,
+        start_frame=start_frame,
+        end_frame=end_frame,
+        out_mp4=out_mp4,
+        frame_step=FRAME_STEP,
+    )

@@ -212,12 +212,38 @@ def generate_beat_tts_mp3(text: str, voice: str, rate: str, out_mp3: Path) -> No
     raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
 
 
+async def _tts_batch_async(items: List[Tuple[int, str, Path]], voice: str, rate: str, concurrency: int = 4) -> None:
+    sem = asyncio.Semaphore(concurrency)
+    total = len(items)
+    done_count = 0
+
+    async def _one(idx: int, text: str, out_mp3: Path) -> None:
+        nonlocal done_count
+        async with sem:
+            for attempt in range(4):
+                try:
+                    await _tts_to_mp3(text, voice, rate, out_mp3)
+                    if out_mp3.exists() and out_mp3.stat().st_size > 0:
+                        done_count += 1
+                        if done_count % 8 == 0 or done_count == total:
+                            print(f"[Worker] TTS voortgang: {done_count}/{total} beats ingesproken.", flush=True)
+                        return
+                except Exception as exc:
+                    if attempt >= 3:
+                        raise RuntimeError(f"edge-tts mislukt bij beat {idx + 1}: {exc}") from exc
+                    await asyncio.sleep(1.2 * (attempt + 1))
+            raise RuntimeError(f"edge-tts leverde leeg bestand voor beat {idx + 1}.")
+
+    await asyncio.gather(*(_one(idx, txt, path) for idx, txt, path in items))
+
+
 def get_whisper_model():
     global _WHISPER_MODEL
     if _WHISPER_MODEL is None:
         from faster_whisper import WhisperModel
-        print("[Worker] faster-whisper (base, CPU int8) laden...", flush=True)
-        _WHISPER_MODEL = WhisperModel("base", device="cpu", compute_type="int8")
+        threads = max(2, os.cpu_count() or 2)
+        print(f"[Worker] faster-whisper (base, CPU int8, {threads} threads) laden...", flush=True)
+        _WHISPER_MODEL = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=threads)
     return _WHISPER_MODEL
 
 
@@ -458,12 +484,14 @@ def step_voicing(video: Dict[str, Any]) -> None:
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
 
-        for idx, beat in enumerate(beats):
-            mp3_p = work / f"beat_{idx:03d}.mp3"
+        tts_jobs: List[Tuple[int, str, Path]] = [
+            (idx, beat["say"], work / f"beat_{idx:03d}.mp3")
+            for idx, beat in enumerate(beats)
+        ]
+        asyncio.run(_tts_batch_async(tts_jobs, voice, rate_str, concurrency=4))
+
+        for idx, _, mp3_p in tts_jobs:
             wav_p = work / f"beat_{idx:03d}.wav"
-            generate_beat_tts_mp3(beat["say"], voice, rate_str, mp3_p)
-            if (idx + 1) % 8 == 0 or idx + 1 == len(beats):
-                print(f"[Worker] TTS voortgang: {idx + 1}/{len(beats)} beats ingesproken.", flush=True)
             run_cmd([
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-i", str(mp3_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_p),
@@ -828,25 +856,10 @@ def step_final_mix(video: Dict[str, Any]) -> None:
         print(f"[Worker] Eindvideo klaar ({len(final_bytes) / (1024 * 1024):.1f} MB).", flush=True)
 
 
-def main() -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(line_buffering=True)
-
-    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-        msg = "FOUT: SUPABASE_URL en SUPABASE_SERVICE_KEY moeten gezet zijn."
-        print(msg, flush=True)
-        print(msg, file=sys.stderr)
-        return 1
-
-    if "PLAK_HIER" in SUPABASE_URL or "PLAK_HIER" in SUPABASE_SERVICE_KEY:
-        msg = "FOUT: Vervang de placeholder door je echte SUPABASE_URL en SUPABASE_SERVICE_KEY (service_role)."
-        print(msg, flush=True)
-        return 1
-
+def run_single_step() -> Tuple[int, bool]:
+    """Voert 1 openstaande stap uit. Retourneert (exit_code, processed_work)."""
     run_start_ts = time.time()
-    print("[Worker] Gestart (CPU-only, zonder Agnes).", flush=True)
 
-    # Pak precies de eerste video die niet ready, posted, draft of failed is
     try:
         rows = sb_get(
             "explainer_videos?status=in.(queued,voicing,rendering,checking)&order=updated_at.asc&limit=1"
@@ -855,11 +868,11 @@ def main() -> int:
         err_msg = f"[Worker] Supabase-fout bij ophalen wachtrij: {exc}"
         print(err_msg, flush=True)
         print(err_msg, file=sys.stderr)
-        return 1
+        return 1, False
 
     if not rows:
         print("[Worker] Geen openstaande video in wachtrij.", flush=True)
-        return 0
+        return 0, False
 
     video = rows[0]
     vid = video["id"]
@@ -875,12 +888,11 @@ def main() -> int:
             step_checking(video)
         elif status == "checking":
             step_final_mix(video)
-        return 0
+        return 0, True
     except Exception as exc:
         err_msg = str(exc)[:700]
         print(f"[Worker] Fout bij video '{vid}' ({status}): {err_msg}", flush=True)
         print(f"[Worker] Fout bij video '{vid}' ({status}): {err_msg}", file=sys.stderr)
-        # Zet status op failed maar bewaar last_completed_step (zodat 'opnieuw' vanaf de laatste geslaagde stap hervat)
         if status == "queued":
             last_ok = "queued"
         elif status == "voicing":
@@ -898,7 +910,37 @@ def main() -> int:
             })
         except Exception as patch_exc:
             print(f"[Worker] Kon foutstatus niet opslaan: {patch_exc}", file=sys.stderr)
+        return 1, False
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+
+    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
+        msg = "FOUT: SUPABASE_URL en SUPABASE_SERVICE_KEY moeten gezet zijn."
+        print(msg, flush=True)
+        print(msg, file=sys.stderr)
         return 1
+
+    if "PLAK_HIER" in SUPABASE_URL or "PLAK_HIER" in SUPABASE_SERVICE_KEY:
+        msg = "FOUT: Vervang de placeholder door je echte SUPABASE_URL en SUPABASE_SERVICE_KEY (service_role)."
+        print(msg, flush=True)
+        return 1
+
+    loop_mode = "--loop" in sys.argv[1:]
+    print("[Worker] Gestart (snelle Pillow+FFmpeg engine, zonder Chrome).", flush=True)
+
+    if not loop_mode:
+        rc, _ = run_single_step()
+        return rc
+
+    while True:
+        rc, worked = run_single_step()
+        if worked:
+            time.sleep(0.4)
+        else:
+            time.sleep(10 if rc != 0 else 8)
 
 
 if __name__ == "__main__":

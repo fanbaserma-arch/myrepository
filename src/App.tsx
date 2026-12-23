@@ -188,22 +188,14 @@ os.chdir("/content")
 run_step("[1/4] Code ophalen van GitHub...", "rm -rf /content/studio && git clone --depth 1 https://github.com/fanbaserma-arch/myrepository.git /content/studio")
 os.chdir("/content/studio")
 
-run_step("[2/4] FFmpeg, lettertype en Node 20 installeren...", r"apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core curl && (node -v 2>/dev/null | grep -qE '^v(20|22|24)\\.' || (curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y -qq nodejs))")
-run_step("[3/4] Studio bouwen en Python/Chromium installeren (1-2 min)...", 'npm install --no-audit --no-fund && npm run build && pip install -q -r worker/requirements.txt "av<19" && python -m playwright install chromium --with-deps')
+run_step("[2/4] FFmpeg en lettertype installeren...", "apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core")
+run_step("[3/4] Python-pakketten installeren (10-15 sec)...", 'pip install -q -r worker/requirements.txt "av<19"')
 
-print("\\n>>> [4/4] Google Colab worker is gestart en luistert naar Supabase!", flush=True)
-while True:
-    p = subprocess.Popen([sys.executable, "worker/worker.py"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    lines = []
-    for line in p.stdout:
-        print(f"[{time.strftime('%H:%M:%S')}] {line}", end="", flush=True)
-        lines.append(line)
-    p.wait()
-    out = "".join(lines)
-    if any(k in out for k in ("Voicing afgerond", "Rendering afgerond", "Controle akkoord")):
-        time.sleep(1)
-    else:
-        time.sleep(10)`;
+print("\\n>>> [4/4] Google Colab worker is gestart (snelle Python-renderer, zonder Chrome)!", flush=True)
+p = subprocess.Popen([sys.executable, "worker/worker.py", "--loop"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+for line in p.stdout:
+    print(f"[{time.strftime('%H:%M:%S')}] {line}", end="", flush=True)
+p.wait()`;
   }, [config.url]);
 
   async function handleCopyColabSnippet() {

@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import re  # noqa: E402
 import colab_render  # noqa: E402
 import music_selector  # noqa: E402
+import scene_renderer  # noqa: E402
 import worker  # noqa: E402
 
 
@@ -49,6 +50,43 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(cleaned[0]["figures"][0]["pose"], "idle")
         self.assertEqual(cleaned[0]["figures"][1]["pose"], "arms_crossed")
         self.assertEqual(cleaned[0]["arrow"], {"from": "a", "to": "b"})
+
+    def test_scene_renderer_geometry_and_timeline(self) -> None:
+        for pose in scene_renderer.ALLOWED_POSES:
+            g = scene_renderer.get_pose_geometry(pose, 12)
+            self.assertEqual(len(g["leftLeg"]), 4)
+            self.assertEqual(len(g["leftArm"]), 6)
+
+        lines = scene_renderer.wrap_title_lines("DIT IS EEN TESTTITEL", 13)
+        self.assertEqual(lines, ["DIT IS EEN", "TESTTITEL"])
+
+        beats = [
+            {"say": "Een.", "title": "EEN", "figures": [{"who": "a", "pose": "point", "at": "center"}]},
+            {"say": "Twee.", "title": "TWEE", "figures": [{"who": "a", "pose": "nod", "at": "left"}]},
+        ]
+        ranges = scene_renderer.build_timeline_ranges(beats, [1.5, 2.0])
+        self.assertEqual(ranges[0]["start_frame"], 0)
+        self.assertEqual(ranges[-1]["end_frame"], round(3.5 * 30))
+        b_idx, b_obj, lf = scene_renderer.find_beat_at_frame(ranges, 50)
+        self.assertEqual(b_idx, 1)
+        self.assertEqual(b_obj["title"], "TWEE")
+        self.assertGreaterEqual(lf, 0)
+
+        try:
+            import PIL  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError:
+            return
+
+        with tempfile.TemporaryDirectory(prefix="piltest_") as tmp:
+            out_mp4 = Path(tmp) / "pil.mp4"
+            scene_renderer.render_chunk_pillow_mp4("9:16", beats, [1.5, 2.0], 0, 45, out_mp4, frame_step=2)
+            info = worker.ffprobe_info(out_mp4)
+            self.assertEqual(info["width"], 1080)
+            self.assertEqual(info["height"], 1920)
+            self.assertAlmostEqual(info["duration"], 1.5, delta=0.06)
+            ok_blank, _ = worker.check_initial_frames_not_blank(out_mp4)
+            self.assertTrue(ok_blank)
 
     def test_compute_frame_chunks_splits_over_limit(self) -> None:
         durations = [12.0, 12.0, 12.0, 12.0, 12.0]  # 60s totaal bij MAX_CHUNK_SECONDS=35 -> 3 chunks (24s, 24s, 12s)
@@ -97,11 +135,12 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertTrue(ok_blank)
 
     def test_render_bridge_http_post_streams_to_ffmpeg(self) -> None:
-        import urllib.request
+        import http.client
         import render_frames
 
         with tempfile.TemporaryDirectory(prefix="brtest_") as tmp:
             work = Path(tmp)
+            (work / "index.html").write_text("<html>ok</html>", encoding="utf-8")
             frame_jpg = work / "frame.jpg"
             worker.run_cmd([
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -124,20 +163,30 @@ class WorkerLogicTests(unittest.TestCase):
             assert proc.stdin is not None
             state = {"stdin": proc.stdin, "written": 0, "total": 30, "next_log": 120, "t0": 0.0}
             httpd, port = render_frames._start_bridge_server(work, state)
+            conn_idle = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn_post = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             try:
+                # Simuleer open keep-alive verbinding #1 zoals Chrome dat doet voor HTML/JS
+                conn_idle.request("GET", "/index.html")
+                r_idle = conn_idle.getresponse()
+                r_idle.read()
+                self.assertEqual(r_idle.status, 200)
+
                 for _ in range(15):
-                    req = urllib.request.Request(
-                        f"http://127.0.0.1:{port}/frame?repeat=2",
-                        data=jpg_bytes,
-                        method="POST",
-                        headers={"Content-Type": "image/jpeg"},
+                    conn_post.request(
+                        "POST",
+                        "/frame?repeat=2",
+                        body=jpg_bytes,
+                        headers={"Content-Type": "image/jpeg", "Content-Length": str(len(jpg_bytes))},
                     )
-                    with urllib.request.urlopen(req, timeout=5) as resp:
-                        self.assertEqual(resp.status, 200)
-                        self.assertEqual(resp.read(), b"ok")
+                    resp = conn_post.getresponse()
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.read(), b"ok")
                 proc.stdin.close()
                 self.assertEqual(proc.wait(), 0)
             finally:
+                conn_idle.close()
+                conn_post.close()
                 httpd.shutdown()
                 httpd.server_close()
 
