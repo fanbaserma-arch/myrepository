@@ -15,10 +15,24 @@ interface StageSceneProps {
 const ACCENT = STAGE_ACCENT;
 const BG_COLOR = STAGE_BG_COLOR;
 
-function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: number }) {
+function FacialFeatures({
+  emotion,
+  eyeOff,
+  isTalking = false,
+  localFrame = 0,
+}: {
+  emotion: BeatEmotion;
+  eyeOff: number;
+  isTalking?: boolean;
+  localFrame?: number;
+}) {
   const lx = -11 + eyeOff;
   const rx = 11 + eyeOff;
   const mx = eyeOff * 0.65;
+  const openAmt = 0.25 + Math.abs(Math.sin(localFrame * 0.42)) * 0.75;
+  const mouthNode = isTalking ? (
+    <ellipse cx={mx} cy={-244} rx={6.2 + openAmt * 2.2} ry={2.6 + openAmt * 5.8} fill={BG_COLOR} />
+  ) : null;
 
   switch (emotion) {
     case 'confident':
@@ -28,7 +42,9 @@ function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: num
           <circle cx={rx} cy={-263} r={4.5} fill={BG_COLOR} />
           <line x1={lx - 6} y1={-275} x2={lx + 5} y2={-273} stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
           <line x1={rx - 5} y1={-276} x2={rx + 6} y2={-278} stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
-          <path d={`M ${mx - 7} -245 Q ${mx + 1} -240 ${mx + 9} -246`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          {mouthNode ?? (
+            <path d={`M ${mx - 7} -245 Q ${mx + 1} -240 ${mx + 9} -246`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          )}
         </g>
       );
     case 'curious':
@@ -38,7 +54,9 @@ function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: num
           <circle cx={rx} cy={-264} r={5.0} fill={BG_COLOR} />
           <line x1={lx - 5} y1={-274} x2={lx + 5} y2={-274} stroke={BG_COLOR} strokeWidth={2.7} strokeLinecap="round" />
           <path d={`M ${rx - 6} -277 Q ${rx} -282 ${rx + 6} -277`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
-          <line x1={mx - 5} y1={-243} x2={mx + 6} y2={-246} stroke={BG_COLOR} strokeWidth={2.7} strokeLinecap="round" />
+          {mouthNode ?? (
+            <line x1={mx - 5} y1={-243} x2={mx + 6} y2={-246} stroke={BG_COLOR} strokeWidth={2.7} strokeLinecap="round" />
+          )}
         </g>
       );
     case 'tense':
@@ -48,7 +66,9 @@ function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: num
           <circle cx={rx} cy={-263} r={4.2} fill={BG_COLOR} />
           <line x1={lx - 6} y1={-277} x2={lx + 6} y2={-272} stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
           <line x1={rx - 6} y1={-272} x2={rx + 6} y2={-277} stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
-          <path d={`M ${mx - 8} -242 Q ${mx} -247 ${mx + 8} -242`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          {mouthNode ?? (
+            <path d={`M ${mx - 8} -242 Q ${mx} -247 ${mx + 8} -242`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
+          )}
         </g>
       );
     case 'shocked':
@@ -58,7 +78,7 @@ function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: num
           <circle cx={rx} cy={-266} r={5.4} fill={BG_COLOR} />
           <path d={`M ${lx - 6} -278 Q ${lx} -283 ${lx + 6} -279`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
           <path d={`M ${rx - 6} -279 Q ${rx} -283 ${rx + 6} -278`} fill="none" stroke={BG_COLOR} strokeWidth={2.8} strokeLinecap="round" />
-          <ellipse cx={mx} cy={-245} rx={4.4} ry={5.8} fill={BG_COLOR} />
+          {mouthNode ?? <ellipse cx={mx} cy={-245} rx={4.4} ry={5.8} fill={BG_COLOR} />}
         </g>
       );
     case 'happy':
@@ -68,7 +88,9 @@ function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: num
           <circle cx={rx} cy={-264} r={4.5} fill={BG_COLOR} />
           <path d={`M ${lx - 5} -275 Q ${lx} -278 ${lx + 5} -275`} fill="none" stroke={BG_COLOR} strokeWidth={2.5} strokeLinecap="round" />
           <path d={`M ${rx - 5} -275 Q ${rx} -278 ${rx + 5} -275`} fill="none" stroke={BG_COLOR} strokeWidth={2.5} strokeLinecap="round" />
-          <path d={`M ${mx - 9} -247 Q ${mx} -237 ${mx + 9} -247`} fill="none" stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+          {mouthNode ?? (
+            <path d={`M ${mx - 9} -247 Q ${mx} -237 ${mx + 9} -247`} fill="none" stroke={BG_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+          )}
         </g>
       );
     case 'neutral':
@@ -77,13 +99,15 @@ function FacialFeatures({ emotion, eyeOff }: { emotion: BeatEmotion; eyeOff: num
         <g>
           <circle cx={lx} cy={-263} r={4.5} fill={BG_COLOR} />
           <circle cx={rx} cy={-263} r={4.5} fill={BG_COLOR} />
-          <line x1={mx - 5} y1={-244} x2={mx + 5} y2={-244} stroke={BG_COLOR} strokeWidth={2.4} strokeLinecap="round" />
+          {mouthNode ?? (
+            <line x1={mx - 5} y1={-244} x2={mx + 5} y2={-244} stroke={BG_COLOR} strokeWidth={2.4} strokeLinecap="round" />
+          )}
         </g>
       );
   }
 }
 
-function PictogramFigure({ fp }: { fp: ComputedFigure }) {
+function PictogramFigure({ fp, localFrame }: { fp: ComputedFigure; localFrame: number }) {
   const { geo, emotion } = fp;
   const torsoRot = geo.torsoRotate ?? 0;
   const torsoDx = geo.torsoDx ?? 0;
@@ -175,7 +199,7 @@ function PictogramFigure({ fp }: { fp: ComputedFigure }) {
           {/* Hoofd: wit vlak pictogram met minimalistische gezichtsuitdrukking */}
           <g transform={`translate(${headDx}, ${headDy}) rotate(${headRot}, 0, -254)`}>
             <circle cx={0} cy={-262} r={37} fill="#FFFFFF" />
-            <FacialFeatures emotion={emotion} eyeOff={eyeOff} />
+            <FacialFeatures emotion={emotion} eyeOff={eyeOff} isTalking={fp.isTalking} localFrame={localFrame} />
           </g>
         </g>
       </g>
@@ -381,7 +405,7 @@ function getStaticLayers(width: number, height: number, floorY: number): StaticL
 
 export default function StageScene({ format, timeline, frame, className, fastRender = false }: StageSceneProps) {
   const stage = computeStageFrame(format, timeline, frame);
-  const { width, height, floorY, figures, arrow, prop, titleLines, titleFontSize, titleLineHeight, titleCenterY, titleAnim } = stage;
+  const { width, height, floorY, figures, arrow, prop, bubble, localFrame, titleLines, titleFontSize, titleLineHeight, titleCenterY, titleAnim } = stage;
   const staticLayers = getStaticLayers(width, height, floorY);
 
   let arrowNode: ReactNode = null;
@@ -477,11 +501,66 @@ export default function StageScene({ format, timeline, frame, className, fastRen
 
       {/* Witte vlakke pictogrammen met subtiele emotie */}
       {figures.map((fp) => (
-        <PictogramFigure key={`${stage.beatIndex}-${fp.fig.who}`} fp={fp} />
+        <PictogramFigure key={`${stage.beatIndex}-${fp.fig.who}`} fp={fp} localFrame={localFrame} />
       ))}
 
-      {/* Minimalistisch geel uitleg-icoon (#F4E34A) */}
-      {prop && <StagePropNode prop={prop} />}
+      {/* Tekstwolkje bij sprekend personage; anders minimalistisch geel uitleg-icoon (#F4E34A) */}
+      {bubble ? (
+        <g
+          transform={`translate(${bubble.left + bubble.width / 2}, ${bubble.top + bubble.height / 2}) scale(${bubble.scale}) translate(${-(bubble.left + bubble.width / 2)}, ${-(bubble.top + bubble.height / 2)})`}
+          opacity={bubble.opacity}
+        >
+          <rect
+            x={bubble.left}
+            y={bubble.top}
+            width={bubble.width}
+            height={bubble.height}
+            rx={26}
+            fill="#FFFFFF"
+            stroke={ACCENT}
+            strokeWidth={6}
+          />
+          <polygon
+            points={`${bubble.tailBaseLeft},${bubble.top + bubble.height - 4} ${bubble.tailTipX},${bubble.tailTipY} ${bubble.tailBaseRight},${bubble.top + bubble.height - 4}`}
+            fill="#FFFFFF"
+          />
+          <polyline
+            points={`${bubble.tailBaseLeft},${bubble.top + bubble.height - 4} ${bubble.tailTipX},${bubble.tailTipY} ${bubble.tailBaseRight},${bubble.top + bubble.height - 4}`}
+            fill="none"
+            stroke={ACCENT}
+            strokeWidth={6}
+            strokeLinejoin="round"
+          />
+          <line
+            x1={bubble.tailBaseLeft + 4}
+            y1={bubble.top + bubble.height - 3}
+            x2={bubble.tailBaseRight - 4}
+            y2={bubble.top + bubble.height - 3}
+            stroke="#FFFFFF"
+            strokeWidth={8}
+          />
+          {bubble.lines.map((ln, idx) => {
+            const padY = (bubble.height - bubble.lines.length * bubble.lineHeight) / 2;
+            return (
+              <text
+                key={idx}
+                x={bubble.left + bubble.width / 2}
+                y={bubble.top + padY + bubble.lineHeight * (idx + 0.5)}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill={BG_COLOR}
+                fontSize={bubble.fontSize}
+                fontWeight="700"
+                fontFamily="'Plus Jakarta Sans', 'Liberation Sans', 'DejaVu Sans', sans-serif"
+              >
+                {ln}
+              </text>
+            );
+          })}
+        </g>
+      ) : (
+        prop && <StagePropNode prop={prop} />
+      )}
 
       {/* Gele pijl (#F4E34A) */}
       {arrowNode}

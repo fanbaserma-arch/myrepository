@@ -66,8 +66,9 @@ def render_project_to_mp4(
         for idx, beat in enumerate(beats):
             prof = profiles[idx]
             speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
-            spoken_text = worker._prepare_expressive_tts_text(clean_spoken, prof["mode"]) if is_char else prof["text"]
-            use_pitch = "+0Hz" if is_char else prof["pitch"]
+            spoken_text = worker._prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else prof["text"]
+            if is_char:
+                print(f"[Colab] Beat {idx + 1}: personagedialoog -> stemwissel {speaker_voice} + tekstwolkje.", flush=True)
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
             worker.generate_beat_tts_mp3(
@@ -75,10 +76,10 @@ def render_project_to_mp4(
                 speaker_voice,
                 prof["rate"],
                 mp3_p,
-                pitch=use_pitch,
-                volume=prof["volume"],
+                pitch="+0Hz",
+                volume="+0%",
             )
-            worker.convert_beat_mp3_to_wav(mp3_p, wav_p, prof["af"])
+            worker.convert_beat_mp3_to_wav(mp3_p, wav_p, "")
             speech_dur = worker.ffprobe_info(wav_p)["duration"]
             if speech_dur <= 0:
                 raise RuntimeError(f"Beat {idx + 1} leverde een audioduur van 0s op.")

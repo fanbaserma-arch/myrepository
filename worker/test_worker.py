@@ -271,67 +271,77 @@ class WorkerLogicTests(unittest.TestCase):
                 self.assertGreaterEqual(info["duration"], 4.0)
 
     def test_beat_voice_profile_variation(self) -> None:
-        shout_p = worker.compute_beat_voice_profile(
-            {
-                "say": "STOP daar nu meteen mee!",
-                "prop": "exclamation",
-                "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}],
-            },
-            "normaal",
-        )
-        self.assertEqual(shout_p["mode"], "shout")
-        self.assertEqual(shout_p["pitch"], "+3Hz")
-        self.assertEqual(shout_p["volume"], "+20%")
-        self.assertTrue(shout_p["pause_before"])
-        self.assertIn("equalizer=", shout_p["af"])
+        # Strikte stemvergrendeling: ELKE vertelbeat krijgt exact dezelfde rate, pitch (+0Hz), volume (+0%) en geen per-beat EQ
+        narrator_beats = [
+            {"say": "STOP daar nu meteen mee!", "prop": "exclamation", "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}]},
+            {"say": 'En toen zei ze: "Dit moet je echt onthouden."', "figures": [{"who": "a", "pose": "point", "at": "left", "emotion": "confident"}]},
+            {"say": "Waarom werkt dat eigenlijk zo?", "figures": [{"who": "a", "pose": "think", "at": "center", "emotion": "curious"}]},
+            {"say": "Let goed op dit gevaar.", "figures": [{"who": "a", "pose": "step_back", "at": "center", "emotion": "tense"}]},
+            {"say": "Het grootste geheim zit vanbinnen.", "figures": [{"who": "a", "pose": "lean_in", "at": "center"}]},
+            {"say": "Dat voelt meteen veel fijner.", "prop": "heart", "figures": [{"who": "a", "pose": "nod", "at": "center", "emotion": "happy"}]},
+        ]
+        profiles = [worker.compute_beat_voice_profile(b, "normaal") for b in narrator_beats]
+        for p in profiles:
+            self.assertEqual(p["rate"], "+0%")
+            self.assertEqual(p["pitch"], "+0Hz")
+            self.assertEqual(p["volume"], "+0%")
+            self.assertEqual(p["af"], "")
+            self.assertFalse(p["pause_before"])
+            self.assertEqual(p["mode"], "narrator")
 
-        emph_p = worker.compute_beat_voice_profile(
-            {
-                "say": 'En toen zei ze: "Dit moet je echt onthouden."',
-                "figures": [{"who": "a", "pose": "point", "at": "left", "emotion": "confident"}],
-            },
-            "normaal",
-        )
-        self.assertEqual(emph_p["mode"], "emphatic")
-        self.assertEqual(emph_p["rate"], "-6%")
-        self.assertEqual(emph_p["pitch"], "+0Hz")
-        self.assertTrue(emph_p["pause_before"])
+        # Enkele aanhalingstekens triggeren GEEN stemwissel meer (voorkomt ongewenste stemglitch)
+        nv_sq, is_sq, _ = worker.resolve_beat_speaker_voice({"say": "'Soms denk je dat het helpt.'"}, "nl-NL-FennaNeural")
+        self.assertEqual(nv_sq, "nl-NL-FennaNeural")
+        self.assertFalse(is_sq)
+        self.assertIsNone(scene_renderer.detect_dialogue_info({"say": "'Soms denk je dat het helpt.'"}))
 
-        curious_p = worker.compute_beat_voice_profile(
-            {
-                "say": "Waarom werkt dat eigenlijk zo?",
-                "figures": [{"who": "a", "pose": "think", "at": "center", "emotion": "curious"}],
-            },
-            "normaal",
-        )
-        self.assertEqual(curious_p["mode"], "curious")
-        self.assertEqual(curious_p["pitch"], "+2Hz")
-
-        # Vertelzinnen blijven altijd op de hoofdstem; alleen directe dialoog schakelt naar personagestem
+        # Vertelzinnen blijven altijd op de hoofdstem; alleen expliciete dialoog schakelt over + krijgt tekstwolkje
         nv, is_ch, _ = worker.resolve_beat_speaker_voice({"say": "De meeste mensen blijven dan stil."}, "en-US-AndrewNeural")
         self.assertEqual(nv, "en-US-AndrewNeural")
         self.assertFalse(is_ch)
-        cv, is_ch2, clean2 = worker.resolve_beat_speaker_voice({"say": '"Stop explaining everything."'}, "en-US-AndrewNeural")
+
+        quote_beat = {
+            "say": '"Stop explaining everything."',
+            "figures": [
+                {"who": "a", "pose": "idle", "at": "left"},
+                {"who": "b", "pose": "explain", "at": "right"},
+            ],
+        }
+        cv, is_ch2, clean2 = worker.resolve_beat_speaker_voice(quote_beat, "en-US-AndrewNeural")
         self.assertEqual(cv, "en-US-JennyNeural")
         self.assertTrue(is_ch2)
         self.assertEqual(clean2, "Stop explaining everything.")
-        cv_nl, is_ch3, clean3 = worker.resolve_beat_speaker_voice({"say": "Zij: Dat bedoelde ik niet."}, "nl-NL-FennaNeural")
+        dlg_sr = scene_renderer.detect_dialogue_info(quote_beat)
+        self.assertIsNotNone(dlg_sr)
+        self.assertEqual(dlg_sr["who"], "b")
+        self.assertEqual(dlg_sr["text"], "Stop explaining everything.")
+
+        prefix_beat = {
+            "say": "Zij: Dat bedoelde ik niet.",
+            "figures": [
+                {"who": "a", "pose": "idle", "at": "left"},
+                {"who": "b", "pose": "point", "at": "right"},
+            ],
+        }
+        cv_nl, is_ch3, clean3 = worker.resolve_beat_speaker_voice(prefix_beat, "nl-NL-FennaNeural")
         self.assertEqual(cv_nl, "nl-NL-MaartenNeural")
         self.assertTrue(is_ch3)
         self.assertEqual(clean3, "Dat bedoelde ik niet.")
+        self.assertEqual(scene_renderer.detect_dialogue_info(prefix_beat)["who"], "b")
 
-        tense_p = worker.compute_beat_voice_profile(
-            {"say": "Let goed op dit gevaar.", "figures": [{"who": "a", "pose": "step_back", "at": "center", "emotion": "tense"}]},
-            "normaal",
-        )
-        whisper_p = worker.compute_beat_voice_profile(
-            {"say": "Het grootste geheim zit vanbinnen.", "figures": [{"who": "a", "pose": "lean_in", "at": "center"}]},
-            "normaal",
-        )
-        warm_p = worker.compute_beat_voice_profile(
-            {"say": "Dat voelt meteen veel fijner.", "prop": "heart", "figures": [{"who": "a", "pose": "nod", "at": "center", "emotion": "happy"}]},
-            "normaal",
-        )
+        # Controleer dat tekstwolkje + pratende mond renderen zonder fouten
+        lines = scene_renderer.wrap_bubble_lines("Dat bedoelde ik helemaal niet hoor!", max_chars=18, max_lines=3)
+        self.assertGreaterEqual(len(lines), 2)
+        self.assertLessEqual(len(lines), 3)
+
+        try:
+            import PIL  # noqa: F401
+            import numpy  # noqa: F401
+            r = scene_renderer.FastStageRenderer("9:16", [prefix_beat], [2.0])
+            buf = r.render_frame_rgb_bytes(10)
+            self.assertEqual(len(buf), 1080 * 1920 * 3)
+        except ImportError:
+            pass
 
         with tempfile.TemporaryDirectory(prefix="vftest_") as tmp:
             work = Path(tmp)
@@ -341,12 +351,11 @@ class WorkerLogicTests(unittest.TestCase):
                 "-f", "lavfi", "-i", "sine=frequency=320:sample_rate=44100:duration=0.4",
                 "-c:a", "libmp3lame", str(sample_mp3),
             ])
-            for p in (shout_p, tense_p, emph_p, whisper_p, curious_p, warm_p):
-                out_wav = work / f"{p['mode']}.wav"
-                worker.convert_beat_mp3_to_wav(sample_mp3, out_wav, p["af"])
-                info = worker.ffprobe_info(out_wav)
-                self.assertTrue(info["has_audio"])
-                self.assertGreater(info["duration"], 0.2)
+            out_wav = work / "narrator.wav"
+            worker.convert_beat_mp3_to_wav(sample_mp3, out_wav, "")
+            info = worker.ffprobe_info(out_wav)
+            self.assertTrue(info["has_audio"])
+            self.assertGreater(info["duration"], 0.2)
 
     def test_tts_no_pronunciation_normalization(self) -> None:
         beat = {
@@ -355,7 +364,9 @@ class WorkerLogicTests(unittest.TestCase):
             "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}],
         }
         profile = worker.compute_beat_voice_profile(beat, "normaal")
-        self.assertEqual(profile["mode"], "shout")
+        self.assertEqual(profile["mode"], "narrator")
+        self.assertEqual(profile["pitch"], "+0Hz")
+        self.assertEqual(profile["volume"], "+0%")
         spoken = worker._prepare_expressive_tts_text(beat["say"], profile["mode"])
         self.assertNotIn("NO", spoken)
         self.assertNotIn("STOP", spoken)

@@ -117,6 +117,68 @@ def sanitize_prop(prop: Any) -> str:
     return prop if isinstance(prop, str) and prop in ALLOWED_PROPS else "none"
 
 
+_DIALOGUE_PREFIX_RE = re.compile(
+    r"^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab]))\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
+_FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
+
+
+def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Zelfde dialoog-detectie als worker.py zodat elk sprekend personage automatisch een tekstwolkje + pratende mond krijgt."""
+    raw_say = str(beat.get("say") or "").strip()
+    if not raw_say:
+        return None
+    figs = beat.get("figures") or []
+    has_b = any(isinstance(f, dict) and f.get("who") == "b" for f in figs)
+
+    m_pref = _DIALOGUE_PREFIX_RE.match(raw_say)
+    if m_pref:
+        label = m_pref.group(1).strip()
+        ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or "").lower()
+        text = m_pref.group(5).strip()
+        if ab_tok == "a":
+            who = "a"
+        elif ab_tok == "b" and has_b:
+            who = "b"
+        else:
+            who = "b" if has_b else "a"
+        return {"who": who, "text": text, "label": label}
+
+    m_quote = _FULL_QUOTE_RE.match(raw_say)
+    if m_quote:
+        text = m_quote.group(1).strip()
+        who = "b" if has_b else "a"
+        return {"who": who, "text": text, "label": ""}
+
+    return None
+
+
+def wrap_bubble_lines(text: str, max_chars: int = 24, max_lines: int = 3) -> List[str]:
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    if not clean:
+        return []
+    words = clean.split(" ")
+    lines: List[str] = []
+    cur = ""
+    for w in words:
+        if not cur:
+            cur = w
+        elif len(cur) + 1 + len(w) <= max_chars:
+            cur = f"{cur} {w}"
+        else:
+            lines.append(cur)
+            cur = w
+            if len(lines) == max_lines - 1:
+                break
+    if len(lines) < max_lines and cur:
+        lines.append(cur)
+    consumed = sum(len(l.split()) for l in lines)
+    if consumed < len(words) and lines:
+        lines[-1] = lines[-1].rstrip(".,;:") + "…"
+    return lines[:max_lines]
+
+
 def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
     pose = sanitize_pose(pose_input)
     breath = math.sin(beat_frame * 0.11) * 2.2
@@ -456,6 +518,8 @@ def _draw_facial_features(
     emotion: str,
     eye_off: float,
     sc: float,
+    is_talking: bool = False,
+    local_frame: int = 0,
 ) -> None:
     dark = (7, 8, 12, 255)
     lx = -11.0 + eye_off
@@ -474,45 +538,73 @@ def _draw_facial_features(
         pts = [xform_head(x, y) for x, y in _sample_quad_pts(p0, c, p1, 10)]
         _draw_thick_round_polyline(bd, pts, w * sc, dark)
 
+    def talking_mouth() -> None:
+        # Geanimeerde praatmond alleen wanneer dit personage daadwerkelijk aan het woord is
+        open_amt = 0.25 + abs(math.sin(local_frame * 0.42)) * 0.75
+        rx_m = 6.2 + open_amt * 2.2
+        ry_m = 2.6 + open_amt * 5.8
+        pts_m: List[Tuple[float, float]] = []
+        for s in range(16):
+            ang = (s / 16.0) * math.pi * 2.0
+            pts_m.append(xform_head(mx + math.cos(ang) * rx_m, -244.0 + math.sin(ang) * ry_m))
+        bd.polygon(pts_m, fill=dark)
+
     if emotion == "confident":
         dot(lx, -263.0, 4.5)
         dot(rx, -263.0, 4.5)
         line(lx - 6, -275, lx + 5, -273, 2.8)
         line(rx - 5, -276, rx + 6, -278, 2.8)
-        quad((mx - 7, -245), (mx + 1, -240), (mx + 9, -246), 2.8)
+        if is_talking:
+            talking_mouth()
+        else:
+            quad((mx - 7, -245), (mx + 1, -240), (mx + 9, -246), 2.8)
     elif emotion == "curious":
         dot(lx, -263.0, 4.3)
         dot(rx, -264.0, 5.0)
         line(lx - 5, -274, lx + 5, -274, 2.7)
         quad((rx - 6, -277), (rx, -282), (rx + 6, -277), 2.8)
-        line(mx - 5, -243, mx + 6, -246, 2.7)
+        if is_talking:
+            talking_mouth()
+        else:
+            line(mx - 5, -243, mx + 6, -246, 2.7)
     elif emotion == "tense":
         dot(lx, -263.0, 4.2)
         dot(rx, -263.0, 4.2)
         line(lx - 6, -277, lx + 6, -272, 3.0)
         line(rx - 6, -272, rx + 6, -277, 3.0)
-        quad((mx - 8, -242), (mx, -247), (mx + 8, -242), 2.8)
+        if is_talking:
+            talking_mouth()
+        else:
+            quad((mx - 8, -242), (mx, -247), (mx + 8, -242), 2.8)
     elif emotion == "shocked":
         dot(lx, -266.0, 5.4)
         dot(rx, -266.0, 5.4)
         quad((lx - 6, -278), (lx, -283), (lx + 6, -279), 2.8)
         quad((rx - 6, -279), (rx, -283), (rx + 6, -278), 2.8)
-        # Klein open 'O' mondje meegedraaid
-        pts_o: List[Tuple[float, float]] = []
-        for s in range(16):
-            ang = (s / 16.0) * math.pi * 2.0
-            pts_o.append(xform_head(mx + math.cos(ang) * 4.4, -245.0 + math.sin(ang) * 5.8))
-        bd.polygon(pts_o, fill=dark)
+        if is_talking:
+            talking_mouth()
+        else:
+            pts_o: List[Tuple[float, float]] = []
+            for s in range(16):
+                ang = (s / 16.0) * math.pi * 2.0
+                pts_o.append(xform_head(mx + math.cos(ang) * 4.4, -245.0 + math.sin(ang) * 5.8))
+            bd.polygon(pts_o, fill=dark)
     elif emotion == "happy":
         dot(lx, -264.0, 4.5)
         dot(rx, -264.0, 4.5)
         quad((lx - 5, -275), (lx, -278), (lx + 5, -275), 2.5)
         quad((rx - 5, -275), (rx, -278), (rx + 5, -275), 2.5)
-        quad((mx - 9, -247), (mx, -237), (mx + 9, -247), 3.0)
+        if is_talking:
+            talking_mouth()
+        else:
+            quad((mx - 9, -247), (mx, -237), (mx + 9, -247), 3.0)
     else:
         dot(lx, -263.0, 4.5)
         dot(rx, -263.0, 4.5)
-        line(mx - 5, -244, mx + 5, -244, 2.4)
+        if is_talking:
+            talking_mouth()
+        else:
+            line(mx - 5, -244, mx + 5, -244, 2.4)
 
 
 def _render_figure_sprite(
@@ -521,6 +613,7 @@ def _render_figure_sprite(
     scale: float,
     local_frame: int,
     slide_opacity: float,
+    is_talking: bool = False,
 ):
     from PIL import Image, ImageDraw, ImageFilter
 
@@ -597,7 +690,7 @@ def _render_figure_sprite(
     hr = 37.0 * sc
     bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=(255, 255, 255, 255))
 
-    _draw_facial_features(bd, xform_head, emotion, eye_off, sc)
+    _draw_facial_features(bd, xform_head, emotion, eye_off, sc, is_talking=is_talking, local_frame=local_frame)
 
     body_1x = body_hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
     shadow_1x = hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
@@ -1008,12 +1101,105 @@ class FastStageRenderer:
 
         self._alpha_paste_np(canvas_u8, img, 0, by0)
 
+    def _draw_speech_bubble_onto(
+        self,
+        canvas_u8: Any,
+        dlg: Dict[str, str],
+        speaker_fp: Dict[str, Any],
+        local_frame: int,
+    ) -> None:
+        from PIL import Image, ImageDraw
+
+        lines = wrap_bubble_lines(dlg.get("text", ""), max_chars=22 if self.is_vertical else 28, max_lines=3)
+        if not lines:
+            return
+        pop_scale, pop_op = _title_overshoot_scale(local_frame)
+        float_y = math.sin(local_frame * 0.14) * 3.0
+
+        fs = 40 if self.is_vertical else 32
+        font = self._get_font(fs)
+        tmp_img = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+        tmp_dr = ImageDraw.Draw(tmp_img)
+        max_tw = max((tmp_dr.textbbox((0, 0), ln, font=font)[2] - tmp_dr.textbbox((0, 0), ln, font=font)[0]) for ln in lines)
+        line_h = int(round(fs * 1.24))
+        pad_x = 34 if self.is_vertical else 28
+        pad_y = 22 if self.is_vertical else 18
+        bw = min(int(self.width * 0.72), max(220, int(max_tw + pad_x * 2)))
+        bh = int(line_h * len(lines) + pad_y * 2)
+
+        head_top_y = speaker_fp["y"] - 299.0 * speaker_fp["scale"]
+        tail_h = 30.0
+        box_bottom = head_top_y - tail_h - (26.0 if self.is_vertical else 20.0) + float_y
+        box_top = box_bottom - bh
+
+        cx = speaker_fp["x"]
+        if speaker_fp["fig"].get("at") == "left":
+            cx += 75.0
+        elif speaker_fp["fig"].get("at") == "right":
+            cx -= 75.0
+        margin_x = 64.0
+        box_left = max(margin_x, min(self.width - margin_x - bw, cx - bw / 2.0))
+        box_right = box_left + bw
+
+        tail_tip_x = max(box_left + 38.0, min(box_right - 38.0, speaker_fp["x"]))
+        tail_tip_y = head_top_y - (10.0 if self.is_vertical else 8.0) + float_y
+        tail_base_l = max(box_left + 26.0, tail_tip_x - 22.0)
+        tail_base_r = min(box_right - 26.0, tail_tip_x + 22.0)
+
+        # Render in compact sprite with subtle scale animation
+        pad = 24
+        sx0 = max(0, int(math.floor(box_left)) - pad)
+        sy0 = max(0, int(math.floor(box_top)) - pad)
+        sx1 = min(self.width, int(math.ceil(box_right)) + pad)
+        sy1 = min(self.height, int(math.ceil(tail_tip_y)) + pad)
+        sw, sh = sx1 - sx0, sy1 - sy0
+        if sw <= 10 or sh <= 10:
+            return
+
+        ov = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(ov)
+        lx0, ly0, lx1, ly1 = box_left - sx0, box_top - sy0, box_right - sx0, box_bottom - sy0
+        alpha_val = int(round(max(0.0, min(1.0, pop_op)) * 255))
+        fill_white = (255, 255, 255, alpha_val)
+        border_yellow = (*ACCENT_RGB, alpha_val)
+        tail_poly = [
+            (tail_base_l - sx0, ly1 - 4),
+            (tail_tip_x - sx0, tail_tip_y - sy0),
+            (tail_base_r - sx0, ly1 - 4),
+        ]
+
+        dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=26, fill=fill_white, outline=border_yellow, width=6)
+        dr.polygon(tail_poly, fill=fill_white)
+        dr.line([tail_poly[0], tail_poly[1], tail_poly[2]], fill=border_yellow, width=6)
+        # Naadloze binnenovergang tussen staart en ballon
+        dr.line([(tail_base_l - sx0 + 4, ly1 - 3), (tail_base_r - sx0 - 4, ly1 - 3)], fill=fill_white, width=8)
+
+        text_col = (7, 8, 12, alpha_val)
+        text_cx = (lx0 + lx1) / 2.0
+        for idx, ln in enumerate(lines):
+            ty = ly0 + pad_y + line_h * (idx + 0.5)
+            try:
+                dr.text((text_cx, ty), ln, font=font, fill=text_col, anchor="mm")
+            except ValueError:
+                bb = dr.textbbox((0, 0), ln, font=font)
+                dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln, font=font, fill=text_col)
+
+        if abs(pop_scale - 1.0) > 0.01:
+            nw = max(4, int(round(sw * pop_scale)))
+            nh = max(4, int(round(sh * pop_scale)))
+            ov = ov.resize((nw, nh), Image.Resampling.BILINEAR)
+            sx0 += (sw - nw) // 2
+            sy0 += (sh - nh) // 2
+
+        self._alpha_paste_np(canvas_u8, ov, sx0, sy0)
+
     def render_frame_rgb_bytes(self, frame_idx: int) -> bytes:
         import numpy as np
 
         beat_idx, beat, local_frame = find_beat_at_frame(self.items, frame_idx)
         figs = beat.get("figures") or []
         same_at = len(figs) == 2 and figs[0].get("at") == figs[1].get("at")
+        dlg = detect_dialogue_info(beat)
 
         fig_positions: List[Dict[str, Any]] = []
         for idx, fig in enumerate(figs):
@@ -1036,11 +1222,15 @@ class FastStageRenderer:
             if is_settled:
                 self._settled_beat_cache[beat_idx] = frame_u8.copy()
 
-        # Teken witte pictogrammen met emotie
+        # Teken witte pictogrammen met emotie (alleen sprekend personage heeft pratende mond)
         slide_p = _ease_out_quint(local_frame / SLIDE_IN_FRAMES)
         slide_op = 0.20 + slide_p * 0.80
+        speaker_fp: Optional[Dict[str, Any]] = None
         for fp in fig_positions:
             fig = fp["fig"]
+            is_talking = bool(dlg and fig.get("who") == dlg["who"])
+            if is_talking:
+                speaker_fp = fp
             sdir = -1.0 if fig.get("at") == "left" else 1.0
             slide_off = (1.0 - slide_p) * 56.0 * sdir
             sprite, ax, ay = _render_figure_sprite(
@@ -1049,13 +1239,17 @@ class FastStageRenderer:
                 scale=fp["scale"],
                 local_frame=local_frame,
                 slide_opacity=slide_op,
+                is_talking=is_talking,
             )
             left = int(round(fp["x"] + slide_off)) - ax
             top = int(round(fp["y"])) - ay
             self._alpha_paste_np(frame_u8, sprite, left, top)
 
-        # Teken zwevend geel uitleg-icoon indien ingesteld
-        self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame)
+        # Teken tekstwolkje als een personage spreekt; anders het zwevende gele uitleg-icoon
+        if dlg and speaker_fp is not None:
+            self._draw_speech_bubble_onto(frame_u8, dlg, speaker_fp, local_frame)
+        else:
+            self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame)
 
         # Past vignet & fijne korrel razendsnel toe via vooraf berekende NumPy-tabellen
         out_i16 = ((frame_u8.astype(np.uint16) * self.vig_fp) >> 8).astype(np.int16) + self.grain_i16

@@ -123,6 +123,8 @@ function drawFacialFeatures(
   ctx: CanvasRenderingContext2D,
   emotion: BeatEmotion,
   eyeOff: number,
+  isTalking = false,
+  localFrame = 0,
 ): void {
   const lx = -11 + eyeOff;
   const rx = 11 + eyeOff;
@@ -132,6 +134,13 @@ function drawFacialFeatures(
   ctx.strokeStyle = STAGE_BG_COLOR;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+
+  const drawTalkingMouth = () => {
+    const openAmt = 0.25 + Math.abs(Math.sin(localFrame * 0.42)) * 0.75;
+    ctx.beginPath();
+    ctx.ellipse(mx, -244, 6.2 + openAmt * 2.2, 2.6 + openAmt * 5.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
 
   switch (emotion) {
     case 'confident': {
@@ -145,9 +154,14 @@ function drawFacialFeatures(
       ctx.lineTo(lx + 5, -273);
       ctx.moveTo(rx - 5, -276);
       ctx.lineTo(rx + 6, -278);
-      ctx.moveTo(mx - 7, -245);
-      ctx.quadraticCurveTo(mx + 1, -240, mx + 9, -246);
       ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.beginPath();
+        ctx.moveTo(mx - 7, -245);
+        ctx.quadraticCurveTo(mx + 1, -240, mx + 9, -246);
+        ctx.stroke();
+      }
       break;
     }
     case 'curious': {
@@ -163,9 +177,14 @@ function drawFacialFeatures(
       ctx.lineTo(lx + 5, -274);
       ctx.moveTo(rx - 6, -277);
       ctx.quadraticCurveTo(rx, -282, rx + 6, -277);
-      ctx.moveTo(mx - 5, -243);
-      ctx.lineTo(mx + 6, -246);
       ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.beginPath();
+        ctx.moveTo(mx - 5, -243);
+        ctx.lineTo(mx + 6, -246);
+        ctx.stroke();
+      }
       break;
     }
     case 'tense': {
@@ -179,9 +198,14 @@ function drawFacialFeatures(
       ctx.lineTo(lx + 6, -272);
       ctx.moveTo(rx - 6, -272);
       ctx.lineTo(rx + 6, -277);
-      ctx.moveTo(mx - 8, -242);
-      ctx.quadraticCurveTo(mx, -247, mx + 8, -242);
       ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.beginPath();
+        ctx.moveTo(mx - 8, -242);
+        ctx.quadraticCurveTo(mx, -247, mx + 8, -242);
+        ctx.stroke();
+      }
       break;
     }
     case 'shocked': {
@@ -196,9 +220,12 @@ function drawFacialFeatures(
       ctx.moveTo(rx - 6, -279);
       ctx.quadraticCurveTo(rx, -283, rx + 6, -278);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(mx, -245, 4.4, 5.8, 0, 0, Math.PI * 2);
-      ctx.fill();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.beginPath();
+        ctx.ellipse(mx, -245, 4.4, 5.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
     case 'happy': {
@@ -213,11 +240,14 @@ function drawFacialFeatures(
       ctx.moveTo(rx - 5, -275);
       ctx.quadraticCurveTo(rx, -278, rx + 5, -275);
       ctx.stroke();
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(mx - 9, -247);
-      ctx.quadraticCurveTo(mx, -237, mx + 9, -247);
-      ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(mx - 9, -247);
+        ctx.quadraticCurveTo(mx, -237, mx + 9, -247);
+        ctx.stroke();
+      }
       break;
     }
     case 'neutral':
@@ -226,11 +256,14 @@ function drawFacialFeatures(
       ctx.arc(lx, -263, 4.5, 0, Math.PI * 2);
       ctx.arc(rx, -263, 4.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(mx - 5, -244);
-      ctx.lineTo(mx + 5, -244);
-      ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(mx - 5, -244);
+        ctx.lineTo(mx + 5, -244);
+        ctx.stroke();
+      }
       break;
     }
   }
@@ -519,7 +552,7 @@ export function renderStageToCanvas(
     figCtx.arc(0, -262, 37, 0, Math.PI * 2);
     figCtx.fill();
 
-    drawFacialFeatures(figCtx, fp.emotion, eyeOff);
+    drawFacialFeatures(figCtx, fp.emotion, eyeOff, fp.isTalking, data.localFrame);
     figCtx.restore();
 
     ctx.save();
@@ -541,7 +574,52 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
-  if (data.prop) {
+  if (data.bubble) {
+    const b = data.bubble;
+    const cx = b.left + b.width / 2;
+    const cy = b.top + b.height / 2;
+    ctx.save();
+    ctx.globalAlpha = b.opacity;
+    ctx.translate(cx, cy);
+    ctx.scale(b.scale, b.scale);
+    ctx.translate(-cx, -cy);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 6;
+    drawRoundedRectPath(ctx, b.left, b.top, b.width, b.height, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(b.tailBaseLeft, b.top + b.height - 4);
+    ctx.lineTo(b.tailTipX, b.tailTipY);
+    ctx.lineTo(b.tailBaseRight, b.top + b.height - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(b.tailBaseLeft, b.top + b.height - 4);
+    ctx.lineTo(b.tailTipX, b.tailTipY);
+    ctx.lineTo(b.tailBaseRight, b.top + b.height - 4);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(b.tailBaseLeft + 4, b.top + b.height - 3);
+    ctx.lineTo(b.tailBaseRight - 4, b.top + b.height - 3);
+    ctx.stroke();
+
+    ctx.fillStyle = STAGE_BG_COLOR;
+    ctx.font = `700 ${b.fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const padY = (b.height - b.lines.length * b.lineHeight) / 2;
+    b.lines.forEach((ln, idx) => {
+      ctx.fillText(ln, cx, b.top + padY + b.lineHeight * (idx + 0.5));
+    });
+    ctx.restore();
+  } else if (data.prop) {
     drawCanvasProp(ctx, data.prop);
   }
 

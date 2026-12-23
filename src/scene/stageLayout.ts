@@ -91,6 +91,80 @@ export function quadBezierLength(
   return Math.max(1, len);
 }
 
+const DIALOGUE_PREFIX_RE =
+  /^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab]))\s*:\s*(.+)$/i;
+const FULL_QUOTE_RE = /^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$/;
+
+export interface DialogueInfo {
+  who: 'a' | 'b';
+  text: string;
+  label: string;
+}
+
+export function detectDialogueInfo(beat: { say?: string; figures?: BeatFigure[] } | null): DialogueInfo | null {
+  if (!beat) return null;
+  const rawSay = (beat.say ?? '').trim();
+  if (!rawSay) return null;
+  const hasB = (beat.figures ?? []).some((f) => f.who === 'b');
+
+  const mPref = DIALOGUE_PREFIX_RE.exec(rawSay);
+  if (mPref) {
+    const label = mPref[1].trim();
+    const abTok = (mPref[2] || mPref[3] || mPref[4] || '').toLowerCase();
+    const text = mPref[5].trim();
+    const who: 'a' | 'b' = abTok === 'a' ? 'a' : abTok === 'b' && hasB ? 'b' : hasB ? 'b' : 'a';
+    return { who, text, label };
+  }
+
+  const mQuote = FULL_QUOTE_RE.exec(rawSay);
+  if (mQuote) {
+    const text = mQuote[1].trim();
+    const who: 'a' | 'b' = hasB ? 'b' : 'a';
+    return { who, text, label: '' };
+  }
+
+  return null;
+}
+
+export function wrapBubbleLines(text: string, maxChars = 24, maxLines = 3): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) cur = w;
+    else if (cur.length + 1 + w.length <= maxChars) cur = `${cur} ${w}`;
+    else {
+      lines.push(cur);
+      cur = w;
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  if (lines.length < maxLines && cur) lines.push(cur);
+  const consumed = lines.reduce((s, l) => s + l.split(' ').length, 0);
+  if (consumed < words.length && lines.length > 0) {
+    lines[lines.length - 1] = `${lines[lines.length - 1].replace(/[.,;:]+$/, '')}…`;
+  }
+  return lines.slice(0, maxLines);
+}
+
+export interface ComputedBubble {
+  lines: string[];
+  fontSize: number;
+  lineHeight: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  tailTipX: number;
+  tailTipY: number;
+  tailBaseLeft: number;
+  tailBaseRight: number;
+  scale: number;
+  opacity: number;
+}
+
 export interface ComputedFigure {
   fig: BeatFigure;
   emotion: BeatEmotion;
@@ -100,6 +174,7 @@ export interface ComputedFigure {
   partnerBiasX: number;
   slideOffset: number;
   opacity: number;
+  isTalking: boolean;
   geo: PoseGeometry;
 }
 
@@ -139,6 +214,7 @@ export interface ComputedStageFrame {
   figures: ComputedFigure[];
   arrow: ComputedArrow | null;
   prop: ComputedProp | null;
+  bubble: ComputedBubble | null;
   titleLines: string[];
   titleFontSize: number;
   titleLineHeight: number;
@@ -164,6 +240,7 @@ export function computeStageFrame(
 
   const slideProgress = easeOutQuint(localFrame / SLIDE_IN_FRAMES);
   const figOpacity = 0.2 + slideProgress * 0.8;
+  const dlg = detectDialogueInfo(beat);
 
   const figures: ComputedFigure[] = rawFigures.map((fig, idx) => {
     let fx = getSlotX(fig.at, width, isVertical);
@@ -194,6 +271,7 @@ export function computeStageFrame(
       partnerBiasX,
       slideOffset,
       opacity: figOpacity,
+      isTalking: Boolean(dlg && fig.who === dlg.who),
       geo,
     };
   });
@@ -312,6 +390,50 @@ export function computeStageFrame(
   const titleCenterY = isVertical ? 340 : 190;
   const floorY = isVertical ? 1316 : 830;
 
+  let bubble: ComputedBubble | null = null;
+  if (dlg) {
+    const speakerFp = figures.find((f) => f.fig.who === dlg.who) ?? figures[0];
+    const lines = wrapBubbleLines(dlg.text, isVertical ? 22 : 28, 3);
+    if (speakerFp && lines.length > 0) {
+      const pop = titleOvershootScale(localFrame);
+      const floatY = Math.sin(localFrame * 0.14) * 3;
+      const fontSize = isVertical ? 40 : 32;
+      const lineHeight = Math.round(fontSize * 1.24);
+      const padX = isVertical ? 34 : 28;
+      const padY = isVertical ? 22 : 18;
+      const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
+      const bw = Math.min(Math.round(width * 0.72), Math.max(220, Math.round(longest * fontSize * 0.56 + padX * 2)));
+      const bh = lineHeight * lines.length + padY * 2;
+      const headTopY = speakerFp.y - 299 * speakerFp.scale;
+      const tailH = 30;
+      const bottom = headTopY - tailH - (isVertical ? 26 : 20) + floatY;
+      const top = bottom - bh;
+      let cx = speakerFp.x;
+      if (speakerFp.fig.at === 'left') cx += 75;
+      else if (speakerFp.fig.at === 'right') cx -= 75;
+      const marginX = 64;
+      const left = Math.max(marginX, Math.min(width - marginX - bw, cx - bw / 2));
+      const right = left + bw;
+      const tailTipX = Math.max(left + 38, Math.min(right - 38, speakerFp.x));
+      const tailTipY = headTopY - (isVertical ? 10 : 8) + floatY;
+      bubble = {
+        lines,
+        fontSize,
+        lineHeight,
+        left,
+        top,
+        width: bw,
+        height: bh,
+        tailTipX,
+        tailTipY,
+        tailBaseLeft: Math.max(left + 26, tailTipX - 22),
+        tailBaseRight: Math.min(right - 26, tailTipX + 22),
+        scale: pop.scale,
+        opacity: pop.opacity,
+      };
+    }
+  }
+
   return {
     width,
     height,
@@ -321,7 +443,8 @@ export function computeStageFrame(
     floorY,
     figures,
     arrow,
-    prop,
+    prop: bubble ? null : prop,
+    bubble,
     titleLines,
     titleFontSize,
     titleLineHeight,

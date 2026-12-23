@@ -26,6 +26,8 @@ import {
   Database,
   FileDown,
   Film,
+  Folder,
+  FolderOpen,
   LogOut,
   Moon,
   Plus,
@@ -56,7 +58,7 @@ export default function App() {
 
   const [videos, setVideos] = useState<ExplainerVideoRow[]>([]);
   const [localOnlyIds, setLocalOnlyIds] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | 'new' | 'autopilot' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | 'new' | 'autopilot' | 'setup' | null>(null);
   const [loading, setLoading] = useState(false);
   const [dataWarning, setDataWarning] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -386,7 +388,7 @@ finally:
             <span>AI-seriestudio</span>
           </button>
 
-          <nav aria-label="Hoofdnavigatie" className="flex items-center gap-6">
+          <nav aria-label="Hoofdnavigatie" className="flex items-center gap-4 sm:gap-6 overflow-x-auto">
             <button
               type="button"
               onClick={() => setSelectedId(null)}
@@ -419,6 +421,22 @@ finally:
               }`}
             >
               Autopilot
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedId('setup')}
+              className={`min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                selectedId === 'setup'
+                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {selectedId === 'setup' ? (
+                <FolderOpen className="h-4 w-4 shrink-0" />
+              ) : (
+                <Folder className="h-4 w-4 shrink-0" />
+              )}
+              <span>Setup</span>
             </button>
           </nav>
 
@@ -541,41 +559,6 @@ finally:
             <span>
               Je werkt lokaal in je browser (zonder database). Scripts, poses en live voorbeeld werken volledig; voor MP4-export door de worker log je in met Supabase.
             </span>
-          </div>
-        )}
-
-        {selectedId === null && !localOnly && dbMode === 'cloud' && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <Terminal className="h-4 w-4 text-slate-500 shrink-0" />
-                <span>
-                  <strong>Google Colab-koppeling:</strong> Cel 1 hoeft maar éénmalig aan te staan met jouw Supabase URL &amp; <code className="font-mono">service_role</code> key.
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyColabSnippet}
-                  className="min-h-[36px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  {copiedColab ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedColab ? 'Colab-code gekopieerd' : 'Kopieer Colab Cel 1'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowColabHelp((s) => !s)}
-                  className="min-h-[36px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1 text-xs font-medium"
-                >
-                  {showColabHelp ? 'Verberg' : 'Bekijk'}
-                </button>
-              </div>
-            </div>
-            {showColabHelp && (
-              <pre className="rounded-xl bg-slate-950 text-slate-100 p-3 text-[11px] overflow-x-auto max-h-64 font-mono">
-                {colabCellSnippet}
-              </pre>
-            )}
           </div>
         )}
 
@@ -708,6 +691,104 @@ finally:
               })}
             </div>
           )
+        ) : selectedId === 'setup' ? (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <FolderOpen className="h-5 w-5 text-slate-700 dark:text-[#F4E34A]" />
+                Setup
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                Alle eenmalige koppelingen op één plek, zodat je video-overzicht overzichtelijk blijft.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-slate-500 shrink-0" />
+                    Google Colab-koppeling
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    Kopieer Cel 1, vul jouw Supabase <code className="font-mono text-xs">service_role</code> key in en laat het tabblad open staan. Zodra je een video in de wachtrij zet, pakt Colab hem automatisch op.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyColabSnippet}
+                    className="min-h-[40px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    {copiedColab ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedColab ? 'Colab-code gekopieerd' : 'Kopieer Colab Cel 1'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowColabHelp((s) => !s)}
+                    className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-medium"
+                  >
+                    {showColabHelp ? 'Verberg code' : 'Bekijk code'}
+                  </button>
+                </div>
+              </div>
+
+              <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                <li>Klik op <strong>Kopieer Colab Cel 1</strong> en plak de code in de eerste cel van Google Colab.</li>
+                <li>Vervang <code className="font-mono">PLAK_HIER_JE_SERVICE_ROLE_KEY</code> door je Supabase <code className="font-mono">service_role</code> key{config.url ? ' (je Supabase URL staat al ingevuld)' : ' en vul je Supabase URL in'}.</li>
+                <li>Start de cel en laat Colab open staan; na een GitHub-update herstart je Cel 1 één keer.</li>
+              </ol>
+
+              {showColabHelp && (
+                <pre className="rounded-xl bg-slate-950 text-slate-100 p-4 text-[11px] overflow-x-auto max-h-80 font-mono">
+                  {colabCellSnippet}
+                </pre>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Database className="h-4 w-4 text-slate-500 shrink-0" />
+                    Supabase-database
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {localOnly
+                      ? 'Je werkt momenteel lokaal. Log in met Supabase om de cloud-wachtrij met Colab te koppelen.'
+                      : 'Verbonden met jouw Supabase-project. Hieronder kun je zo nodig opnieuw het SQL-setup script kopiëren.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopySql}
+                    className="min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    {copiedSql ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedSql ? 'SQL gekopieerd' : 'Kopieer SQL'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSql((s) => !s)}
+                    className="min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium"
+                  >
+                    {showSql ? 'Verberg SQL' : 'Bekijk SQL'}
+                  </button>
+                </div>
+              </div>
+              {config.url && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
+                  URL: {config.url}
+                </p>
+              )}
+              {showSql && (
+                <pre className="rounded-xl bg-slate-950 text-slate-100 p-3 text-[11px] overflow-x-auto max-h-56 font-mono">
+                  {EXPLAINER_VIDEOS_SETUP_SQL}
+                </pre>
+              )}
+            </div>
+          </div>
         ) : selectedId === 'autopilot' ? (
           <AutopilotDashboard
             supabase={localGuestMode ? null : supabase}

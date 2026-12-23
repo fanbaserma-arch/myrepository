@@ -272,97 +272,74 @@ _CHARACTER_VOICE_PAIRS: Dict[str, str] = {
     "en-US-JennyNeural": "en-US-AndrewNeural",
 }
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*b)\s*:\s*(.+)$",
+    r"^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab]))\s*:\s*(.+)$",
     re.IGNORECASE,
 )
-_FULL_QUOTE_RE = re.compile(r'^\s*["“”\']([^"“”\']{2,})["“”\']\s*[.!?]?\s*$')
+# Alleen dubbele aanhalingstekens triggeren een personage-stem (enkele apostroffen niet!).
+_FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
+
+
+def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Geeft alleen info terug als een personage expliciet spreekt (label 'Hij:'/'Persoon B:' of heel citaat in dubbele aanhalingstekens)."""
+    raw_say = str(beat.get("say") or "").strip()
+    if not raw_say:
+        return None
+    figs = beat.get("figures") or []
+    has_b = any(isinstance(f, dict) and f.get("who") == "b" for f in figs)
+
+    m_pref = _DIALOGUE_PREFIX_RE.match(raw_say)
+    if m_pref:
+        label = m_pref.group(1).strip()
+        ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or "").lower()
+        text = m_pref.group(5).strip()
+        if ab_tok == "a":
+            who = "a"
+        elif ab_tok == "b" and has_b:
+            who = "b"
+        else:
+            who = "b" if has_b else "a"
+        return {"who": who, "text": text, "label": label}
+
+    m_quote = _FULL_QUOTE_RE.match(raw_say)
+    if m_quote:
+        text = m_quote.group(1).strip()
+        who = "b" if has_b else "a"
+        return {"who": who, "text": text, "label": ""}
+
+    return None
 
 
 def resolve_beat_speaker_voice(beat: Dict[str, Any], narrator_voice: str) -> Tuple[str, bool, str]:
-    """Kiest de vaste vertelstem, behalve als een personage zelf spreekt (direct citaat of spreker-label)."""
+    """Kiest altijd de vaste vertelstem, behalve bij expliciete personage-dialoog."""
+    dlg = detect_dialogue_info(beat)
+    if dlg:
+        char_voice = _CHARACTER_VOICE_PAIRS.get(narrator_voice, narrator_voice)
+        return char_voice, (char_voice != narrator_voice), dlg["text"]
     raw_say = str(beat.get("say") or "").strip()
-    m_pref = _DIALOGUE_PREFIX_RE.match(raw_say)
-    if m_pref:
-        char_voice = _CHARACTER_VOICE_PAIRS.get(narrator_voice, narrator_voice)
-        return char_voice, (char_voice != narrator_voice), m_pref.group(2).strip()
-    m_quote = _FULL_QUOTE_RE.match(raw_say)
-    if m_quote:
-        char_voice = _CHARACTER_VOICE_PAIRS.get(narrator_voice, narrator_voice)
-        return char_voice, (char_voice != narrator_voice), m_quote.group(1).strip()
     return narrator_voice, False, raw_say
 
 
+def _base_rate_for_tempo(tempo: str) -> int:
+    if tempo == "rustig":
+        return -10
+    if tempo == "snel":
+        return 10
+    return 0
+
+
 def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, Any]:
-    """Bepaalt subtiele per-beat stemdynamiek (tempo, volume, EQ, pauze) terwijl de vertelstem één persoon blijft."""
-    base_rate = -12 if tempo == "rustig" else (14 if tempo == "snel" else 0)
+    """Strikte stemvergrendeling: elke vertelbeat krijgt IDENTIEKE rate, pitch (+0Hz), volume (+0%) en geen per-beat EQ."""
+    base_rate = _base_rate_for_tempo(tempo)
     say = str(beat.get("say") or "").strip()
-    figs = beat.get("figures") or []
-    fig0 = figs[0] if isinstance(figs, list) and figs and isinstance(figs[0], dict) else {}
-    pose = str(fig0.get("pose") or "idle")
-    emotion = str(fig0.get("emotion") or "")
-    prop = str(beat.get("prop") or "none")
-
-    has_shout_words = bool(_SHOUT_WORDS_RE.search(say))
-    has_caps = bool(_CAPS_SHOUT_RE.search(say))
-    has_exclaim = "!" in say
-    has_quote = bool(_QUOTE_RE.search(say))
-    has_emphatic = bool(_EMPHATIC_WORDS_RE.search(say))
-    has_danger = bool(_DANGER_WORDS_RE.search(say))
-    has_secret = bool(_SECRET_WORDS_RE.search(say))
-    has_question = "?" in say
-
-    # Pitch blijft bewust bijna op 0Hz zodat de neurale stem NOOIT als een andere verteller klinkt;
-    # expressie komt vooral uit spreektempo, volume, adempauze ervoor en subtiele EQ-presence.
-    if (
-        has_shout_words
-        or has_caps
-        or (emotion == "shocked" and (has_exclaim or prop == "exclamation" or has_danger))
-        or (emotion == "tense" and has_exclaim)
-    ):
-        mode = "shout"
-        rate_delta, pitch_hz, volume_pct = 8, 3, 20
-        af = "highpass=f=100,equalizer=f=2400:t=q:w=1.4:g=3.0,acompressor=threshold=-20dB:ratio=3.5:attack=6:release=65,volume=1.22"
-        pause_before = True
-    elif emotion == "tense" or pose in ("step_back", "arms_crossed", "walk_away") or has_danger or prop == "exclamation":
-        mode = "tense"
-        rate_delta, pitch_hz, volume_pct = -5, 0, 5
-        af = "equalizer=f=2600:t=q:w=1.5:g=1.8,acompressor=threshold=-19dB:ratio=2.4:attack=10:release=85,volume=1.06"
-        pause_before = False
-    elif has_quote or has_emphatic or emotion == "confident" or pose in ("point", "explain") or prop in ("steps", "shield"):
-        mode = "emphatic"
-        rate_delta, pitch_hz, volume_pct = -6, 0, 10
-        af = "equalizer=f=2900:t=q:w=1.5:g=2.4,acompressor=threshold=-19dB:ratio=2.3:attack=10:release=85,volume=1.12"
-        pause_before = True
-    elif has_secret:
-        mode = "whisper"
-        rate_delta, pitch_hz, volume_pct = -6, 0, -5
-        af = "equalizer=f=3200:t=q:w=1.6:g=1.4,volume=0.94"
-        pause_before = False
-    elif has_question or emotion == "curious" or pose in ("think", "lean_in") or prop in ("question", "lightbulb", "eye"):
-        mode = "curious"
-        rate_delta, pitch_hz, volume_pct = -2, 2, 0
-        af = "equalizer=f=2700:t=q:w=1.5:g=1.2"
-        pause_before = False
-    elif emotion == "happy" or pose == "nod" or prop == "heart":
-        mode = "warm"
-        rate_delta, pitch_hz, volume_pct = 2, 0, 3
-        af = "equalizer=f=260:t=q:w=1.3:g=1.0"
-        pause_before = False
-    else:
-        mode = "neutral"
-        rate_delta, pitch_hz, volume_pct = 0, 0, 0
-        af = ""
-        pause_before = False
-
-    eff_rate = max(-28, min(32, base_rate + rate_delta))
+    is_dlg = detect_dialogue_info(beat) is not None
     return {
-        "mode": mode,
-        "text": _prepare_expressive_tts_text(say, mode),
-        "rate": f"{eff_rate:+d}%",
-        "pitch": f"{pitch_hz:+d}Hz",
-        "volume": f"{volume_pct:+d}%",
-        "af": af,
-        "pause_before": pause_before,
+        "mode": "dialogue" if is_dlg else "narrator",
+        "text": _prepare_expressive_tts_text(say, "neutral"),
+        "rate": f"{base_rate:+d}%",
+        "pitch": "+0Hz",
+        "volume": "+0%",
+        "af": "",
+        "pause_before": False,
     }
 
 
@@ -382,7 +359,8 @@ async def _tts_to_mp3(
     pitch: str = "+0Hz",
     volume: str = "+0%",
 ) -> None:
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch, volume=volume)
+    # Altijd identieke prosodie doorgeven zodat edge-tts nooit van klankkleur/spreker wisselt
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch="+0Hz", volume="+0%")
     await asyncio.wait_for(comm.save(str(out_mp3)), timeout=25.0)
 
 
@@ -396,9 +374,7 @@ def generate_beat_tts_mp3(
 ) -> None:
     for attempt in range(4):
         try:
-            use_pitch = "+0Hz" if attempt >= 2 else pitch
-            use_vol = "+0%" if attempt >= 2 else volume
-            asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch=use_pitch, volume=use_vol))
+            asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch="+0Hz", volume="+0%"))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
                 return
         except Exception as exc:
@@ -421,9 +397,7 @@ async def _tts_batch_async(
         async with sem:
             for attempt in range(4):
                 try:
-                    use_pitch = "+0Hz" if attempt >= 2 else pitch
-                    use_vol = "+0%" if attempt >= 2 else volume
-                    await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch=use_pitch, volume=use_vol)
+                    await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch="+0Hz", volume="+0%")
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
                         done_count += 1
                         if done_count % 8 == 0 or done_count == total:
@@ -699,24 +673,37 @@ def step_voicing(video: Dict[str, Any]) -> None:
         beat_durations: List[float] = []
 
         tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
+        narrator_count = 0
         for idx, b in enumerate(beats):
+            dlg = detect_dialogue_info(b)
             speaker_voice, is_char, clean_spoken = resolve_beat_speaker_voice(b, voice)
-            spoken_text = _prepare_expressive_tts_text(clean_spoken, profiles[idx]["mode"]) if is_char else profiles[idx]["text"]
-            use_pitch = "+0Hz" if is_char else profiles[idx]["pitch"]
+            spoken_text = _prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else profiles[idx]["text"]
+            if is_char and dlg:
+                print(
+                    f"[Worker] Beat {idx + 1} (personage '{dlg['who']}'): stemwissel -> {speaker_voice} + tekstwolkje.",
+                    flush=True,
+                )
+            else:
+                narrator_count += 1
             tts_jobs.append((
                 idx,
                 speaker_voice,
                 spoken_text,
                 profiles[idx]["rate"],
-                use_pitch,
-                profiles[idx]["volume"],
+                "+0Hz",
+                "+0%",
                 work / f"beat_{idx:03d}.mp3",
             ))
-        asyncio.run(_tts_batch_async(tts_jobs, concurrency=4))
+        print(
+            f"[Worker] Stemvergrendeling actief: {narrator_count}/{len(beats)} vertelbeats met exact dezelfde stem ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz, volume=+0%, geen per-beat EQ).",
+            flush=True,
+        )
+        # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift tussen losse calls
+        asyncio.run(_tts_batch_async(tts_jobs, concurrency=2))
 
         for idx, _, _, _, _, _, mp3_p in tts_jobs:
             wav_p = work / f"beat_{idx:03d}.wav"
-            convert_beat_mp3_to_wav(mp3_p, wav_p, profiles[idx]["af"])
+            convert_beat_mp3_to_wav(mp3_p, wav_p, "")
             info = ffprobe_info(wav_p)
             speech_dur = info["duration"]
             if speech_dur <= 0:
