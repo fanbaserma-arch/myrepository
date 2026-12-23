@@ -262,8 +262,38 @@ def _prepare_expressive_tts_text(say: str, mode: str) -> str:
     return txt
 
 
+_CHARACTER_VOICE_PAIRS: Dict[str, str] = {
+    "nl-NL-FennaNeural": "nl-NL-MaartenNeural",
+    "nl-NL-ColetteNeural": "nl-NL-MaartenNeural",
+    "nl-NL-MaartenNeural": "nl-NL-FennaNeural",
+    "nl-BE-DenaNeural": "nl-BE-ArnaudNeural",
+    "nl-BE-ArnaudNeural": "nl-BE-DenaNeural",
+    "en-US-AndrewNeural": "en-US-JennyNeural",
+    "en-US-JennyNeural": "en-US-AndrewNeural",
+}
+_DIALOGUE_PREFIX_RE = re.compile(
+    r"^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*b)\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
+_FULL_QUOTE_RE = re.compile(r'^\s*["“”\']([^"“”\']{2,})["“”\']\s*[.!?]?\s*$')
+
+
+def resolve_beat_speaker_voice(beat: Dict[str, Any], narrator_voice: str) -> Tuple[str, bool, str]:
+    """Kiest de vaste vertelstem, behalve als een personage zelf spreekt (direct citaat of spreker-label)."""
+    raw_say = str(beat.get("say") or "").strip()
+    m_pref = _DIALOGUE_PREFIX_RE.match(raw_say)
+    if m_pref:
+        char_voice = _CHARACTER_VOICE_PAIRS.get(narrator_voice, narrator_voice)
+        return char_voice, (char_voice != narrator_voice), m_pref.group(2).strip()
+    m_quote = _FULL_QUOTE_RE.match(raw_say)
+    if m_quote:
+        char_voice = _CHARACTER_VOICE_PAIRS.get(narrator_voice, narrator_voice)
+        return char_voice, (char_voice != narrator_voice), m_quote.group(1).strip()
+    return narrator_voice, False, raw_say
+
+
 def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, Any]:
-    """Bepaalt gratis per-beat toonhoogte, spreektempo, volume, EQ en adempauze voor edge-tts + ffmpeg."""
+    """Bepaalt subtiele per-beat stemdynamiek (tempo, volume, EQ, pauze) terwijl de vertelstem één persoon blijft."""
     base_rate = -12 if tempo == "rustig" else (14 if tempo == "snel" else 0)
     say = str(beat.get("say") or "").strip()
     figs = beat.get("figures") or []
@@ -281,6 +311,8 @@ def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, An
     has_secret = bool(_SECRET_WORDS_RE.search(say))
     has_question = "?" in say
 
+    # Pitch blijft bewust bijna op 0Hz zodat de neurale stem NOOIT als een andere verteller klinkt;
+    # expressie komt vooral uit spreektempo, volume, adempauze ervoor en subtiele EQ-presence.
     if (
         has_shout_words
         or has_caps
@@ -288,33 +320,33 @@ def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, An
         or (emotion == "tense" and has_exclaim)
     ):
         mode = "shout"
-        rate_delta, pitch_hz, volume_pct = 9, 18, 24
-        af = "highpass=f=120,equalizer=f=2400:t=q:w=1.3:g=4.5,acompressor=threshold=-20dB:ratio=4.0:attack=5:release=60,volume=1.32"
+        rate_delta, pitch_hz, volume_pct = 8, 3, 20
+        af = "highpass=f=100,equalizer=f=2400:t=q:w=1.4:g=3.0,acompressor=threshold=-20dB:ratio=3.5:attack=6:release=65,volume=1.22"
         pause_before = True
     elif emotion == "tense" or pose in ("step_back", "arms_crossed", "walk_away") or has_danger or prop == "exclamation":
         mode = "tense"
-        rate_delta, pitch_hz, volume_pct = -5, -10, 6
-        af = "equalizer=f=220:t=q:w=1.2:g=2.5,equalizer=f=2700:t=q:w=1.4:g=2.5,acompressor=threshold=-19dB:ratio=2.8:attack=10:release=80,volume=1.08"
+        rate_delta, pitch_hz, volume_pct = -5, 0, 5
+        af = "equalizer=f=2600:t=q:w=1.5:g=1.8,acompressor=threshold=-19dB:ratio=2.4:attack=10:release=85,volume=1.06"
         pause_before = False
     elif has_quote or has_emphatic or emotion == "confident" or pose in ("point", "explain") or prop in ("steps", "shield"):
         mode = "emphatic"
-        rate_delta, pitch_hz, volume_pct = -7, -4, 12
-        af = "equalizer=f=3000:t=q:w=1.4:g=3.2,acompressor=threshold=-19dB:ratio=2.6:attack=10:release=85,volume=1.15"
+        rate_delta, pitch_hz, volume_pct = -6, 0, 10
+        af = "equalizer=f=2900:t=q:w=1.5:g=2.4,acompressor=threshold=-19dB:ratio=2.3:attack=10:release=85,volume=1.12"
         pause_before = True
     elif has_secret:
         mode = "whisper"
-        rate_delta, pitch_hz, volume_pct = -6, -7, -6
-        af = "lowpass=f=6400,equalizer=f=3400:t=q:w=1.5:g=2.0,volume=0.94"
+        rate_delta, pitch_hz, volume_pct = -6, 0, -5
+        af = "equalizer=f=3200:t=q:w=1.6:g=1.4,volume=0.94"
         pause_before = False
     elif has_question or emotion == "curious" or pose in ("think", "lean_in") or prop in ("question", "lightbulb", "eye"):
         mode = "curious"
-        rate_delta, pitch_hz, volume_pct = -2, 8, 0
-        af = "equalizer=f=2800:t=q:w=1.4:g=1.5"
+        rate_delta, pitch_hz, volume_pct = -2, 2, 0
+        af = "equalizer=f=2700:t=q:w=1.5:g=1.2"
         pause_before = False
     elif emotion == "happy" or pose == "nod" or prop == "heart":
         mode = "warm"
-        rate_delta, pitch_hz, volume_pct = 2, 6, 4
-        af = "equalizer=f=240:t=q:w=1.2:g=1.5"
+        rate_delta, pitch_hz, volume_pct = 2, 0, 3
+        af = "equalizer=f=260:t=q:w=1.3:g=1.0"
         pause_before = False
     else:
         mode = "neutral"
@@ -377,22 +409,21 @@ def generate_beat_tts_mp3(
 
 
 async def _tts_batch_async(
-    items: List[Tuple[int, str, str, str, str, Path]],
-    voice: str,
+    items: List[Tuple[int, str, str, str, str, str, Path]],
     concurrency: int = 4,
 ) -> None:
     sem = asyncio.Semaphore(concurrency)
     total = len(items)
     done_count = 0
 
-    async def _one(idx: int, text: str, rate: str, pitch: str, volume: str, out_mp3: Path) -> None:
+    async def _one(idx: int, speaker_voice: str, text: str, rate: str, pitch: str, volume: str, out_mp3: Path) -> None:
         nonlocal done_count
         async with sem:
             for attempt in range(4):
                 try:
                     use_pitch = "+0Hz" if attempt >= 2 else pitch
                     use_vol = "+0%" if attempt >= 2 else volume
-                    await _tts_to_mp3(text, voice, rate, out_mp3, pitch=use_pitch, volume=use_vol)
+                    await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch=use_pitch, volume=use_vol)
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
                         done_count += 1
                         if done_count % 8 == 0 or done_count == total:
@@ -404,7 +435,7 @@ async def _tts_batch_async(
                     await asyncio.sleep(1.2 * (attempt + 1))
             raise RuntimeError(f"edge-tts leverde leeg bestand voor beat {idx + 1}.")
 
-    await asyncio.gather(*(_one(idx, txt, r, p, v, path) for idx, txt, r, p, v, path in items))
+    await asyncio.gather(*(_one(idx, sv, txt, r, p, v, path) for idx, sv, txt, r, p, v, path in items))
 
 
 def get_whisper_model():
@@ -667,20 +698,23 @@ def step_voicing(video: Dict[str, Any]) -> None:
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
 
-        tts_jobs: List[Tuple[int, str, str, str, str, Path]] = [
-            (
+        tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
+        for idx, b in enumerate(beats):
+            speaker_voice, is_char, clean_spoken = resolve_beat_speaker_voice(b, voice)
+            spoken_text = _prepare_expressive_tts_text(clean_spoken, profiles[idx]["mode"]) if is_char else profiles[idx]["text"]
+            use_pitch = "+0Hz" if is_char else profiles[idx]["pitch"]
+            tts_jobs.append((
                 idx,
-                profiles[idx]["text"],
+                speaker_voice,
+                spoken_text,
                 profiles[idx]["rate"],
-                profiles[idx]["pitch"],
+                use_pitch,
                 profiles[idx]["volume"],
                 work / f"beat_{idx:03d}.mp3",
-            )
-            for idx in range(len(beats))
-        ]
-        asyncio.run(_tts_batch_async(tts_jobs, voice, concurrency=4))
+            ))
+        asyncio.run(_tts_batch_async(tts_jobs, concurrency=4))
 
-        for idx, _, _, _, _, mp3_p in tts_jobs:
+        for idx, _, _, _, _, _, mp3_p in tts_jobs:
             wav_p = work / f"beat_{idx:03d}.wav"
             convert_beat_mp3_to_wav(mp3_p, wav_p, profiles[idx]["af"])
             info = ffprobe_info(wav_p)

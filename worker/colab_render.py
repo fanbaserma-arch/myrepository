@@ -65,14 +65,17 @@ def render_project_to_mp4(
         beat_durations: List[float] = []
         for idx, beat in enumerate(beats):
             prof = profiles[idx]
+            speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
+            spoken_text = worker._prepare_expressive_tts_text(clean_spoken, prof["mode"]) if is_char else prof["text"]
+            use_pitch = "+0Hz" if is_char else prof["pitch"]
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
             worker.generate_beat_tts_mp3(
-                prof["text"],
-                voice,
+                spoken_text,
+                speaker_voice,
                 prof["rate"],
                 mp3_p,
-                pitch=prof["pitch"],
+                pitch=use_pitch,
                 volume=prof["volume"],
             )
             worker.convert_beat_mp3_to_wav(mp3_p, wav_p, prof["af"])

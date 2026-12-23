@@ -280,8 +280,8 @@ class WorkerLogicTests(unittest.TestCase):
             "normaal",
         )
         self.assertEqual(shout_p["mode"], "shout")
-        self.assertEqual(shout_p["pitch"], "+18Hz")
-        self.assertEqual(shout_p["volume"], "+24%")
+        self.assertEqual(shout_p["pitch"], "+3Hz")
+        self.assertEqual(shout_p["volume"], "+20%")
         self.assertTrue(shout_p["pause_before"])
         self.assertIn("equalizer=", shout_p["af"])
 
@@ -293,8 +293,8 @@ class WorkerLogicTests(unittest.TestCase):
             "normaal",
         )
         self.assertEqual(emph_p["mode"], "emphatic")
-        self.assertEqual(emph_p["rate"], "-7%")
-        self.assertEqual(emph_p["pitch"], "-4Hz")
+        self.assertEqual(emph_p["rate"], "-6%")
+        self.assertEqual(emph_p["pitch"], "+0Hz")
         self.assertTrue(emph_p["pause_before"])
 
         curious_p = worker.compute_beat_voice_profile(
@@ -305,7 +305,20 @@ class WorkerLogicTests(unittest.TestCase):
             "normaal",
         )
         self.assertEqual(curious_p["mode"], "curious")
-        self.assertEqual(curious_p["pitch"], "+8Hz")
+        self.assertEqual(curious_p["pitch"], "+2Hz")
+
+        # Vertelzinnen blijven altijd op de hoofdstem; alleen directe dialoog schakelt naar personagestem
+        nv, is_ch, _ = worker.resolve_beat_speaker_voice({"say": "De meeste mensen blijven dan stil."}, "en-US-AndrewNeural")
+        self.assertEqual(nv, "en-US-AndrewNeural")
+        self.assertFalse(is_ch)
+        cv, is_ch2, clean2 = worker.resolve_beat_speaker_voice({"say": '"Stop explaining everything."'}, "en-US-AndrewNeural")
+        self.assertEqual(cv, "en-US-JennyNeural")
+        self.assertTrue(is_ch2)
+        self.assertEqual(clean2, "Stop explaining everything.")
+        cv_nl, is_ch3, clean3 = worker.resolve_beat_speaker_voice({"say": "Zij: Dat bedoelde ik niet."}, "nl-NL-FennaNeural")
+        self.assertEqual(cv_nl, "nl-NL-MaartenNeural")
+        self.assertTrue(is_ch3)
+        self.assertEqual(clean3, "Dat bedoelde ik niet.")
 
         tense_p = worker.compute_beat_voice_profile(
             {"say": "Let goed op dit gevaar.", "figures": [{"who": "a", "pose": "step_back", "at": "center", "emotion": "tense"}]},
@@ -511,18 +524,97 @@ class WorkerLogicTests(unittest.TestCase):
         )
         self.assertEqual(payload["voice"], "nl-NL-FennaNeural")
         self.assertEqual(payload["format"], "9:16")
+        self.assertEqual(payload["hook_type"], "claim_contrast")
+        self.assertEqual(payload["template_version"], viral_engine.TEMPLATE_VERSION)
+        self.assertGreater(payload["words_per_second"], 0)
         self.assertTrue(payload["audit"]["has_seamless_loop"])
         self.assertGreaterEqual(payload["audit"]["total_score"], 75)
         self.assertEqual(payload["audit"]["blockers"], [])
 
-        insights = viral_engine.analyze_channel_performance([
-            {"video_id": "v1", "title": "Waarom stilte respect afdwingt", "duration_sec": 26, "views": 18000, "avg_view_percentage": 96.0},
-            {"video_id": "v2", "title": "De 3 seconden stilte regel", "duration_sec": 29, "views": 14000, "avg_view_percentage": 91.5},
-            {"video_id": "v3", "title": "Veel te lange uitleg", "duration_sec": 56, "views": 1200, "avg_view_percentage": 52.0},
+        # Controleer dat alle 3 hook-types echt andere openingszinnen genereren
+        openers = {
+            viral_engine.build_viral_short_payload("Waarom stilte werkt", hook_type=ht)["beats"][0]["say"]
+            for ht in viral_engine.HOOK_TYPES
+        }
+        self.assertEqual(len(openers), 3)
+
+        # Kleine steekproef (< 5 / < 10) blijft eerlijk 'baseline' / 'vuistregel'
+        insights_small = viral_engine.analyze_channel_performance([
+            {"video_id": "v1", "title": "Waarom stilte respect afdwingt", "duration_sec": 26, "views": 18000, "engaged_views": 9500, "avg_view_percentage": 96.0},
+            {"video_id": "v2", "title": "De 3 seconden stilte regel", "duration_sec": 29, "views": 14000, "engaged_views": 7200, "avg_view_percentage": 91.5},
+            {"video_id": "v3", "title": "Veel te lange uitleg", "duration_sec": 56, "views": 1200, "engaged_views": 500, "avg_view_percentage": 52.0},
         ])
-        self.assertTrue(insights["has_sufficient_data"])
-        self.assertIn("stilte", insights["winning_hook_keywords"])
-        self.assertLessEqual(insights["best_duration_max_sec"], 36)
+        self.assertFalse(insights_small["has_sufficient_data"])
+        self.assertEqual(insights_small["phase"], "baseline")
+        self.assertEqual(insights_small["evidence_level"], "vuistregel")
+        self.assertEqual(insights_small["median_engaged_views"], 7200)
+
+        # Voldoende power (>=8 per variant in 2 varianten) -> 'getest'
+        powered_rows = []
+        for i in range(8):
+            powered_rows.append({
+                "video_id": f"a{i}",
+                "title": "Waarom stilte respect afdwingt",
+                "duration_sec": 26,
+                "views": 15000,
+                "engaged_views": 8000,
+                "avg_view_percentage": 92.0,
+                "hook_type": "claim_contrast",
+            })
+            powered_rows.append({
+                "video_id": f"b{i}",
+                "title": "Veel te lange uitleg over alles",
+                "duration_sec": 52,
+                "views": 3000,
+                "engaged_views": 1100,
+                "avg_view_percentage": 54.0,
+                "hook_type": "question_curiosity",
+            })
+        insights_pow = viral_engine.analyze_channel_performance(powered_rows)
+        self.assertTrue(insights_pow["has_sufficient_data"])
+        self.assertEqual(insights_pow["evidence_level"], "getest")
+        self.assertIn("stilte", insights_pow["winning_hook_keywords"])
+        self.assertLessEqual(insights_pow["best_duration_max_sec"], 36)
+
+        # Lengteklassen (D2Q)
+        self.assertEqual(viral_engine.duration_bucket(20), "kort (<=25s)")
+        self.assertEqual(viral_engine.duration_bucket(32), "midden (26-40s)")
+        self.assertEqual(viral_engine.duration_bucket(48), "lang (41-60s)")
+
+        # Thompson sampling bandit kiest geldige arm en benut hoge scores bij floor=0
+        import random
+        chosen_arm = viral_engine.pick_hook_type_bandit(
+            {"claim_contrast": [90.0] * 12, "question_curiosity": [25.0] * 12},
+            floor=0.0,
+            rng=random.Random(42),
+        )
+        self.assertEqual(chosen_arm, "claim_contrast")
+
+        # Retentiecurve koppelen aan beats (flagt daling > 1.5x mediaan)
+        sample_beats = [
+            {"say": "Eerste.", "prop": "exclamation", "figures": [{"who": "a", "pose": "hands_up", "at": "center"}]},
+            {"say": "Tweede.", "prop": "clock", "figures": [{"who": "a", "pose": "think", "at": "center"}]},
+            {"say": "Derde.", "prop": "lightbulb", "figures": [{"who": "a", "pose": "point", "at": "center"}]},
+        ]
+        curve = [
+            {"ratio": 0.0, "audienceWatchRatio": 1.0},
+            {"ratio": 0.33, "audienceWatchRatio": 0.90},
+            {"ratio": 0.67, "audienceWatchRatio": 0.45},  # grote daling van 0.45 in beat 2!
+            {"ratio": 1.0, "audienceWatchRatio": 0.38},
+        ]
+        flags, hook_2s = viral_engine.flag_weak_beats_from_retention_curve(sample_beats, [3.0, 3.0, 3.0], curve)
+        self.assertIsNotNone(hook_2s)
+        self.assertEqual(len(flags), 3)
+        self.assertFalse(flags[0]["flagged"])
+        self.assertTrue(flags[1]["flagged"])
+        self.assertFalse(flags[2]["flagged"])
+
+        # Strikte private fallback voor YouTube uploads (beleid sinds 2 nov 2026)
+        self.assertEqual(autopilot._normalize_privacy_status(None), "private")
+        self.assertEqual(autopilot._normalize_privacy_status(""), "private")
+        self.assertEqual(autopilot._normalize_privacy_status("invalid_value"), "private")
+        self.assertEqual(autopilot._normalize_privacy_status("unlisted"), "unlisted")
+        self.assertEqual(autopilot._normalize_privacy_status("public"), "public")
 
         cands = thumbnail_picker.pick_candidate_timestamps(payload["beats"], [2.2] * len(payload["beats"]), 15.4)
         self.assertEqual(len(cands), 3)
@@ -545,6 +637,10 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertIn("access_type=offline", url)
         self.assertIn("youtube.upload", url)
         self.assertIn("yt-analytics.readonly", url)
+
+        self.assertFalse(autopilot._is_approval_due({"approved": False, "scheduledPublishAtUtc": "2020-01-01T00:00:00Z"}))
+        self.assertFalse(autopilot._is_approval_due({"approved": True, "scheduledPublishAtUtc": "2099-01-01T00:00:00Z"}))
+        self.assertTrue(autopilot._is_approval_due({"approved": True, "scheduledPublishAtUtc": "2020-01-01T00:00:00Z"}))
 
 
 if __name__ == "__main__":

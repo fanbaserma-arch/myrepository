@@ -713,6 +713,9 @@ finally:
             supabase={localGuestMode ? null : supabase}
             userId={activeOwnerId}
             localOnly={localOnly}
+            videos={videos}
+            onRefreshVideos={refreshVideos}
+            onOpenEditor={(id) => setSelectedId(id)}
             onCreateShortFromDraft={async (draft: ViralShortDraft) => {
               const targetSec = Math.max(18, Math.min(58, Math.ceil(draft.audit.estimatedSeconds + 1)));
               if (!localOnly && supabase && session?.user && dbMode === 'cloud') {

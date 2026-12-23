@@ -10,10 +10,14 @@ Gebaseerd op YouTube Shorts-onderzoek:
 
 from __future__ import annotations
 
+import random
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import worker
+
+HOOK_TYPES: Tuple[str, ...] = ("claim_contrast", "question_curiosity", "story_situation")
+TEMPLATE_VERSION = "v2-anti-template"
 
 _FILLER_OPENERS_RE = re.compile(
     r"^(hallo|hoi|hey|welkom|vandaag gaan we|in deze video|ik ga je|hello|hi guys|welcome|today we|in this video|let me tell you)\b",
@@ -163,38 +167,179 @@ def audit_short_retention(
     }
 
 
+def duration_bucket(duration_sec: float) -> str:
+    if duration_sec <= 25:
+        return "kort (<=25s)"
+    if duration_sec <= 40:
+        return "midden (26-40s)"
+    return "lang (41-60s)"
+
+
+def pick_hook_type_bandit(
+    arms: Dict[str, List[float]],
+    mu0: float = 50.0,
+    sd: float = 15.0,
+    k: int = 5,
+    floor: float = 0.2,
+    rng: Optional[random.Random] = None,
+) -> str:
+    """Thompson sampling met krimp richting het gemiddelde (Claude-recept voor kleine N)."""
+    if not arms:
+        return HOOK_TYPES[0]
+    generator = rng or random
+    if generator.random() < floor:
+        return generator.choice(list(arms.keys()))
+
+    def _draw(scores: List[float]) -> float:
+        n = len(scores) + k
+        mean = (sum(scores) + k * mu0) / n
+        sigma = sd / (n ** 0.5)
+        return generator.gauss(mean, sigma)
+
+    return max(arms.keys(), key=lambda name: _draw(arms[name]))
+
+
+def flag_weak_beats_from_retention_curve(
+    beats: List[Dict[str, Any]],
+    beat_durations: List[float],
+    curve: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], Optional[float]]:
+    """Koppelt dalingen in de YouTube-retentiecurve aan beats en berekent hook_retention_2s."""
+    if not beats or not beat_durations or len(curve) < 2:
+        return [], None
+    total_sec = sum(float(d) for d in beat_durations)
+    if total_sec <= 0:
+        return [], None
+
+    pts = sorted(
+        [
+            {
+                "ratio": float(p.get("ratio", p.get("elapsedVideoTimeRatio", 0.0))),
+                "watch": float(p.get("audienceWatchRatio", p.get("watch", 0.0))),
+            }
+            for p in curve
+        ],
+        key=lambda x: x["ratio"],
+    )
+
+    def _watch_at_sec(sec: float) -> float:
+        r = max(0.0, min(1.0, sec / total_sec))
+        if r <= pts[0]["ratio"]:
+            return pts[0]["watch"]
+        for i in range(1, len(pts)):
+            if pts[i]["ratio"] >= r:
+                a, b = pts[i - 1], pts[i]
+                t = (r - a["ratio"]) / (b["ratio"] - a["ratio"]) if b["ratio"] > a["ratio"] else 0.0
+                return a["watch"] + (b["watch"] - a["watch"]) * t
+        return pts[-1]["watch"]
+
+    hook_retention_2s = round(_watch_at_sec(min(2.0, total_sec)), 3)
+
+    cum = 0.0
+    raw: List[Dict[str, Any]] = []
+    for idx, beat in enumerate(beats):
+        dur = float(beat_durations[idx]) if idx < len(beat_durations) else 2.0
+        start_s = cum
+        end_s = cum + dur
+        cum = end_s
+        drop = max(0.0, _watch_at_sec(start_s) - _watch_at_sec(end_s))
+        figs = beat.get("figures") or [{}]
+        raw.append({
+            "beat_index": idx,
+            "start_sec": round(start_s, 1),
+            "end_sec": round(end_s, 1),
+            "drop": round(drop, 3),
+            "pose": figs[0].get("pose", "idle"),
+            "prop": beat.get("prop", "none"),
+            "say": str(beat.get("say", "")),
+        })
+
+    drops_sorted = sorted(r["drop"] for r in raw)
+    median_drop = drops_sorted[len(drops_sorted) // 2] if drops_sorted else 0.0
+    flagged = [
+        {**r, "median_drop": median_drop, "flagged": bool(median_drop > 0 and r["drop"] > median_drop * 1.5)}
+        for r in raw
+    ]
+    return flagged, hook_retention_2s
+
+
+def _quality_score(item: Dict[str, Any]) -> float:
+    studio_pct = item.get("studio_viewed_pct")
+    if studio_pct is not None:
+        return float(studio_pct)
+    curve = item.get("retention_curve") or []
+    if curve and isinstance(curve[0], dict) and curve[0].get("relativeRetentionPerformance") is not None:
+        return float(curve[0]["relativeRetentionPerformance"]) * 100.0
+    apv = item.get("avg_view_percentage")
+    if apv is not None:
+        return float(apv)
+    return 0.0
+
+
 def analyze_channel_performance(metrics: List[Dict[str, Any]]) -> Dict[str, Any]:
     valid = [
         m for m in (metrics or [])
         if float(m.get("duration_sec", 0) or 0) > 0 and float(m.get("duration_sec", 0) or 0) <= 180
     ]
-    if len(valid) < 2:
+
+    hook_arms: Dict[str, List[float]] = {ht: [] for ht in HOOK_TYPES}
+    for m in valid:
+        ht = str(m.get("hook_type") or "")
+        if ht in hook_arms:
+            sc = _quality_score(m)
+            if sc > 0:
+                hook_arms[ht].append(sc)
+
+    hook_type_stats = [
+        {
+            "hook_type": ht,
+            "count": len(vals),
+            "mean_score": round(sum(vals) / len(vals), 1) if vals else 0.0,
+        }
+        for ht, vals in hook_arms.items()
+    ]
+
+    n = len(valid)
+    phase = "baseline" if n < 10 else ("testing" if n < 30 else "optimizing")
+    has_power = sum(1 for s in hook_type_stats if s["count"] >= 8) >= 2
+    evidence_level = "getest" if has_power else ("aanwijzing" if n >= 5 else "vuistregel")
+
+    engaged_vals = sorted(
+        int(m["engaged_views"])
+        for m in valid
+        if m.get("engaged_views") is not None and int(m.get("engaged_views") or 0) >= 0
+    )
+    median_engaged = engaged_vals[len(engaged_vals) // 2] if engaged_vals else None
+
+    if n < 5:
+        views_small = sorted(int(m.get("views", 0) or 0) for m in valid)
         return {
-            "sample_size": len(valid),
+            "sample_size": n,
             "has_sufficient_data": False,
+            "evidence_level": "vuistregel",
+            "phase": "baseline",
+            "median_views": views_small[len(views_small) // 2] if views_small else 0,
+            "median_engaged_views": median_engaged,
             "best_duration_min_sec": 20,
             "best_duration_max_sec": 38,
+            "best_duration_bucket": duration_bucket(29),
             "best_title_length_max": 44,
             "winning_hook_keywords": [],
+            "hook_type_stats": hook_type_stats,
+            "hook_arms": hook_arms,
             "avg_view_percentage": valid[0].get("avg_view_percentage") if valid else None,
         }
 
     views_sorted = sorted(int(m.get("views", 0) or 0) for m in valid)
     median_views = views_sorted[len(views_sorted) // 2]
 
-    def _score(item: Dict[str, Any]) -> float:
-        apv = float(item.get("avg_view_percentage") or 60.0)
-        vw = float(item.get("views") or 0)
-        rel = min(200.0, (vw / median_views) * 50.0) if median_views > 0 else 0.0
-        return apv * 0.65 + rel * 0.35
-
-    scored = sorted(valid, key=_score, reverse=True)
+    scored = sorted(valid, key=_quality_score, reverse=True)
     top_half = scored[: max(1, (len(scored) + 1) // 2)]
     durs = sorted(float(m.get("duration_sec", 30)) for m in top_half)
     best_min = max(15, round(durs[0] - 4))
     best_max = min(55, max(best_min + 10, round(durs[-1] + 4)))
 
-    apv_vals = [float(m["avg_view_percentage"]) for m in valid if m.get("avg_view_percentage")]
+    apv_vals = [float(m["avg_view_percentage"]) for m in valid if m.get("avg_view_percentage") is not None]
     avg_apv = round(sum(apv_vals) / len(apv_vals), 1) if apv_vals else None
 
     word_counts: Dict[str, int] = {}
@@ -208,13 +353,19 @@ def analyze_channel_performance(metrics: List[Dict[str, Any]]) -> Dict[str, Any]
 
     avg_title_len = round(sum(len(str(m.get("title", ""))) for m in top_half) / len(top_half))
     return {
-        "sample_size": len(valid),
-        "has_sufficient_data": True,
+        "sample_size": n,
+        "has_sufficient_data": has_power,
+        "evidence_level": evidence_level,
+        "phase": phase,
         "median_views": median_views,
+        "median_engaged_views": median_engaged,
         "best_duration_min_sec": best_min,
         "best_duration_max_sec": best_max,
+        "best_duration_bucket": duration_bucket((best_min + best_max) / 2.0),
         "best_title_length_max": min(48, max(28, avg_title_len + 4)),
         "winning_hook_keywords": top_words,
+        "hook_type_stats": hook_type_stats,
+        "hook_arms": hook_arms,
         "avg_view_percentage": avg_apv,
     }
 
@@ -226,15 +377,23 @@ def build_viral_short_payload(
     loop_endings: bool = True,
     music_mode: str = "auto:auto",
     insights: Optional[Dict[str, Any]] = None,
+    hook_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     clean_topic = (topic or "").strip() or (
         "Why silence makes people nervous" if language == "en" else "Waarom stilte mensen onzeker maakt"
     )
+    chosen_hook = hook_type if hook_type in HOOK_TYPES else HOOK_TYPES[0]
     title = lint_short_title(clean_topic[:42])["title"] or clean_topic[:42]
 
     if language == "en":
+        if chosen_hook == "question_curiosity":
+            opener, opener_title = f"Why do people freeze when {clean_topic.lower()}?", "WHY IT WORKS"
+        elif chosen_hook == "story_situation":
+            opener, opener_title = f"Watch this 3-second shift during {clean_topic.lower()}.", "3 SECOND SHIFT"
+        else:
+            opener, opener_title = f"Stop explaining too much when {clean_topic.lower()}.", "STOP THIS MISTAKE"
         lines = [
-            f"Stop explaining too much when {clean_topic.lower()}.",
+            opener,
             "Most people think talking more creates trust.",
             "In reality, it quietly hands away your control.",
             "Look at what happens when you pause for 3 full seconds.",
@@ -245,7 +404,7 @@ def build_viral_short_payload(
             else "Test this once today and watch the shift.",
         ]
         beats = [
-            {"say": lines[0], "title": "STOP THIS MISTAKE", "prop": "exclamation", "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}]},
+            {"say": lines[0], "title": opener_title, "prop": "exclamation", "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}]},
             {"say": lines[1], "title": "COMMON MYTH", "prop": "speech", "figures": [{"who": "a", "pose": "explain", "at": "left", "emotion": "curious"}, {"who": "b", "pose": "nod", "at": "right", "emotion": "neutral"}]},
             {"say": lines[2], "title": "LOSING CONTROL", "prop": "shield", "figures": [{"who": "a", "pose": "step_back", "at": "center", "emotion": "tense"}]},
             {"say": lines[3], "title": "3 SECOND PAUSE", "prop": "clock", "figures": [{"who": "a", "pose": "arms_crossed", "at": "left", "emotion": "confident"}, {"who": "b", "pose": "think", "at": "right", "emotion": "curious"}]},
@@ -256,8 +415,14 @@ def build_viral_short_payload(
         description = f"{title}. Quick psychology breakdown.\n\n#shorts #psychology #bodylanguage"
         tags = ["shorts", "psychology", "communication", "mindset"]
     else:
+        if chosen_hook == "question_curiosity":
+            opener, opener_title = f"Waarom gebeurt dit direct bij: {clean_topic.lower()}?", "WAAROM DIT WERKT"
+        elif chosen_hook == "story_situation":
+            opener, opener_title = f"Kijk wat er in 3 seconden gebeurt: {clean_topic.lower()}.", "3 SECONDEN EFFECT"
+        else:
+            opener, opener_title = f"Stop met te veel uitleggen bij: {clean_topic.lower()}.", "STOP DEZE FOUT"
         lines = [
-            f"Stop met te veel uitleggen bij: {clean_topic.lower()}.",
+            opener,
             "De meeste mensen denken dat meer praten vertrouwen geeft.",
             "Maar in werkelijkheid geef je dan juist je controle weg.",
             "Kijk wat er gebeurt als je plots 3 seconden stil bent.",
@@ -268,7 +433,7 @@ def build_viral_short_payload(
             else "Test dit vandaag één keer en zie direct het verschil.",
         ]
         beats = [
-            {"say": lines[0], "title": "STOP DEZE FOUT", "prop": "exclamation", "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}]},
+            {"say": lines[0], "title": opener_title, "prop": "exclamation", "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}]},
             {"say": lines[1], "title": "VEELGEMAAKTE FOUT", "prop": "speech", "figures": [{"who": "a", "pose": "explain", "at": "left", "emotion": "curious"}, {"who": "b", "pose": "nod", "at": "right", "emotion": "neutral"}]},
             {"say": lines[2], "title": "CONTROLE WEG", "prop": "shield", "figures": [{"who": "a", "pose": "step_back", "at": "center", "emotion": "tense"}]},
             {"say": lines[3], "title": "3 SECONDEN STIL", "prop": "clock", "figures": [{"who": "a", "pose": "arms_crossed", "at": "left", "emotion": "confident"}, {"who": "b", "pose": "think", "at": "right", "emotion": "curious"}]},
@@ -283,10 +448,13 @@ def build_viral_short_payload(
     min_s = int((insights or {}).get("best_duration_min_sec") or 20)
     max_s = int((insights or {}).get("best_duration_max_sec") or 38)
     audit = audit_short_retention(title, clean_beats, "snel", min_s, max_s)
+    script_text = " ".join(lines)
+    word_count = len([w for w in script_text.split() if w])
+    wps = round(word_count / audit["estimated_seconds"], 2) if audit["estimated_seconds"] > 0 else 0.0
 
     return {
         "title": title,
-        "script": " ".join(lines),
+        "script": script_text,
         "description": description,
         "tags": tags,
         "format": "9:16",
@@ -295,6 +463,9 @@ def build_viral_short_payload(
         "music_path": music_mode or "auto:auto",
         "target_seconds": max(18, min(58, round(audit["estimated_seconds"] + 1))),
         "beats": clean_beats,
+        "hook_type": chosen_hook,
+        "template_version": TEMPLATE_VERSION,
+        "words_per_second": wps,
         "audit": audit,
     }
 

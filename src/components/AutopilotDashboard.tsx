@@ -5,11 +5,15 @@ import {
   analyzeChannelPerformance,
   AutopilotSettings,
   DEFAULT_AUTOPILOT_SETTINGS,
+  EvidenceLevel,
   generateViralShortDraft,
+  HookType,
+  RetentionCurvePoint,
   ViralShortDraft,
   YoutubeShortMetric,
 } from '@/scene/viralEngine';
-import { EDGE_TTS_VOICES } from '@/scene/types';
+import { EDGE_TTS_VOICES, ExplainerVideoRow } from '@/scene/types';
+import ApprovalQueue from './ApprovalQueue';
 import {
   AlertTriangle,
   Bot,
@@ -27,6 +31,9 @@ interface Props {
   supabase: SupabaseClient | null;
   userId: string;
   localOnly: boolean;
+  videos: ExplainerVideoRow[];
+  onRefreshVideos: () => Promise<void>;
+  onOpenEditor: (id: string) => void;
   onCreateShortFromDraft: (draft: ViralShortDraft) => Promise<void>;
 }
 
@@ -34,12 +41,37 @@ function localSettingsKey(userId: string): string {
   return `seriestudio_autopilot_${userId || 'local'}`;
 }
 
+const PHASE_LABELS: Record<'baseline' | 'testing' | 'optimizing', string> = {
+  baseline: 'Basislijn (1–10)',
+  testing: 'Testfase (11–30)',
+  optimizing: 'Optimalisatie (30+)',
+};
+
+const EVIDENCE_STYLES: Record<EvidenceLevel, { label: string; cls: string }> = {
+  vuistregel: {
+    label: 'Vuistregel',
+    cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  },
+  aanwijzing: {
+    label: 'Aanwijzing',
+    cls: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+  },
+  getest: {
+    label: 'Getest',
+    cls: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+  },
+};
+
 export default function AutopilotDashboard({
   supabase,
   userId,
   localOnly,
+  videos,
+  onRefreshVideos,
+  onOpenEditor,
   onCreateShortFromDraft,
 }: Props) {
+  const [subTab, setSubTab] = useState<'approve' | 'settings'>('approve');
   const [settings, setSettings] = useState<AutopilotSettings>(DEFAULT_AUTOPILOT_SETTINGS);
   const [topicsText, setTopicsText] = useState(DEFAULT_AUTOPILOT_SETTINGS.topics.join('\n'));
   const [snapshots, setSnapshots] = useState<YoutubeShortMetric[]>([]);
@@ -121,21 +153,36 @@ export default function AutopilotDashboard({
           setTopicsText(loaded.topics.join('\n'));
         }
         if (Array.isArray(snapRes.data)) {
-          const mapped: YoutubeShortMetric[] = snapRes.data.map((r: Record<string, unknown>) => ({
-            videoId: String(r.video_id),
-            title: String(r.title || ''),
-            publishedAt: String(r.published_at || ''),
-            durationSec: Number(r.duration_sec || 0),
-            views: Number(r.views || 0),
-            likes: Number(r.likes || 0),
-            comments: Number(r.comments || 0),
-            avgViewDurationSec:
-              r.avg_view_duration_sec != null ? Number(r.avg_view_duration_sec) : undefined,
-            avgViewPercentage:
-              r.avg_view_percentage != null ? Number(r.avg_view_percentage) : undefined,
-            subscribersGained:
-              r.subscribers_gained != null ? Number(r.subscribers_gained) : undefined,
-          }));
+          const mapped: YoutubeShortMetric[] = snapRes.data.map((r: Record<string, unknown>) => {
+            const ht = r.hook_type;
+            const hookType: HookType | undefined =
+              ht === 'claim_contrast' || ht === 'question_curiosity' || ht === 'story_situation'
+                ? ht
+                : undefined;
+            return {
+              videoId: String(r.video_id),
+              title: String(r.title || ''),
+              publishedAt: String(r.published_at || ''),
+              durationSec: Number(r.duration_sec || 0),
+              views: Number(r.views || 0),
+              engagedViews: r.engaged_views != null ? Number(r.engaged_views) : undefined,
+              likes: Number(r.likes || 0),
+              comments: Number(r.comments || 0),
+              shares: r.shares != null ? Number(r.shares) : undefined,
+              subscribersLost: r.subscribers_lost != null ? Number(r.subscribers_lost) : undefined,
+              studioViewedPct: r.studio_viewed_pct != null ? Number(r.studio_viewed_pct) : undefined,
+              hookType,
+              retentionCurve: Array.isArray(r.retention_curve)
+                ? (r.retention_curve as RetentionCurvePoint[])
+                : undefined,
+              avgViewDurationSec:
+                r.avg_view_duration_sec != null ? Number(r.avg_view_duration_sec) : undefined,
+              avgViewPercentage:
+                r.avg_view_percentage != null ? Number(r.avg_view_percentage) : undefined,
+              subscribersGained:
+                r.subscribers_gained != null ? Number(r.subscribers_gained) : undefined,
+            };
+          });
           setSnapshots(mapped);
         }
       }
@@ -242,10 +289,44 @@ export default function AutopilotDashboard({
             kiest het sterkste onderwerp, rendert de Short met vaste stem en selecteert automatisch de beste thumbnail.
           </p>
         </div>
-        <div className="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-          Status: {settings.enabled ? 'Autopilot actief' : 'Gepauzeerd'}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab('approve')}
+            className={`min-h-[38px] rounded-xl px-3.5 text-xs font-semibold border transition-colors ${
+              subTab === 'approve'
+                ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] border-transparent'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            Goedkeuren ({videos.filter((v) => v.status === 'ready' || v.status === 'draft').length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('settings')}
+            className={`min-h-[38px] rounded-xl px-3.5 text-xs font-semibold border transition-colors ${
+              subTab === 'settings'
+                ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] border-transparent'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            Analyse &amp; Instellingen
+          </button>
         </div>
       </div>
+
+      {subTab === 'approve' ? (
+        <ApprovalQueue
+          supabase={supabase}
+          localOnly={localOnly}
+          videos={videos}
+          insights={insights}
+          availableTopics={topicsText.split('\n').map((t) => t.trim()).filter(Boolean)}
+          onRefreshVideos={onRefreshVideos}
+          onOpenEditor={onOpenEditor}
+        />
+      ) : (
+        <>
 
       {missingTables && (
         <div className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -283,12 +364,22 @@ export default function AutopilotDashboard({
       {/* Echte YouTube Analytics + Koppeling */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-slate-500" />
               Kanaal-analyse &amp; Retentie-inzichten
             </h2>
-            {loading && <span className="text-xs text-slate-400">Laden…</span>}
+            <div className="flex items-center gap-2">
+              <span className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                {PHASE_LABELS[insights.phase]}
+              </span>
+              <span
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${EVIDENCE_STYLES[insights.evidenceLevel].cls}`}
+              >
+                {EVIDENCE_STYLES[insights.evidenceLevel].label}
+              </span>
+              {loading && <span className="text-xs text-slate-400">Laden…</span>}
+            </div>
           </div>
 
           {snapshots.length === 0 ? (
@@ -298,7 +389,7 @@ export default function AutopilotDashboard({
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                 Zodra je YouTube-koppeling (op <span className="font-mono">shivangoat@gmail.com</span>) actief is,
-                verschijnen hier automatisch je echte views, gemiddelde kijkpercentage (APV), winnende lengte en sterkste hook-woorden.
+                verschijnen hier automatisch je echte engagedViews, retentiecurves en fasevoortgang (basislijn 1–10, daarna testfase 11–30).
               </p>
             </div>
           ) : (
@@ -311,10 +402,17 @@ export default function AutopilotDashboard({
                   </p>
                 </div>
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Mediaan views</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Mediaan engagedViews</p>
                   <p className="text-lg font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                    {insights.medianViews.toLocaleString('nl-NL')}
+                    {insights.medianEngagedViews !== null
+                      ? insights.medianEngagedViews.toLocaleString('nl-NL')
+                      : insights.medianViews.toLocaleString('nl-NL')}
                   </p>
+                  {insights.medianEngagedViews !== null && (
+                    <p className="text-[10px] text-slate-400 font-mono tabular-nums">
+                      views: {insights.medianViews.toLocaleString('nl-NL')}
+                    </p>
+                  )}
                 </div>
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Gem. retentie (APV)</p>
@@ -536,6 +634,8 @@ export default function AutopilotDashboard({
           </div>
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 }

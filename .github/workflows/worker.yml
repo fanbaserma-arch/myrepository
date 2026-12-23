@@ -2,7 +2,8 @@ name: AI-seriestudio Worker
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # Elke 30 min houdt gratis privérepo-minuten veilig (Colab pollt elke 8s voor snelle renders)
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 concurrency:
