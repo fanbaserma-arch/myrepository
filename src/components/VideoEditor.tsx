@@ -572,6 +572,29 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
     setBusy(false);
   }
 
+  async function handleCancelQueue() {
+    if (!video || !supabase || localOnly) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const { error: upErr } = await supabase
+        .from('explainer_videos')
+        .update({
+          status: 'draft',
+          last_completed_step: 'draft',
+          error_message: null,
+        })
+        .eq('id', video.id);
+      if (upErr) throw upErr;
+      setMessage('Video uit de wachtrij gehaald en gepauzeerd als concept.');
+      await onSaved(video.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Uit wachtrij halen mislukt.');
+    }
+    setBusy(false);
+  }
+
   async function handleMusicUpload(file: File | undefined) {
     if (!file) return;
     if (!supabase || localOnly) {
@@ -723,6 +746,14 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
                   : ''}
               </p>
             </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleCancelQueue}
+              className="min-h-[40px] rounded-xl border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-900 dark:text-sky-200 text-xs font-semibold px-3.5 py-2 shrink-0 disabled:opacity-50"
+            >
+              Uit wachtrij halen
+            </button>
           </div>
         )}
 
