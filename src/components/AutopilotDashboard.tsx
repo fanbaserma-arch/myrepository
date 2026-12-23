@@ -516,11 +516,24 @@ export default function AutopilotDashboard({
             <li>• YOUTUBE_CLIENT_SECRET</li>
             <li>• YOUTUBE_REFRESH_TOKEN</li>
           </ul>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">
-            Draai éénmalig lokaal <code className="font-mono">python worker/connect_youtube.py</code> en kies{' '}
-            <span className="font-mono text-slate-700 dark:text-slate-200">shivangoat@gmail.com</span>{' '}
-            om je <code className="font-mono">YOUTUBE_REFRESH_TOKEN</code> op te halen voor GitHub Secrets.
-          </p>
+          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="font-semibold text-slate-800 dark:text-slate-100">
+              Geen pc nodig (direct in je browser):
+            </p>
+            <p>
+              1. Voeg in Google Cloud Console (type <em>Web application</em>) deze redirect-URL toe:{' '}
+              <code className="font-mono break-all">https://developers.google.com/oauthplayground</code>
+            </p>
+            <p>
+              2. Open OAuth 2.0 Playground, klik rechtsboven op het tandwiel, vink{' '}
+              <em>Use your own OAuth credentials</em> aan en vul je Client ID &amp; Secret in.
+            </p>
+            <p>
+              3. Plak de 3 YouTube-rechten, klik <em>Authorize APIs</em> met{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-100">shivangoat@gmail.com</span>{' '}
+              en kopieer daarna het <code className="font-mono">refresh_token</code> naar GitHub Secrets.
+            </p>
+          </div>
         </section>
       </div>
     </div>
