@@ -48,8 +48,20 @@ ALLOWED_POSES = {
     "step_back",
     "lean_in",
     "walk_away",
+    "walk_toward",
     "nod",
     "hands_up",
+    "talk",
+    "listen",
+    "wave",
+    "shrug",
+    "facepalm",
+    "celebrate",
+    "shield_pose",
+    "argue",
+    "punch",
+    "hug",
+    "kiss",
 }
 
 ALLOWED_EMOTIONS = {
@@ -67,11 +79,23 @@ ALLOWED_PROPS = {
     "question",
     "exclamation",
     "heart",
+    "broken_heart",
     "eye",
     "clock",
     "speech",
     "shield",
     "steps",
+    "brain",
+    "flame",
+    "crown",
+    "lightning",
+    "lock",
+    "target",
+    "money",
+    "warning",
+    "star",
+    "scale",
+    "fist",
 }
 
 _WHISPER_MODEL = None
@@ -942,8 +966,9 @@ def mix_final_video(
     final_mp4: Path,
     work: Path,
     bgm_path: Optional[Path] = None,
+    sfx_path: Optional[Path] = None,
 ) -> None:
-    """Normaliseert stem (-16 LUFS) en subtiele muziek (-27 LUFS) apart vóór amix en brandt ASS-ondertiteling in."""
+    """Normaliseert stem (-16 LUFS), subtiele muziek (-27 LUFS) en optionele zachte SFX vóór amix en brandt ASS-ondertiteling in."""
     vo_dur = max(0.5, ffprobe_info(vo_wav)["duration"])
     vo_norm = work / "voice_norm.wav"
     run_cmd([
@@ -958,6 +983,11 @@ def mix_final_video(
 
     ass_filter_path = ass_path.as_posix().replace(":", "\\:").replace("'", "\\'")
     use_music = bgm_path is not None and bgm_path.exists() and ffprobe_info(bgm_path)["has_audio"]
+    use_sfx = sfx_path is not None and sfx_path.exists() and ffprobe_info(sfx_path)["has_audio"]
+
+    inputs: List[str] = ["-i", str(ren_mp4), "-i", str(vo_norm)]
+    mix_labels = ["[1:a]"]
+    next_idx = 2
 
     if use_music and bgm_path is not None:
         bgm_norm = work / "music_norm.wav"
@@ -970,18 +1000,37 @@ def mix_final_video(
             "-t", f"{vo_dur + 0.5:.3f}",
             "-af",
             "aresample=44100,aformat=channel_layouts=stereo,"
-            "lowpass=f=2600,"
+            "lowpass=f=2400,"
             "loudnorm=I=-27:TP=-3.0:LRA=7,"
             f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}",
             "-c:a", "pcm_s16le", str(bgm_norm),
         ])
+        inputs.extend(["-i", str(bgm_norm)])
+        mix_labels.append(f"[{next_idx}:a]")
+        next_idx += 1
+
+    if use_sfx and sfx_path is not None:
+        sfx_norm = work / "sfx_norm.wav"
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(ren_mp4),
-            "-i", str(vo_norm),
-            "-i", str(bgm_norm),
-            "-filter_complex",
-            "[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0,volume=2.0,alimiter=limit=-1.0dB[aout]",
+            "-i", str(sfx_path),
+            "-af", "aresample=44100,aformat=channel_layouts=stereo,lowpass=f=2000,volume=0.45",
+            "-c:a", "pcm_s16le", str(sfx_norm),
+        ])
+        inputs.extend(["-i", str(sfx_norm)])
+        mix_labels.append(f"[{next_idx}:a]")
+        next_idx += 1
+
+    if len(mix_labels) > 1:
+        gain_comp = float(len(mix_labels))
+        filter_complex = (
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0,"
+            f"volume={gain_comp:.1f},alimiter=limit=-1.0dB[aout]"
+        )
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            *inputs,
+            "-filter_complex", filter_complex,
             "-map", "0:v:0", "-map", "[aout]",
             "-vf", f"ass='{ass_filter_path}'",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -1039,8 +1088,16 @@ def step_final_mix(video: Dict[str, Any]) -> None:
             bgm_path, bgm_desc = resolve_background_music(music_path, script_text, vo_dur, work)
             print(f"[Worker] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
 
+        sfx_path: Optional[Path] = None
+        if music_path != "auto:none":
+            from music_selector import generate_subtle_sfx_wav
+            beats_raw = sanitize_beats(video.get("beats"))
+            bd_raw = video.get("beat_durations") or []
+            if beats_raw and bd_raw:
+                sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
+
         final_mp4 = work / "final.mp4"
-        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path)
+        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path)
 
         final_bytes = final_mp4.read_bytes()
         final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")

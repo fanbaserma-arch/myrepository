@@ -20,6 +20,8 @@ import {
   moodDisplayLabel,
   MUSIC_MOOD_OPTIONS,
   MusicMood,
+  playMusicMoodPreview,
+  stopMusicMoodPreview,
 } from '@/scene/music';
 import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from '@/scene/poses';
 import {
@@ -67,8 +69,10 @@ import {
   RefreshCw,
   Send,
   Split,
+  Square,
   Trash2,
   Upload,
+  Volume2,
 } from 'lucide-react';
 
 interface Props {
@@ -106,6 +110,7 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
 
   const [busy, setBusy] = useState(false);
   const [uploadingMusic, setUploadingMusic] = useState(false);
+  const [previewingMusic, setPreviewingMusic] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const prevVideoIdRef = useRef<string | null | undefined>(undefined);
@@ -222,6 +227,29 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
     return auditShortRetention(title, activeBeats, tempo);
   }, [beats, script, title, tempo]);
   const selectedMusicMood: MusicMood = decodeAutoMusic(musicPath);
+
+  useEffect(() => {
+    return () => {
+      stopMusicMoodPreview();
+    };
+  }, []);
+
+  useEffect(() => {
+    stopMusicMoodPreview();
+    setPreviewingMusic(false);
+  }, [selectedMusicMood, hasUploadedMusic]);
+
+  function handleToggleMusicPreview() {
+    if (previewingMusic) {
+      stopMusicMoodPreview();
+      setPreviewingMusic(false);
+      return;
+    }
+    if (selectedMusicMood === 'none') return;
+    const moodToPlay = selectedMusicMood === 'auto' ? detectedMood : selectedMusicMood;
+    setPreviewingMusic(true);
+    playMusicMoodPreview(moodToPlay, () => setPreviewingMusic(false));
+  }
 
   const isWorkerActive =
     video !== null &&
@@ -995,24 +1023,40 @@ export default function VideoEditor({ supabase, userId, localOnly, video, onSave
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-start">
                 <div className="space-y-1.5">
-                  <select
-                    disabled={isWorkerActive}
-                    value={selectedMusicMood}
-                    onChange={(e) => setMusicPath(encodeAutoMusic(e.target.value as MusicMood))}
-                    aria-label="Achtergrondmuziek kiezen"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
-                  >
-                    {MUSIC_MOOD_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
+                    <select
+                      disabled={isWorkerActive}
+                      value={selectedMusicMood}
+                      onChange={(e) => setMusicPath(encodeAutoMusic(e.target.value as MusicMood))}
+                      aria-label="Achtergrondmuziek kiezen"
+                      className="flex-1 min-w-[200px] min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
+                    >
+                      {MUSIC_MOOD_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={selectedMusicMood === 'none'}
+                      onClick={handleToggleMusicPreview}
+                      aria-pressed={previewingMusic}
+                      className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                        previewingMusic
+                          ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-900 dark:hover:border-slate-400'
+                      }`}
+                    >
+                      {previewingMusic ? <Square className="h-3.5 w-3.5 fill-current" /> : <Volume2 className="h-3.5 w-3.5" />}
+                      {previewingMusic ? 'Stop preview' : 'Beluister sfeer'}
+                    </button>
+                  </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {selectedMusicMood === 'auto'
                       ? script.trim()
-                        ? `Herkende sfeer bij dit script: ${moodDisplayLabel(detectedMood)} (wordt automatisch rechtenvrij gezocht en zacht gemixt).`
-                        : 'Het systeem zoekt straks automatisch bijpassende rechtenvrije muziek zodra je een script invoert.'
+                        ? `Herkende sfeer bij dit script: ${moodDisplayLabel(detectedMood)} (warme achtergrondmuziek + subtiele geluidseffecten).`
+                        : 'Het systeem kiest automatisch warme, rustige achtergrondmuziek + subtiele geluidseffecten zodra je een script invoert.'
                       : MUSIC_MOOD_OPTIONS.find((o) => o.id === selectedMusicMood)?.hint}
                   </p>
                 </div>

@@ -1,4 +1,4 @@
-import { defaultEmotionForPose, getPoseGeometry, PoseGeometry, sanitizeEmotion } from './poses';
+import { defaultEmotionForPose, getPoseGeometry, PoseGeometry, poseShouldMirrorOnRight, sanitizeEmotion } from './poses';
 import { findBeatAtFrame, sanitizeProp, SceneTimeline, SLIDE_IN_FRAMES } from './timeline';
 import { BeatEmotion, BeatFigure, BeatProp, FigureAt, VideoFormat } from './types';
 
@@ -171,11 +171,21 @@ export interface ComputedFigure {
   x: number;
   y: number;
   scale: number;
+  facing: 1 | -1;
   partnerBiasX: number;
   slideOffset: number;
   opacity: number;
   isTalking: boolean;
+  eyesClosed: boolean;
   geo: PoseGeometry;
+}
+
+export interface ComputedInteractionEffect {
+  kind: 'impact_ring' | 'kiss_heart';
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
 }
 
 export interface ComputedArrow {
@@ -215,6 +225,7 @@ export interface ComputedStageFrame {
   arrow: ComputedArrow | null;
   prop: ComputedProp | null;
   bubble: ComputedBubble | null;
+  interactionEffect: ComputedInteractionEffect | null;
   titleLines: string[];
   titleFontSize: number;
   titleLineHeight: number;
@@ -242,23 +253,76 @@ export function computeStageFrame(
   const figOpacity = 0.2 + slideProgress * 0.8;
   const dlg = detectDialogueInfo(beat);
 
+  const isPair = rawFigures.length === 2;
+  const posesSet = new Set(rawFigures.map((f) => f.pose));
+  const isHugPair = isPair && rawFigures[0].pose === 'hug' && rawFigures[1].pose === 'hug';
+  const isKissPair = isPair && rawFigures[0].pose === 'kiss' && rawFigures[1].pose === 'kiss';
+  const isApproachPair = isPair && (posesSet.has('walk_toward') && !isHugPair && !isKissPair);
+  const isPunchPair = isPair && posesSet.has('punch');
+  const isArguePair = isPair && posesSet.has('argue');
+
+  const approachProgress = easeOutCubic(Math.min(1, localFrame / 38));
+  const punchPhase = localFrame % 42;
+  const punchImpact = isPunchPair && punchPhase >= 14 && punchPhase <= 26
+    ? Math.max(0, 1 - (punchPhase - 14) / 12)
+    : 0;
+
   const figures: ComputedFigure[] = rawFigures.map((fig, idx) => {
     let fx = getSlotX(fig.at, width, isVertical);
     if (sameAt) {
       fx += idx === 0 ? (isVertical ? -155 : -195) : (isVertical ? 155 : 195);
     }
+    const isLeftSide = isPair
+      ? (sameAt ? idx === 0 : fig.at === 'left' || (fig.at === 'center' && idx === 0))
+      : false;
+    const isRightSide = isPair && !isLeftSide;
+
+    // Context-accurate physical spacing so characters truly meet during hug/kiss/walk/punch/argue
+    if (isHugPair) {
+      const targetOffset = isVertical ? 94 : 84;
+      const startX = fx;
+      const endX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
+      fx = startX + (endX - startX) * easeOutCubic(Math.min(1, localFrame / 28));
+    } else if (isKissPair) {
+      const targetOffset = isVertical ? 104 : 92;
+      const startX = fx;
+      const endX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
+      fx = startX + (endX - startX) * easeOutCubic(Math.min(1, localFrame / 30));
+    } else if (isApproachPair) {
+      const targetOffset = isVertical ? 148 : 162;
+      const startX = fx;
+      const endX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
+      fx = startX + (endX - startX) * approachProgress;
+    } else if (isPunchPair) {
+      const targetOffset = isVertical ? 138 : 148;
+      const baseX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
+      const stepIn = easeOutCubic(Math.min(1, localFrame / 16));
+      fx = fx + (baseX - fx) * stepIn;
+      if (fig.pose !== 'punch' && punchImpact > 0) {
+        const pushDir = isLeftSide ? -1 : 1;
+        fx += pushDir * punchImpact * (isVertical ? 28 : 24);
+      }
+    } else if (isArguePair) {
+      const targetOffset = isVertical ? 215 : 228;
+      const baseX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
+      fx = fx + (baseX - fx) * easeOutCubic(Math.min(1, localFrame / 22));
+    }
+
     const fy = isVertical ? 1310 : 825;
     const scale = isVertical ? 1.62 : 1.32;
+    const facing: 1 | -1 = isRightSide && poseShouldMirrorOnRight(fig.pose) ? -1 : 1;
     const partnerBiasX =
       rawFigures.length === 2
-        ? fig.at === 'left'
+        ? facing === -1
           ? 3.5
-          : fig.at === 'right'
-            ? -3.5
-            : 0
+          : isLeftSide
+            ? 3.5
+            : isRightSide
+              ? -3.5
+              : 0
         : 0;
-    const slideDir = fig.at === 'left' ? -1 : 1;
-    const slideOffset = (1 - slideProgress) * 56 * slideDir;
+    const slideDir = isLeftSide ? -1 : 1;
+    const slideOffset = isHugPair || isKissPair || isApproachPair ? 0 : (1 - slideProgress) * 56 * slideDir;
     const geo = getPoseGeometry(fig.pose, localFrame);
     const emotion = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
 
@@ -268,13 +332,36 @@ export function computeStageFrame(
       x: fx,
       y: fy,
       scale,
+      facing,
       partnerBiasX,
       slideOffset,
       opacity: figOpacity,
-      isTalking: Boolean(dlg && fig.who === dlg.who),
+      isTalking: Boolean((dlg && fig.who === dlg.who) || geo.forceTalking),
+      eyesClosed: Boolean(geo.eyesClosed),
       geo,
     };
   });
+
+  let interactionEffect: ComputedInteractionEffect | null = null;
+  if (isKissPair && localFrame > 20) {
+    const t = Math.min(1, (localFrame - 20) / 14);
+    const bob = Math.sin(localFrame * 0.14) * 6;
+    interactionEffect = {
+      kind: 'kiss_heart',
+      x: width * 0.5,
+      y: (isVertical ? 765 : 378) - t * 24 + bob,
+      scale: (isVertical ? 0.85 : 0.72) * (0.75 + 0.25 * easeOutCubic(t)),
+      opacity: easeOutCubic(t),
+    };
+  } else if (isPunchPair && punchImpact > 0.08) {
+    interactionEffect = {
+      kind: 'impact_ring',
+      x: width * 0.5 + (rawFigures[0].pose === 'punch' ? 28 : -28),
+      y: isVertical ? 995 : 570,
+      scale: (isVertical ? 1.05 : 0.9) * (0.55 + (1 - punchImpact) * 0.95),
+      opacity: punchImpact * 0.9,
+    };
+  }
 
   let arrow: ComputedArrow | null = null;
   if (beat?.arrow && figures.length > 0) {
@@ -445,6 +532,7 @@ export function computeStageFrame(
     arrow,
     prop: bubble ? null : prop,
     bubble,
+    interactionEffect,
     titleLines,
     titleFontSize,
     titleLineHeight,

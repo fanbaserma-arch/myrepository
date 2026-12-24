@@ -155,8 +155,19 @@ def render_project_to_mp4(
             )
             print(f"[Colab] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
 
+        sfx_path: Optional[Path] = None
+        if music_spec != "auto:none":
+            sfx_path = music_selector.generate_subtle_sfx_wav(
+                beats,
+                beat_durations,
+                vo_dur,
+                work / "sfx_subtle.wav",
+            )
+            if sfx_path is not None:
+                print("[Colab] Subtiele geluidseffecten toegevoegd (zacht en gedoseerd).", flush=True)
+
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
-        worker.mix_final_video(stitched, vo_wav, ass_path, out_mp4, work, bgm_path)
+        worker.mix_final_video(stitched, vo_wav, ass_path, out_mp4, work, bgm_path, sfx_path)
         print(f"[Colab] Klaar! Video opgeslagen als: {out_mp4}", flush=True)
         return out_mp4
 

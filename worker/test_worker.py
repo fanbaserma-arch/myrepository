@@ -62,9 +62,15 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(len(g["leftArm"]), 6)
             self.assertIn(scene_renderer.sanitize_emotion(None, pose), scene_renderer.ALLOWED_EMOTIONS)
 
+        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 22)
+        self.assertEqual(len(scene_renderer.ALLOWED_PROPS), 22)
+        self.assertTrue(scene_renderer.pose_should_mirror_on_right("punch"))
+        self.assertTrue(scene_renderer.pose_should_mirror_on_right("hug"))
+        self.assertTrue(scene_renderer.pose_should_mirror_on_right("kiss"))
         self.assertIn("explain", scene_renderer.ALLOWED_POSES)
         self.assertIn("think", scene_renderer.ALLOWED_POSES)
         self.assertEqual(scene_renderer.sanitize_prop("lightbulb"), "lightbulb")
+        self.assertEqual(scene_renderer.sanitize_prop("broken_heart"), "broken_heart")
         self.assertEqual(scene_renderer.sanitize_prop("bogus"), "none")
 
         lines = scene_renderer.wrap_title_lines("DIT IS EEN TESTTITEL", 13)
@@ -250,12 +256,28 @@ class WorkerLogicTests(unittest.TestCase):
             "tension",
         )
         self.assertEqual(
+            music_selector.detect_music_mood("Na die plot twist en het verraad kwam het geheim uit."),
+            "suspense_pulse",
+        )
+        self.assertEqual(
+            music_selector.detect_music_mood("Een warme knuffel en liefde maken de relatie sterker."),
+            "warm_piano",
+        )
+        self.assertEqual(
             music_selector.detect_music_mood("Op een gezellig feestje met vrienden wordt het gesprek lekker relaxed."),
             "relaxed",
         )
         self.assertEqual(
-            music_selector.detect_music_mood("Adem rustig in en bekijk dit principe stap voor stap."),
+            music_selector.detect_music_mood("Adem rustig in en luister kalm met geduld."),
             "calm",
+        )
+        self.assertEqual(
+            music_selector.detect_music_mood("Bekijk dit principe en de strategie stap voor stap."),
+            "focus",
+        )
+        self.assertEqual(
+            music_selector.detect_music_mood("Na al het verdriet en de breuk bleef alleen gemis."),
+            "melancholic",
         )
 
         with tempfile.TemporaryDirectory(prefix="mtest_") as tmp:
@@ -263,12 +285,24 @@ class WorkerLogicTests(unittest.TestCase):
             none_path, _ = music_selector.resolve_background_music("auto:none", "Test", 5.0, work)
             self.assertIsNone(none_path)
 
-            for mood in ("tension", "relaxed", "calm"):
-                p = music_selector.generate_procedural_bgm_wav(mood, 4.5, work / f"{mood}.wav")
+            all_moods = ("tension", "suspense_pulse", "relaxed", "warm_piano", "hopeful", "melancholic", "focus", "calm")
+            for mood in all_moods:
+                p = music_selector.generate_procedural_bgm_wav(mood, 3.2, work / f"{mood}.wav")
                 self.assertTrue(p.exists())
                 info = worker.ffprobe_info(p)
                 self.assertTrue(info["has_audio"])
-                self.assertGreaterEqual(info["duration"], 4.0)
+                self.assertGreaterEqual(info["duration"], 2.8)
+
+            sfx_beats = [
+                {"say": "Eerste.", "prop": "lightbulb", "figures": [{"who": "a", "pose": "explain", "at": "center"}]},
+                {"say": "Tweede.", "prop": "fist", "figures": [{"who": "a", "pose": "punch", "at": "left"}, {"who": "b", "pose": "step_back", "at": "right"}]},
+                {"say": "Derde.", "prop": "heart", "figures": [{"who": "a", "pose": "hug", "at": "left"}, {"who": "b", "pose": "hug", "at": "right"}]},
+            ]
+            sfx_p = music_selector.generate_subtle_sfx_wav(sfx_beats, [2.5, 2.5, 2.5], 7.5, work / "sfx.wav")
+            self.assertIsNotNone(sfx_p)
+            sfx_info = worker.ffprobe_info(sfx_p)
+            self.assertTrue(sfx_info["has_audio"])
+            self.assertGreaterEqual(sfx_info["duration"], 7.0)
 
     def test_beat_voice_profile_variation(self) -> None:
         # Strikte stemvergrendeling: ELKE vertelbeat krijgt exact dezelfde rate, pitch (+0Hz), volume (+0%) en geen per-beat EQ

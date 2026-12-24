@@ -1,12 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ALLOWED_POSES, ALLOWED_PROPS } from './types';
+import { detectMusicMood, MUSIC_MOOD_OPTIONS } from './music';
+import { splitScriptToBeats } from './timeline';
 import {
   computeContrastRatio,
   getThumbnailDimensions,
   inferThumbnailDefaults,
   sanitizeThumbnailFilename,
+  THUMBNAIL_VARIANTS,
   wrapThumbnailTitle,
 } from './thumbnailGenerator';
+
+test('catalog exposes rich poses, symbols, thumbnail styles, and calm/suspense music moods', () => {
+  assert.ok(ALLOWED_POSES.length >= 20, `expected >= 20 poses, got ${ALLOWED_POSES.length}`);
+  assert.ok(ALLOWED_PROPS.filter((p) => p !== 'none').length >= 20, 'expected >= 20 visible symbols');
+  assert.ok(THUMBNAIL_VARIANTS.length >= 5, `expected >= 5 thumbnail styles, got ${THUMBNAIL_VARIANTS.length}`);
+  assert.ok(MUSIC_MOOD_OPTIONS.filter((m) => m.id !== 'auto' && m.id !== 'none').length >= 8);
+});
 
 test('thumbnail dimensions match exact video format', () => {
   assert.deepEqual(getThumbnailDimensions('9:16'), { width: 1080, height: 1920 });
@@ -37,26 +48,82 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
 
   const boundary = inferThumbnailDefaults('Zo stel je een gezonde grens');
   assert.equal(boundary.prop, 'shield');
-  assert.equal(boundary.pose, 'arms_crossed');
+  assert.equal(boundary.pose, 'shield_pose');
+
+  const hug = inferThumbnailDefaults('Een warme knuffel lost meer op dan woorden');
+  assert.equal(hug.variant, 'halo');
+  assert.equal(hug.pose, 'hug');
+  assert.equal(hug.prop, 'heart');
+
+  const fist = inferThumbnailDefaults('Waarom ruzie soms op de vuist gaat');
+  assert.equal(fist.variant, 'duel');
+  assert.equal(fist.pose, 'punch');
+  assert.equal(fist.prop, 'fist');
+
+  const broken = inferThumbnailDefaults('Na een pijnlijke breuk opnieuw beginnen');
+  assert.equal(broken.prop, 'broken_heart');
+  assert.equal(broken.pose, 'facepalm');
 });
 
-test('wrapThumbnailTitle wraps long titles to max 3 balanced lines with safe font size', () => {
+test('wrapThumbnailTitle preserves EVERY word of long Dutch titles with zero truncation', () => {
   const shortTitle = wrapThumbnailTitle('Stop met pleasen', '9:16', 'spotlight');
   assert.ok(shortTitle.lines.length >= 1 && shortTitle.lines.length <= 2);
   assert.ok(shortTitle.fontSize >= 58 && shortTitle.fontSize <= 116);
 
-  const longTitle = wrapThumbnailTitle(
-    'Waarom slimme mensen altijd even stil zijn voordat ze reageren op kritiek',
-    '9:16',
-    'spotlight',
-  );
-  assert.equal(longTitle.lines.length, 3);
-  assert.ok(longTitle.lines[2].endsWith('…'));
-  assert.ok(longTitle.fontSize >= 58);
+  const longRaw =
+    'Waarom slimme mensen altijd even stil zijn voordat ze reageren op kritiek tijdens een moeilijk gesprek met iemand';
+  for (const variant of THUMBNAIL_VARIANTS.map((v) => v.id)) {
+    for (const fmt of ['9:16', '16:9'] as const) {
+      const wrapped = wrapThumbnailTitle(longRaw, fmt, variant);
+      const rejoined = wrapped.lines.join(' ').replace(/\s+/g, ' ').trim();
+      assert.equal(rejoined, longRaw, `title lost words in ${fmt}/${variant}`);
+      assert.ok(!rejoined.includes('…'), `unexpected ellipsis in ${fmt}/${variant}`);
+      assert.ok(wrapped.fontSize >= 30, `font too small in ${fmt}/${variant}: ${wrapped.fontSize}`);
+    }
+  }
+});
 
-  const landscape = wrapThumbnailTitle('De drie signalen dat iemand liegt', '16:9', 'poster');
-  assert.ok(landscape.lines.length >= 1 && landscape.lines.length <= 3);
-  assert.ok(landscape.fontSize >= 54 && landscape.fontSize <= 112);
+test('splitScriptToBeats applies dramatic interactions ONLY when context explicitly calls for them', () => {
+  const neutralBeats = splitScriptToBeats(
+    'Adem rustig in. Focus op het proces. Blijf helder nadenken. Houd overzicht over je eigen tijd.',
+  );
+  const dramatic = new Set(['hug', 'kiss', 'punch', 'argue', 'walk_toward']);
+  for (const beat of neutralBeats) {
+    for (const f of beat.figures) {
+      assert.ok(
+        !dramatic.has(f.pose),
+        `neutral script should never trigger dramatic pose '${f.pose}' on '${beat.say}'`,
+      );
+    }
+  }
+
+  const hugBeats = splitScriptToBeats('Hij loopt naar haar toe en geeft haar een warme knuffel.');
+  assert.equal(hugBeats[0].figures.length, 2);
+  assert.equal(hugBeats[0].figures[0].pose, 'hug');
+  assert.equal(hugBeats[0].figures[1].pose, 'hug');
+  assert.ok(!hugBeats[0].prop || hugBeats[0].prop === 'none');
+
+  const kissBeats = splitScriptToBeats('Ze geven elkaar een zachte kus.');
+  assert.equal(kissBeats[0].figures.length, 2);
+  assert.equal(kissBeats[0].figures[0].pose, 'kiss');
+  assert.equal(kissBeats[0].figures[1].pose, 'kiss');
+  assert.ok(!kissBeats[0].prop || kissBeats[0].prop === 'none');
+
+  const fightBeats = splitScriptToBeats('Ze gaan op de vuist in een hevig gevecht.');
+  assert.equal(fightBeats[0].figures.length, 2);
+  assert.ok(fightBeats[0].figures.some((f) => f.pose === 'punch'));
+
+  const argueBeats = splitScriptToBeats('Ze staan fel te bekvechten over de waarheid.');
+  assert.equal(argueBeats[0].figures.length, 2);
+  assert.equal(argueBeats[0].figures[0].pose, 'argue');
+  assert.equal(argueBeats[0].figures[1].pose, 'argue');
+});
+
+test('detectMusicMood routes Dutch scripts to fitting warm or suspenseful moods', () => {
+  assert.equal(detectMusicMood('Na die plot twist en het verraad viel alles op zijn plek.'), 'suspense_pulse');
+  assert.equal(detectMusicMood('Een warme knuffel en liefde maken elke relatie sterker.'), 'warm_piano');
+  assert.equal(detectMusicMood('Deze strategie en het systeem geven rust in je brein.'), 'focus');
+  assert.equal(detectMusicMood('Na het verdriet en de breuk bleef er alleen gemis.'), 'melancholic');
 });
 
 test('accent bar contrast ratio exceeds WCAG AA large and normal thresholds', () => {

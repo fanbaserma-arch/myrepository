@@ -1,7 +1,9 @@
 """
 Exacte Python-port van StageScene voor razendsnelle CPU-rendering zonder browser:
-  - 10 poses (incl. explain & think), 6 gezichtsuitdrukkingen, 9 minimalistische gele iconen
-  - Slide-in, vloergloed, korrel, vignet, pijlen en gele titels
+  - 22 poses (incl. interacties: walk_toward, talk, listen, argue, punch, hug, kiss)
+  - 6 gezichtsuitdrukkingen (+ gesloten ogen bij knuffel/kus/facepalm)
+  - 21 minimalistische gele iconen (+ 'none')
+  - Slide-in, spiegeling naar gesprekspartner, vloergloed, korrel, vignet, pijlen en gele titels
   - Supersampled (2x) anti-aliased figuren en iconen met zachte witte gloed
   - Geoptimaliseerde NumPy-compositing naar FFmpeg rawvideo (rgb24)
 """
@@ -30,8 +32,20 @@ ALLOWED_POSES = (
     "step_back",
     "lean_in",
     "walk_away",
+    "walk_toward",
     "nod",
     "hands_up",
+    "talk",
+    "listen",
+    "wave",
+    "shrug",
+    "facepalm",
+    "celebrate",
+    "shield_pose",
+    "argue",
+    "punch",
+    "hug",
+    "kiss",
 )
 
 ALLOWED_EMOTIONS = (
@@ -54,6 +68,18 @@ ALLOWED_PROPS = (
     "speech",
     "shield",
     "steps",
+    "broken_heart",
+    "brain",
+    "flame",
+    "crown",
+    "lightning",
+    "lock",
+    "target",
+    "money",
+    "warning",
+    "star",
+    "scale",
+    "fist",
 )
 
 GRAIN_DOTS = [
@@ -94,17 +120,34 @@ def sanitize_pose(pose: Any) -> str:
 
 
 def default_emotion_for_pose(pose: str) -> str:
-    if pose in ("point", "explain"):
+    if pose in ("point", "explain", "talk", "shield_pose", "walk_toward"):
         return "confident"
-    if pose in ("think", "lean_in"):
+    if pose in ("think", "lean_in", "listen", "shrug"):
         return "curious"
-    if pose in ("step_back", "arms_crossed", "walk_away"):
+    if pose in ("step_back", "arms_crossed", "walk_away", "argue", "punch", "facepalm"):
         return "tense"
     if pose == "hands_up":
         return "shocked"
-    if pose == "nod":
+    if pose in ("nod", "wave", "celebrate", "hug", "kiss"):
         return "happy"
     return "neutral"
+
+
+def pose_should_mirror_on_right(pose: str) -> bool:
+    return pose in (
+        "point",
+        "lean_in",
+        "walk_away",
+        "walk_toward",
+        "talk",
+        "listen",
+        "wave",
+        "shield_pose",
+        "argue",
+        "punch",
+        "hug",
+        "kiss",
+    )
 
 
 def sanitize_emotion(emotion: Any, pose: str = "idle") -> str:
@@ -297,17 +340,37 @@ def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
         stride = math.sin(cycle)
         bounce = -abs(math.cos(cycle)) * 4.0
         return {
-            "torsoRotate": 5.5,
+            "torsoRotate": -5.5,
             "torsoDx": 0.0,
             "torsoDy": bounce,
             "headDx": 0.0,
             "headDy": bounce * 0.4,
             "headRotate": 0.0,
-            "eyeOffsetX": 6.5,
+            "eyeOffsetX": -6.5,
             "leftLeg": (-13.0, -114.0 + bounce, -19.0 + stride * 24.0, -11.0 - max(0.0, stride) * 8.0),
             "rightLeg": (13.0, -114.0 + bounce, 19.0 - stride * 24.0, -11.0 - max(0.0, -stride) * 8.0),
             "leftArm": (-22.0, -196.0, -36.0 - stride * 18.0, -154.0, -40.0 - stride * 26.0, -112.0),
             "rightArm": (22.0, -196.0, 36.0 + stride * 18.0, -154.0, 42.0 + stride * 26.0, -112.0),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+        }
+
+    if pose == "walk_toward":
+        cycle = beat_frame * 0.26
+        stride = math.sin(cycle)
+        bounce = -abs(math.cos(cycle)) * 4.5
+        return {
+            "torsoRotate": 6.5,
+            "torsoDx": 0.0,
+            "torsoDy": bounce,
+            "headDx": 0.0,
+            "headDy": bounce * 0.4,
+            "headRotate": 0.0,
+            "eyeOffsetX": 6.0,
+            "leftLeg": (-13.0, -114.0 + bounce, -17.0 + stride * 26.0, -11.0 - max(0.0, stride) * 9.0),
+            "rightLeg": (13.0, -114.0 + bounce, 17.0 - stride * 26.0, -11.0 - max(0.0, -stride) * 9.0),
+            "leftArm": (-22.0, -196.0, -38.0 - stride * 18.0, -154.0, -42.0 - stride * 28.0, -114.0),
+            "rightArm": (22.0, -196.0, 38.0 + stride * 18.0, -154.0, 46.0 + stride * 28.0, -118.0),
             "outlineLeftArm": False,
             "outlineRightArm": False,
         }
@@ -348,6 +411,231 @@ def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
             "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 58, -220, 56, -264 + energy), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
+        }
+
+    if pose == "talk":
+        g1 = math.sin(beat_frame * 0.28) * 9.0
+        g2 = math.cos(beat_frame * 0.22) * 6.0
+        return {
+            "torsoRotate": _lerp(0.0, 4.5, action_t) + math.sin(beat_frame * 0.12) * 1.4,
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.8,
+            "headDx": 0.0,
+            "headDy": head_breath + math.sin(beat_frame * 0.25) * 1.6,
+            "headRotate": math.sin(beat_frame * 0.16) * 2.8,
+            "eyeOffsetX": _lerp(0.0, 5.0, action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -24, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -42, -158 + g2 * 0.4, -28, -144 + g2), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -166 + g1 * 0.35, 86, -186 + g1), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+            "forceTalking": True,
+        }
+
+    if pose == "listen":
+        nod_s = math.sin(beat_frame * 0.13) * 3.0
+        return {
+            "torsoRotate": _lerp(0.0, 3.0, action_t),
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.65,
+            "headDx": _lerp(0.0, 2.5, action_t),
+            "headDy": head_breath + max(0.0, nod_s * 0.6),
+            "headRotate": _lerp(0.0, 5.0, action_t) + nod_s,
+            "eyeOffsetX": _lerp(0.0, 5.0, action_t),
+            "leftLeg": NEUTRAL_LEFT_LEG,
+            "rightLeg": NEUTRAL_RIGHT_LEG,
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -34, -152, 8, -146), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 46, -172, 28, -220), action_t),
+            "outlineLeftArm": action_t > 0.32,
+            "outlineRightArm": False,
+        }
+
+    if pose == "wave":
+        wave_osc = math.sin(beat_frame * 0.38) * 14.0
+        return {
+            "torsoRotate": _lerp(0.0, 3.0, action_t),
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.8,
+            "headDx": 0.0,
+            "headDy": head_breath,
+            "headRotate": math.sin(beat_frame * 0.18) * 3.0,
+            "eyeOffsetX": _lerp(0.0, 3.0, action_t),
+            "leftLeg": NEUTRAL_LEFT_LEG,
+            "rightLeg": NEUTRAL_RIGHT_LEG,
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -42, -154, -38, -112), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 62, -206, 64 + wave_osc, -258 + abs(wave_osc) * 0.25), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+        }
+
+    if pose == "shrug":
+        lift = _lerp(0.0, -6.5, action_t)
+        return {
+            "torsoRotate": 0.0,
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.6 + lift * 0.4,
+            "headDx": 0.0,
+            "headDy": head_breath + lift * 0.2,
+            "headRotate": _lerp(0.0, -5.0, action_t) + math.sin(beat_frame * 0.1) * 1.5,
+            "eyeOffsetX": None,
+            "leftLeg": NEUTRAL_LEFT_LEG,
+            "rightLeg": NEUTRAL_RIGHT_LEG,
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -56, -172 + lift, -78, -192 + lift), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -172 + lift, 78, -192 + lift), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+        }
+
+    if pose == "facepalm":
+        sigh = math.sin(beat_frame * 0.11) * 2.5
+        return {
+            "torsoRotate": _lerp(0.0, -3.5, action_t),
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.5 + 3.0 * action_t,
+            "headDx": _lerp(0.0, 4.0, action_t),
+            "headDy": _lerp(0.0, 8.0, action_t) + sigh * 0.5,
+            "headRotate": _lerp(0.0, 12.0, action_t),
+            "eyeOffsetX": 2.0,
+            "leftLeg": NEUTRAL_LEFT_LEG,
+            "rightLeg": NEUTRAL_RIGHT_LEG,
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -38, -152, -32, -112), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -214, 18, -254), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": action_t > 0.35,
+            "eyesClosed": action_t > 0.55,
+        }
+
+    if pose == "celebrate":
+        jump = abs(math.sin(beat_frame * 0.26)) * -10.0 * action_t
+        sway_c = math.sin(beat_frame * 0.26) * 5.0 * action_t
+        return {
+            "torsoRotate": sway_c,
+            "torsoDx": 0.0,
+            "torsoDy": jump,
+            "headDx": 0.0,
+            "headDy": jump * 0.35,
+            "headRotate": -sway_c * 0.6,
+            "eyeOffsetX": None,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -30, -14), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 30, -14), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -66, -226, -72 + sway_c * 0.4, -276), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 66, -226, 72 + sway_c * 0.4, -276), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+        }
+
+    if pose == "shield_pose":
+        return {
+            "torsoRotate": _lerp(0.0, -4.0, action_t),
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.5,
+            "headDx": 0.0,
+            "headDy": head_breath,
+            "headRotate": 0.0,
+            "eyeOffsetX": _lerp(0.0, 5.0, action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -28, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 28, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -34, -152, 8, -144), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -182, 72, -214), action_t),
+            "outlineLeftArm": action_t > 0.35,
+            "outlineRightArm": False,
+        }
+
+    if pose == "argue":
+        shake = math.sin(beat_frame * 0.48) * 11.0
+        lean = 8.5 + math.sin(beat_frame * 0.24) * 3.5
+        return {
+            "torsoRotate": _lerp(0.0, lean, action_t),
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.5 - abs(math.sin(beat_frame * 0.36)) * 2.5,
+            "headDx": _lerp(0.0, 4.0, action_t),
+            "headDy": math.sin(beat_frame * 0.42) * 2.2,
+            "headRotate": math.sin(beat_frame * 0.32) * 4.0,
+            "eyeOffsetX": _lerp(0.0, 6.0, action_t),
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -30, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 30, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -48, -168, -68 + shake * 0.4, -196 - shake * 0.5), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 62, -182, 98 + shake * 0.45, -204 + shake), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+            "forceTalking": True,
+        }
+
+    if pose == "punch":
+        phase = beat_frame % 42
+        jab_t = 0.0
+        recoil = 0.0
+        if phase < 10:
+            recoil = _ease_out_cubic(phase / 10.0)
+        elif phase < 16:
+            jab_t = _ease_out_cubic((phase - 10) / 6.0)
+            recoil = 1.0 - jab_t
+        elif phase < 24:
+            jab_t = 1.0
+        else:
+            jab_t = 1.0 - _ease_out_cubic((phase - 24) / 18.0)
+        fwd = jab_t * 24.0 - recoil * 10.0
+        return {
+            "torsoRotate": _lerp(0.0, 12.5, jab_t) - recoil * 7.5,
+            "torsoDx": fwd * 0.45,
+            "torsoDy": 2.0,
+            "headDx": fwd * 0.3,
+            "headDy": 1.5,
+            "headRotate": 0.0,
+            "eyeOffsetX": 6.5,
+            "leftLeg": (-15.0, -114.0, -34.0, -11.0),
+            "rightLeg": (15.0, -114.0, 34.0, -11.0),
+            "leftArm": (-22.0, -196.0, -24.0, -158.0, 12.0, -202.0),
+            "rightArm": (
+                22.0,
+                -196.0,
+                _lerp(18.0, 68.0, jab_t) - recoil * 22.0,
+                _lerp(-186.0, -194.0, jab_t),
+                _lerp(24.0, 122.0, jab_t) - recoil * 34.0,
+                _lerp(-190.0, -196.0, jab_t),
+            ),
+            "outlineLeftArm": True,
+            "outlineRightArm": False,
+        }
+
+    if pose == "hug":
+        sway_h = math.sin(beat_frame * 0.1) * 2.0
+        return {
+            "torsoRotate": _lerp(0.0, 7.5, action_t) + sway_h,
+            "torsoDx": 0.0,
+            "torsoDy": breath * 0.65,
+            "headDx": _lerp(0.0, 5.0, action_t),
+            "headDy": _lerp(0.0, 2.0, action_t) + head_breath,
+            "headRotate": _lerp(0.0, 8.0, action_t) + sway_h * 0.7,
+            "eyeOffsetX": 5.0,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -22, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, 10, -172, 54, -168), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -182, 80, -188), action_t),
+            "outlineLeftArm": action_t > 0.35,
+            "outlineRightArm": False,
+            "eyesClosed": action_t > 0.45,
+        }
+
+    if pose == "kiss":
+        lean_t = _ease_out_cubic((beat_frame - 4) / 16.0)
+        b_small = math.sin(beat_frame * 0.09) * 1.2
+        return {
+            "torsoRotate": _lerp(0.0, 9.5, lean_t),
+            "torsoDx": 0.0,
+            "torsoDy": b_small,
+            "headDx": _lerp(0.0, 8.0, lean_t),
+            "headDy": _lerp(0.0, 3.0, lean_t) + b_small * 0.4,
+            "headRotate": _lerp(0.0, 9.0, lean_t),
+            "eyeOffsetX": 6.0,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -22, -11), lean_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), lean_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -34, -152, -26, -112), lean_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 52, -184, 68, -214), lean_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+            "eyesClosed": lean_t > 0.4,
         }
 
     sway = math.sin(beat_frame * 0.08) * 1.8
@@ -520,6 +808,7 @@ def _draw_facial_features(
     sc: float,
     is_talking: bool = False,
     local_frame: int = 0,
+    eyes_closed: bool = False,
 ) -> None:
     dark = (7, 8, 12, 255)
     lx = -11.0 + eye_off
@@ -548,6 +837,15 @@ def _draw_facial_features(
             ang = (s / 16.0) * math.pi * 2.0
             pts_m.append(xform_head(mx + math.cos(ang) * rx_m, -244.0 + math.sin(ang) * ry_m))
         bd.polygon(pts_m, fill=dark)
+
+    if eyes_closed:
+        quad((lx - 5.5, -262.0), (lx, -257.5), (lx + 5.5, -262.0), 2.8)
+        quad((rx - 5.5, -262.0), (rx, -257.5), (rx + 5.5, -262.0), 2.8)
+        if is_talking:
+            talking_mouth()
+        else:
+            quad((mx - 6.0, -245.0), (mx, -240.0), (mx + 6.0, -245.0), 2.6)
+        return
 
     if emotion == "confident":
         dot(lx, -263.0, 4.5)
@@ -614,6 +912,8 @@ def _render_figure_sprite(
     local_frame: int,
     slide_opacity: float,
     is_talking: bool = False,
+    facing: int = 1,
+    eyes_closed: bool = False,
 ):
     from PIL import Image, ImageDraw, ImageFilter
 
@@ -711,8 +1011,9 @@ def _render_figure_sprite(
         if outline_forearm:
             draw_forearm_edges(arm, t_start)
 
+    hand_in_front = pose in ("think", "facepalm")
     draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
-    draw_smooth_arm(geo["rightArm"], False if pose == "think" else bool(geo["outlineRightArm"]))
+    draw_smooth_arm(geo["rightArm"], False if hand_in_front else bool(geo["outlineRightArm"]))
 
     hdx, hdy, hrot = geo["headDx"], geo["headDy"], geo["headRotate"]
     eye_off = geo["eyeOffsetX"] if geo["eyeOffsetX"] is not None else partner_bias_x
@@ -725,9 +1026,18 @@ def _render_figure_sprite(
     hr = 37.0 * sc
     bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=(255, 255, 255, 255))
 
-    _draw_facial_features(bd, xform_head, emotion, eye_off, sc, is_talking=is_talking, local_frame=local_frame)
+    _draw_facial_features(
+        bd,
+        xform_head,
+        emotion,
+        eye_off,
+        sc,
+        is_talking=is_talking,
+        local_frame=local_frame,
+        eyes_closed=eyes_closed or bool(geo.get("eyesClosed")),
+    )
 
-    if pose == "think" and geo["outlineRightArm"]:
+    if hand_in_front and geo["outlineRightArm"]:
         ax1, ay1, ax2, ay2, ax3, ay3 = geo["rightArm"]
         chin_pts: List[Tuple[float, float]] = []
         t_start = 0.52
@@ -750,6 +1060,9 @@ def _render_figure_sprite(
 
     combined = Image.alpha_composite(shadow_1x, glow_img)
     combined = Image.alpha_composite(combined, body_1x)
+
+    if facing == -1:
+        combined = combined.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 
     if slide_opacity < 0.999:
         ca = combined.getchannel("A").point(lambda p: int(p * slide_opacity))
@@ -981,6 +1294,114 @@ class FastStageRenderer:
             )
             _draw_thick_round_segment(dr, p(-32, 22), p(32, 22), sw, stroke)
             _draw_thick_round_polyline(dr, [p(19, -33), p(28, -26), p(19, -19)], 4.8 * sc, stroke)
+        elif kind == "broken_heart":
+            bh_pts = [p(x, y) for x, y in _sample_cubic_pts((0, 26), (-26, 8), (-36, -15), (-20, -27), 12)]
+            bh_pts.extend(p(x, y) for x, y in _sample_cubic_pts((-20, -27), (-9, -34), (0, -22), (0, -16), 8))
+            bh_pts.extend(p(x, y) for x, y in _sample_cubic_pts((0, -16), (0, -22), (9, -34), (20, -27), 8))
+            bh_pts.extend(p(x, y) for x, y in _sample_cubic_pts((20, -27), (36, -15), (26, 8), (0, 26), 12))
+            dr.polygon(bh_pts, fill=soft_fill)
+            _draw_thick_round_polyline(dr, bh_pts, sw, stroke)
+            _draw_thick_round_polyline(dr, [p(1, -15), p(-6, -4), p(5, 6), p(-2, 20)], 4.4 * sc, stroke)
+        elif kind == "brain":
+            br_pts = (
+                [p(x, y) for x, y in _sample_cubic_pts((0, -24), (-12, -28), (-22, -22), (-21, -11), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((-21, -11), (-29, -8), (-30, 8), (-20, 12), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((-20, 12), (-19, 24), (-6, 26), (0, 19), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((0, 19), (6, 26), (19, 24), (20, 12), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((20, 12), (30, 8), (29, -8), (21, -11), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((21, -11), (22, -22), (12, -28), (0, -24), 8)]
+            )
+            dr.polygon(br_pts, fill=soft_fill)
+            _draw_thick_round_polyline(dr, br_pts, sw, stroke)
+            _draw_thick_round_segment(dr, p(0, -24), p(0, 19), 4.0 * sc, stroke)
+            for p0, c, p1 in (
+                ((-14, -7), (-7, -11), (0, -5)),
+                ((-15, 5), (-8, 1), (0, 7)),
+                ((14, -7), (7, -11), (0, -5)),
+                ((15, 5), (8, 1), (0, 7)),
+            ):
+                _draw_thick_round_polyline(dr, [p(x, y) for x, y in _sample_quad_pts(p0, c, p1, 8)], 4.0 * sc, stroke)
+        elif kind == "flame":
+            fl_pts = (
+                [p(x, y) for x, y in _sample_cubic_pts((0, 30), (-24, 28), (-28, 4), (-14, -10), 10)]
+                + [p(x, y) for x, y in _sample_cubic_pts((-14, -10), (-8, -16), (-2, -26), (2, -33), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((2, -33), (6, -19), (14, -16), (16, -2), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((16, -2), (22, -6), (24, -13), (22, -18), 6)]
+                + [p(x, y) for x, y in _sample_cubic_pts((22, -18), (32, 0), (26, 28), (0, 30), 10)]
+            )
+            dr.polygon(fl_pts, fill=(*ACCENT_RGB, 30))
+            _draw_thick_round_polyline(dr, fl_pts, sw, stroke)
+            in_pts = (
+                [p(x, y) for x, y in _sample_cubic_pts((0, 22), (-8, 18), (-8, 4), (2, -4), 8)]
+                + [p(x, y) for x, y in _sample_cubic_pts((2, -4), (10, 4), (10, 18), (0, 22), 8)]
+            )
+            _draw_thick_round_polyline(dr, in_pts, 4.2 * sc, stroke)
+        elif kind == "crown":
+            cr_pts = [p(-28, 18), p(-32, -16), p(-14, -2), p(0, -24), p(14, -2), p(32, -16), p(28, 18)]
+            dr.polygon(cr_pts, fill=(*ACCENT_RGB, 28))
+            _draw_thick_round_polyline(dr, cr_pts + [cr_pts[0]], sw, stroke)
+            _draw_thick_round_segment(dr, p(-26, 26), p(26, 26), sw, stroke)
+        elif kind == "lightning":
+            lt_pts = [p(6, -34), p(-18, 4), p(-1, 4), p(-8, 34), p(20, -6), p(3, -6)]
+            dr.polygon(lt_pts, fill=(*ACCENT_RGB, 36))
+            _draw_thick_round_polyline(dr, lt_pts + [lt_pts[0]], sw, stroke)
+        elif kind == "lock":
+            shk = [p(math.cos(a) * 13.0, -14.0 + math.sin(a) * 13.0) for a in [math.pi + (i / 14.0) * math.pi for i in range(15)]]
+            _draw_thick_round_polyline(dr, [p(-13, -2), p(-13, -14)] + shk + [p(13, -2)], sw, stroke)
+            bx0, by0 = p(-24, -2)
+            bx1, by1 = p(24, 30)
+            dr.rounded_rectangle((bx0, by0, bx1, by1), radius=8 * sc, fill=soft_fill, outline=stroke, width=max(1, int(round(sw))))
+            kx, ky = p(0, 12)
+            dr.ellipse((kx - 4.4 * sc, ky - 4.4 * sc, kx + 4.4 * sc, ky + 4.4 * sc), fill=stroke)
+            _draw_thick_round_segment(dr, p(0, 14), p(0, 22), 4.2 * sc, stroke)
+        elif kind == "target":
+            c_out = [p(math.cos(a) * 29.0, math.sin(a) * 29.0) for a in [i * math.pi * 2 / 32 for i in range(33)]]
+            _draw_thick_round_polyline(dr, c_out, sw, stroke)
+            r_mid = 18.0 * sc
+            dr.ellipse((ox - r_mid, oy - r_mid, ox + r_mid, oy + r_mid), fill=soft_fill)
+            c_mid = [p(math.cos(a) * 18.0, math.sin(a) * 18.0) for a in [i * math.pi * 2 / 28 for i in range(29)]]
+            _draw_thick_round_polyline(dr, c_mid, sw, stroke)
+            dr.ellipse((ox - 6.5 * sc, oy - 6.5 * sc, ox + 6.5 * sc, oy + 6.5 * sc), fill=stroke)
+            _draw_thick_round_segment(dr, p(18, -18), p(33, -33), 4.6 * sc, stroke)
+            _draw_thick_round_polyline(dr, [p(22, -31), p(33, -33), p(31, -22)], 4.6 * sc, stroke)
+        elif kind == "money":
+            r_m = 29.0 * sc
+            dr.ellipse((ox - r_m, oy - r_m, ox + r_m, oy + r_m), fill=soft_fill)
+            c_m = [p(math.cos(a) * 29.0, math.sin(a) * 29.0) for a in [i * math.pi * 2 / 32 for i in range(33)]]
+            _draw_thick_round_polyline(dr, c_m, sw, stroke)
+            eur_pts = [p(3 + math.cos(a) * 12.0, math.sin(a) * 12.0) for a in [math.pi * 0.25 + (i / 18.0) * math.pi * 1.5 for i in range(19)]]
+            _draw_thick_round_polyline(dr, eur_pts, 5.0 * sc, stroke)
+            _draw_thick_round_segment(dr, p(-16, -4), p(4, -4), 5.0 * sc, stroke)
+            _draw_thick_round_segment(dr, p(-16, 4), p(4, 4), 5.0 * sc, stroke)
+        elif kind == "warning":
+            wr_pts = [p(0, -30), p(31, 24), p(-31, 24)]
+            dr.polygon(wr_pts, fill=(*ACCENT_RGB, 28))
+            _draw_thick_round_polyline(dr, wr_pts + [wr_pts[0]], sw, stroke)
+            _draw_thick_round_segment(dr, p(0, -10), p(0, 8), 5.4 * sc, stroke)
+            wx, wy = p(0, 16)
+            dr.ellipse((wx - 3.6 * sc, wy - 3.6 * sc, wx + 3.6 * sc, wy + 3.6 * sc), fill=stroke)
+        elif kind == "star":
+            st_pts: List[Tuple[float, float]] = []
+            for i in range(10):
+                ang = -math.pi / 2.0 + (i * math.pi) / 5.0
+                rr = 31.0 if i % 2 == 0 else 13.0
+                st_pts.append(p(math.cos(ang) * rr, math.sin(ang) * rr))
+            dr.polygon(st_pts, fill=(*ACCENT_RGB, 34))
+            _draw_thick_round_polyline(dr, st_pts + [st_pts[0]], sw, stroke)
+        elif kind == "scale":
+            _draw_thick_round_segment(dr, p(0, -24), p(0, 26), 4.8 * sc, stroke)
+            _draw_thick_round_segment(dr, p(-16, 26), p(16, 26), 4.8 * sc, stroke)
+            _draw_thick_round_segment(dr, p(-26, -14), p(26, -14), 4.8 * sc, stroke)
+            _draw_thick_round_polyline(dr, [p(-26, -14), p(-34, 6), p(-18, 6), p(-26, -14)], 4.8 * sc, stroke)
+            _draw_thick_round_polyline(dr, [p(26, -14), p(18, 6), p(34, 6), p(26, -14)], 4.8 * sc, stroke)
+        elif kind == "fist":
+            fx0, fy0 = p(-20, -18)
+            fx1, fy1 = p(20, 14)
+            dr.rounded_rectangle((fx0, fy0, fx1, fy1), radius=10 * sc, fill=soft_fill, outline=stroke, width=max(1, int(round(sw))))
+            for kx_l in (-10, 0, 10):
+                _draw_thick_round_segment(dr, p(kx_l, -18), p(kx_l, -4), 4.6 * sc, stroke)
+            _draw_thick_round_segment(dr, p(-20, -2), p(-6, 4), 4.6 * sc, stroke)
+            _draw_thick_round_polyline(dr, [p(-12, 14), p(-12, 26), p(12, 26), p(12, 14)], 4.6 * sc, stroke)
 
         sprite = hi.resize((out_size, out_size), Image.Resampling.BILINEAR)
         self._prop_base_cache[cache_key] = sprite
@@ -1241,6 +1662,51 @@ class FastStageRenderer:
 
         self._alpha_paste_np(canvas_u8, ov, sx0, sy0)
 
+    def _draw_interaction_effect_onto(
+        self,
+        canvas_u8: Any,
+        kind: str,
+        x: float,
+        y: float,
+        scale: float,
+        opacity: float,
+    ) -> None:
+        from PIL import Image, ImageDraw
+
+        if opacity <= 0.04:
+            return
+        if kind == "kiss_heart":
+            sprite = self._get_prop_sprite("heart", scale)
+            if opacity < 0.999:
+                sprite = sprite.copy()
+                sprite.putalpha(sprite.getchannel("A").point(lambda p: int(p * opacity)))
+            sw, sh = sprite.size
+            self._alpha_paste_np(canvas_u8, sprite, int(round(x - sw / 2.0)), int(round(y - sh / 2.0)))
+        elif kind == "impact_ring":
+            size = max(64, int(round(160 * scale)))
+            ss = 2
+            hi_size = size * ss
+            sc = scale * ss
+            cx = hi_size / 2.0
+            cy = hi_size / 2.0
+            hi = Image.new("RGBA", (hi_size, hi_size), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(hi)
+            alpha_v = int(round(max(0.0, min(1.0, opacity)) * 255))
+            col = (*ACCENT_RGB, alpha_v)
+            ring_pts = [(cx + math.cos(a) * 42.0 * sc, cy + math.sin(a) * 42.0 * sc) for a in [i * math.pi * 2 / 32 for i in range(33)]]
+            _draw_thick_round_polyline(dr, ring_pts, 6.0 * sc, col)
+            for i in range(6):
+                ang = (i * math.pi) / 3.0 + 0.25
+                _draw_thick_round_segment(
+                    dr,
+                    (cx + math.cos(ang) * 50.0 * sc, cy + math.sin(ang) * 50.0 * sc),
+                    (cx + math.cos(ang) * 68.0 * sc, cy + math.sin(ang) * 68.0 * sc),
+                    4.0 * sc,
+                    col,
+                )
+            sprite = hi.resize((size, size), Image.Resampling.BILINEAR)
+            self._alpha_paste_np(canvas_u8, sprite, int(round(x - size / 2.0)), int(round(y - size / 2.0)))
+
     def render_frame_rgb_bytes(self, frame_idx: int) -> bytes:
         import numpy as np
 
@@ -1249,15 +1715,70 @@ class FastStageRenderer:
         same_at = len(figs) == 2 and figs[0].get("at") == figs[1].get("at")
         dlg = detect_dialogue_info(beat)
 
+        is_pair = len(figs) == 2
+        poses_set = {str(f.get("pose") or "idle") for f in figs}
+        is_hug_pair = is_pair and figs[0].get("pose") == "hug" and figs[1].get("pose") == "hug"
+        is_kiss_pair = is_pair and figs[0].get("pose") == "kiss" and figs[1].get("pose") == "kiss"
+        is_approach_pair = is_pair and ("walk_toward" in poses_set and not is_hug_pair and not is_kiss_pair)
+        is_punch_pair = is_pair and ("punch" in poses_set)
+        is_argue_pair = is_pair and ("argue" in poses_set)
+
+        approach_p = _ease_out_cubic(min(1.0, local_frame / 38.0))
+        punch_phase = local_frame % 42
+        punch_impact = (
+            max(0.0, 1.0 - (punch_phase - 14) / 12.0)
+            if (is_punch_pair and 14 <= punch_phase <= 26)
+            else 0.0
+        )
+
         fig_positions: List[Dict[str, Any]] = []
         for idx, fig in enumerate(figs):
+            pose = sanitize_pose(fig.get("pose"))
             fx = _get_slot_x(str(fig.get("at") or "center"), self.width, self.is_vertical)
             if same_at:
                 fx += (-155.0 if self.is_vertical else -195.0) if idx == 0 else (155.0 if self.is_vertical else 195.0)
+            is_left_side = is_pair and ((idx == 0) if same_at else (fig.get("at") == "left" or (fig.get("at") == "center" and idx == 0)))
+            is_right_side = is_pair and not is_left_side
+
+            if is_hug_pair:
+                target_off = 94.0 if self.is_vertical else 84.0
+                end_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
+                fx = fx + (end_x - fx) * _ease_out_cubic(min(1.0, local_frame / 28.0))
+            elif is_kiss_pair:
+                target_off = 104.0 if self.is_vertical else 92.0
+                end_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
+                fx = fx + (end_x - fx) * _ease_out_cubic(min(1.0, local_frame / 30.0))
+            elif is_approach_pair:
+                target_off = 148.0 if self.is_vertical else 162.0
+                end_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
+                fx = fx + (end_x - fx) * approach_p
+            elif is_punch_pair:
+                target_off = 138.0 if self.is_vertical else 148.0
+                base_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
+                fx = fx + (base_x - fx) * _ease_out_cubic(min(1.0, local_frame / 16.0))
+                if pose != "punch" and punch_impact > 0.0:
+                    fx += (-1.0 if is_left_side else 1.0) * punch_impact * (28.0 if self.is_vertical else 24.0)
+            elif is_argue_pair:
+                target_off = 215.0 if self.is_vertical else 228.0
+                base_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
+                fx = fx + (base_x - fx) * _ease_out_cubic(min(1.0, local_frame / 22.0))
+
             fy = 1310.0 if self.is_vertical else 825.0
             sc = 1.62 if self.is_vertical else 1.32
-            bias = (3.5 if fig.get("at") == "left" else (-3.5 if fig.get("at") == "right" else 0.0)) if len(figs) == 2 else 0.0
-            fig_positions.append({"fig": fig, "x": fx, "y": fy, "scale": sc, "bias": bias})
+            facing = -1 if (is_right_side and pose_should_mirror_on_right(pose)) else 1
+            if is_pair:
+                bias = 3.5 if facing == -1 else (3.5 if is_left_side else -3.5)
+            else:
+                bias = 0.0
+            fig_positions.append({
+                "fig": fig,
+                "x": fx,
+                "y": fy,
+                "scale": sc,
+                "bias": bias,
+                "facing": facing,
+                "is_left_side": is_left_side,
+            })
 
         # Basislaag (statische beat-achtergrond cachen zodra titel + pijl volledig staan)
         is_settled = local_frame >= 20
@@ -1270,17 +1791,19 @@ class FastStageRenderer:
             if is_settled:
                 self._settled_beat_cache[beat_idx] = frame_u8.copy()
 
-        # Teken witte pictogrammen met emotie (alleen sprekend personage heeft pratende mond)
+        # Teken witte pictogrammen met emotie (mond beweegt bij dialoog of talk/argue)
         slide_p = _ease_out_quint(local_frame / SLIDE_IN_FRAMES)
         slide_op = 0.20 + slide_p * 0.80
         speaker_fp: Optional[Dict[str, Any]] = None
         for fp in fig_positions:
             fig = fp["fig"]
-            is_talking = bool(dlg and fig.get("who") == dlg["who"])
-            if is_talking:
+            geo = get_pose_geometry(str(fig.get("pose") or "idle"), local_frame)
+            is_dlg_speaker = bool(dlg and fig.get("who") == dlg["who"])
+            is_talking = is_dlg_speaker or bool(geo.get("forceTalking"))
+            if is_dlg_speaker:
                 speaker_fp = fp
-            sdir = -1.0 if fig.get("at") == "left" else 1.0
-            slide_off = (1.0 - slide_p) * 56.0 * sdir
+            sdir = -1.0 if fp["is_left_side"] else 1.0
+            slide_off = 0.0 if (is_hug_pair or is_kiss_pair or is_approach_pair) else (1.0 - slide_p) * 56.0 * sdir
             sprite, ax, ay = _render_figure_sprite(
                 fig=fig,
                 partner_bias_x=fp["bias"],
@@ -1288,10 +1811,35 @@ class FastStageRenderer:
                 local_frame=local_frame,
                 slide_opacity=slide_op,
                 is_talking=is_talking,
+                facing=fp["facing"],
+                eyes_closed=bool(geo.get("eyesClosed")),
             )
             left = int(round(fp["x"] + slide_off)) - ax
             top = int(round(fp["y"])) - ay
             self._alpha_paste_np(frame_u8, sprite, left, top)
+
+        # Subtiele interactie-effecten (hartje bij kus, impactring bij klap)
+        if is_kiss_pair and local_frame > 20:
+            t_k = min(1.0, (local_frame - 20) / 14.0)
+            bob = math.sin(local_frame * 0.14) * 6.0
+            self._draw_interaction_effect_onto(
+                frame_u8,
+                "kiss_heart",
+                self.width * 0.5,
+                (765.0 if self.is_vertical else 378.0) - t_k * 24.0 + bob,
+                (0.85 if self.is_vertical else 0.72) * (0.75 + 0.25 * _ease_out_cubic(t_k)),
+                _ease_out_cubic(t_k),
+            )
+        elif is_punch_pair and punch_impact > 0.08:
+            dir_off = 28.0 if figs[0].get("pose") == "punch" else -28.0
+            self._draw_interaction_effect_onto(
+                frame_u8,
+                "impact_ring",
+                self.width * 0.5 + dir_off,
+                995.0 if self.is_vertical else 570.0,
+                (1.05 if self.is_vertical else 0.90) * (0.55 + (1.0 - punch_impact) * 0.95),
+                punch_impact * 0.90,
+            )
 
         # Teken tekstwolkje als een personage spreekt; anders het zwevende gele uitleg-icoon
         if dlg and speaker_fp is not None:

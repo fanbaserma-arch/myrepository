@@ -18,17 +18,29 @@ export function defaultEmotionForPose(pose: PoseName): BeatEmotion {
   switch (pose) {
     case 'point':
     case 'explain':
+    case 'talk':
+    case 'shield_pose':
+    case 'walk_toward':
       return 'confident';
     case 'think':
     case 'lean_in':
+    case 'listen':
+    case 'shrug':
       return 'curious';
     case 'step_back':
     case 'arms_crossed':
     case 'walk_away':
+    case 'argue':
+    case 'punch':
+    case 'facepalm':
       return 'tense';
     case 'hands_up':
       return 'shocked';
     case 'nod':
+    case 'wave':
+    case 'celebrate':
+    case 'hug':
+    case 'kiss':
       return 'happy';
     default:
       return 'neutral';
@@ -49,6 +61,10 @@ export interface PoseGeometry {
   rightArm: [number, number, number, number, number, number];
   outlineLeftArm?: boolean;
   outlineRightArm?: boolean;
+  /** Optional closed eyes for tender moments (hug / kiss) */
+  eyesClosed?: boolean;
+  /** Force talking mouth animation when character is actively speaking/arguing */
+  forceTalking?: boolean;
 }
 
 function clamp01(t: number): number {
@@ -99,10 +115,9 @@ const NEUTRAL_LEFT_ARM: [number, number, number, number, number, number] = [-22,
 const NEUTRAL_RIGHT_ARM: [number, number, number, number, number, number] = [22, -196, 34, -152, 30, -108];
 
 /**
- * Alle vaste poses delen exact dezelfde hoofdstraal, romp, nek en anatomisch kloppende botlengtes.
- * Ankerpunt (0, 0) = vloer tussen de voeten; romp roteert rond de heup (0, -114) zodat benen altijd naadloos aansluiten.
- * outlineLeftArm / outlineRightArm tekenen uitsluitend een subtiele scheidingslijn langs de onderarm/hand
- * (nooit bij de schouder, zodat de arm altijd natuurlijk uit de romp groeit).
+ * Alle 22 poses delen exact dezelfde hoofdstraal, romp, nek en anatomisch kloppende botlengtes.
+ * De lokale richting +X is "vooruit" (naar de gesprekspartner); stageLayout spiegelt rechts-staande
+ * figuren automatisch wanneer zij een interactie-pose uitvoeren zodat iedereen elkaar aankijkt.
  */
 export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeometry {
   const pose = sanitizePose(poseInput);
@@ -136,9 +151,7 @@ export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeo
         eyeOffsetX: lerp(0, 4, actionT),
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
-        // Supporting left arm resting naturally across the waist
         leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -34, -152, 14, -152], actionT),
-        // Right arm gently bent with hand resting softly under the chin corner
         rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -198, 48, -174, 15, -218], actionT),
         outlineLeftArm: actionT > 0.3,
         outlineRightArm: actionT > 0.3,
@@ -203,14 +216,29 @@ export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeo
       const stride = Math.sin(cycle);
       const bounce = -Math.abs(Math.cos(cycle)) * 4.0;
       return {
-        torsoRotate: 5.5,
+        torsoRotate: -5.5,
         torsoDy: bounce,
         headDy: bounce * 0.4,
-        eyeOffsetX: 6.5,
+        eyeOffsetX: -6.5,
         leftLeg: [-13, -114 + bounce, -19 + stride * 24, -11 - Math.max(0, stride) * 8],
         rightLeg: [13, -114 + bounce, 19 - stride * 24, -11 - Math.max(0, -stride) * 8],
         leftArm: [-22, -196, -36 - stride * 18, -154, -40 - stride * 26, -112],
         rightArm: [22, -196, 36 + stride * 18, -154, 42 + stride * 26, -112],
+      };
+    }
+    case 'walk_toward': {
+      const cycle = beatFrame * 0.26;
+      const stride = Math.sin(cycle);
+      const bounce = -Math.abs(Math.cos(cycle)) * 4.5;
+      return {
+        torsoRotate: 6.5,
+        torsoDy: bounce,
+        headDy: bounce * 0.4,
+        eyeOffsetX: 6.0,
+        leftLeg: [-13, -114 + bounce, -17 + stride * 26, -11 - Math.max(0, stride) * 9],
+        rightLeg: [13, -114 + bounce, 17 - stride * 26, -11 - Math.max(0, -stride) * 9],
+        leftArm: [-22, -196, -38 - stride * 18, -154, -42 - stride * 28, -114],
+        rightArm: [22, -196, 38 + stride * 18, -154, 46 + stride * 28, -118],
       };
     }
     case 'nod': {
@@ -239,6 +267,201 @@ export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeo
         rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 58, -220, 56, -264 + energy], actionT),
       };
     }
+    case 'talk': {
+      const g1 = Math.sin(beatFrame * 0.28) * 9;
+      const g2 = Math.cos(beatFrame * 0.22) * 6;
+      return {
+        torsoRotate: lerp(0, 4.5, actionT) + Math.sin(beatFrame * 0.12) * 1.4,
+        torsoDy: breath * 0.8,
+        headDy: headBreath + Math.sin(beatFrame * 0.25) * 1.6,
+        headRotate: Math.sin(beatFrame * 0.16) * 2.8,
+        eyeOffsetX: lerp(0, 5, actionT),
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -24, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -42, -158 + g2 * 0.4, -28, -144 + g2], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -166 + g1 * 0.35, 86, -186 + g1], actionT),
+        forceTalking: true,
+      };
+    }
+    case 'listen': {
+      const nodSubtle = Math.sin(beatFrame * 0.13) * 3.0;
+      return {
+        torsoRotate: lerp(0, 3.0, actionT),
+        torsoDy: breath * 0.65,
+        headDx: lerp(0, 2.5, actionT),
+        headDy: headBreath + Math.max(0, nodSubtle * 0.6),
+        headRotate: lerp(0, 5.0, actionT) + nodSubtle,
+        eyeOffsetX: lerp(0, 5.0, actionT),
+        leftLeg: NEUTRAL_LEFT_LEG,
+        rightLeg: NEUTRAL_RIGHT_LEG,
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -34, -152, 8, -146], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 46, -172, 28, -220], actionT),
+        outlineLeftArm: actionT > 0.32,
+      };
+    }
+    case 'wave': {
+      const waveOsc = Math.sin(beatFrame * 0.38) * 14;
+      return {
+        torsoRotate: lerp(0, 3.0, actionT),
+        torsoDy: breath * 0.8,
+        headDy: headBreath,
+        headRotate: Math.sin(beatFrame * 0.18) * 3.0,
+        eyeOffsetX: lerp(0, 3.0, actionT),
+        leftLeg: NEUTRAL_LEFT_LEG,
+        rightLeg: NEUTRAL_RIGHT_LEG,
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -42, -154, -38, -112], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 62, -206, 64 + waveOsc, -258 + Math.abs(waveOsc) * 0.25], actionT),
+      };
+    }
+    case 'shrug': {
+      const shrugLift = lerp(0, -6.5, actionT);
+      return {
+        torsoDy: breath * 0.6 + shrugLift * 0.4,
+        headDy: headBreath + shrugLift * 0.2,
+        headRotate: lerp(0, -5.0, actionT) + Math.sin(beatFrame * 0.1) * 1.5,
+        leftLeg: NEUTRAL_LEFT_LEG,
+        rightLeg: NEUTRAL_RIGHT_LEG,
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -56, -172 + shrugLift, -78, -192 + shrugLift], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -172 + shrugLift, 78, -192 + shrugLift], actionT),
+      };
+    }
+    case 'facepalm': {
+      const sigh = Math.sin(beatFrame * 0.11) * 2.5;
+      return {
+        torsoRotate: lerp(0, -3.5, actionT),
+        torsoDy: breath * 0.5 + 3.0 * actionT,
+        headDx: lerp(0, 4.0, actionT),
+        headDy: lerp(0, 8.0, actionT) + sigh * 0.5,
+        headRotate: lerp(0, 12.0, actionT),
+        eyeOffsetX: 2.0,
+        leftLeg: NEUTRAL_LEFT_LEG,
+        rightLeg: NEUTRAL_RIGHT_LEG,
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -38, -152, -32, -112], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -214, 18, -254], actionT),
+        outlineRightArm: actionT > 0.35,
+        eyesClosed: actionT > 0.55,
+      };
+    }
+    case 'celebrate': {
+      const jump = Math.abs(Math.sin(beatFrame * 0.26)) * -10.0 * actionT;
+      const sway = Math.sin(beatFrame * 0.26) * 5.0 * actionT;
+      return {
+        torsoRotate: sway,
+        torsoDy: jump,
+        headDy: jump * 0.35,
+        headRotate: -sway * 0.6,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -30, -14], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 30, -14], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -66, -226, -72 + sway * 0.4, -276], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 66, -226, 72 + sway * 0.4, -276], actionT),
+      };
+    }
+    case 'shield_pose': {
+      return {
+        torsoRotate: lerp(0, -4.0, actionT),
+        torsoDy: breath * 0.5,
+        headDy: headBreath,
+        eyeOffsetX: lerp(0, 5.0, actionT),
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -28, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 28, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -34, -152, 8, -144], actionT),
+        // Raised stop/boundary palm in front
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -182, 72, -214], actionT),
+        outlineLeftArm: actionT > 0.35,
+      };
+    }
+    case 'argue': {
+      const shake = Math.sin(beatFrame * 0.48) * 11;
+      const lean = 8.5 + Math.sin(beatFrame * 0.24) * 3.5;
+      return {
+        torsoRotate: lerp(0, lean, actionT),
+        torsoDy: breath * 0.5 - Math.abs(Math.sin(beatFrame * 0.36)) * 2.5,
+        headDx: lerp(0, 4.0, actionT),
+        headDy: Math.sin(beatFrame * 0.42) * 2.2,
+        headRotate: Math.sin(beatFrame * 0.32) * 4.0,
+        eyeOffsetX: lerp(0, 6.0, actionT),
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -30, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 30, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -48, -168, -68 + shake * 0.4, -196 - shake * 0.5], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 62, -182, 98 + shake * 0.45, -204 + shake], actionT),
+        forceTalking: true,
+      };
+    }
+    case 'punch': {
+      // Controlled cinematic sequence: wind-up (0..10), crisp jab (10..17), hold & reset (17..45 loop)
+      const phase = beatFrame % 42;
+      let jabT = 0;
+      let recoil = 0;
+      if (phase < 10) {
+        recoil = easeOut(phase / 10);
+      } else if (phase < 16) {
+        jabT = easeOut((phase - 10) / 6);
+        recoil = 1 - jabT;
+      } else if (phase < 24) {
+        jabT = 1;
+      } else {
+        jabT = 1 - easeOut((phase - 24) / 18);
+      }
+      const fwd = jabT * 24 - recoil * 10;
+      return {
+        torsoRotate: lerp(0, 12.5, jabT) - recoil * 7.5,
+        torsoDx: fwd * 0.45,
+        torsoDy: 2.0,
+        headDx: fwd * 0.3,
+        headDy: 1.5,
+        eyeOffsetX: 6.5,
+        leftLeg: [-15, -114, -34, -11],
+        rightLeg: [15, -114, 34, -11],
+        // Defensive guard arm tucked near chin
+        leftArm: [-22, -196, -24, -158, 12, -202],
+        // Striking arm pulls back then snaps forward cleanly
+        rightArm: [
+          22,
+          -196,
+          lerp(18, 68, jabT) - recoil * 22,
+          lerp(-186, -194, jabT),
+          lerp(24, 122, jabT) - recoil * 34,
+          lerp(-190, -196, jabT),
+        ],
+        outlineLeftArm: true,
+      };
+    }
+    case 'hug': {
+      const sway = Math.sin(beatFrame * 0.1) * 2.0;
+      return {
+        torsoRotate: lerp(0, 7.5, actionT) + sway,
+        torsoDy: breath * 0.65,
+        headDx: lerp(0, 5.0, actionT),
+        headDy: lerp(0, 2.0, actionT) + headBreath,
+        headRotate: lerp(0, 8.0, actionT) + sway * 0.7,
+        eyeOffsetX: 5.0,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -22, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], actionT),
+        // Both arms reach warmly forward around the partner
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, 10, -172, 54, -168], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -182, 80, -188], actionT),
+        outlineLeftArm: actionT > 0.35,
+        eyesClosed: actionT > 0.45,
+      };
+    }
+    case 'kiss': {
+      const leanT = easeOut((beatFrame - 4) / 16);
+      const breathSmall = Math.sin(beatFrame * 0.09) * 1.2;
+      return {
+        torsoRotate: lerp(0, 9.5, leanT),
+        torsoDy: breathSmall,
+        headDx: lerp(0, 8.0, leanT),
+        headDy: lerp(0, 3.0, leanT) + breathSmall * 0.4,
+        headRotate: lerp(0, 9.0, leanT),
+        eyeOffsetX: 6.0,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -22, -11], leanT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], leanT),
+        // Gentle tender hand reaching up toward partner's shoulder/cheek
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -34, -152, -26, -112], leanT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 52, -184, 68, -214], leanT),
+        eyesClosed: leanT > 0.4,
+      };
+    }
     case 'idle':
     default: {
       const sway = Math.sin(beatFrame * 0.08) * 1.8;
@@ -254,4 +477,25 @@ export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeo
       };
     }
   }
+}
+
+/**
+ * True when a pose has an intrinsic forward direction (+X = toward partner), so
+ * a figure placed on the right slot mirrors horizontally to face the left partner.
+ */
+export function poseShouldMirrorOnRight(pose: PoseName): boolean {
+  return (
+    pose === 'point' ||
+    pose === 'lean_in' ||
+    pose === 'walk_away' ||
+    pose === 'walk_toward' ||
+    pose === 'talk' ||
+    pose === 'listen' ||
+    pose === 'wave' ||
+    pose === 'shield_pose' ||
+    pose === 'argue' ||
+    pose === 'punch' ||
+    pose === 'hug' ||
+    pose === 'kiss'
+  );
 }
