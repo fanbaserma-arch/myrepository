@@ -5,7 +5,7 @@ import test from 'node:test';
 import { computeArticulatedLegJoints, getPoseGeometry } from './poses';
 import { computeStageFrame } from './stageLayout';
 import { THUMBNAIL_ACCENTS } from './thumbnailGenerator';
-import { buildSceneTimeline, splitScriptToBeats } from './timeline';
+import { buildSceneTimeline, splitScriptToBeats, writeGrammaticalSceneHeadline } from './timeline';
 import { ALLOWED_POSES, ALLOWED_SCENIC_ACTIONS } from './types';
 
 const ALLOWED_HEX = new Set(['#F4E34A', '#FFFFFF', '#07080C', '#181818', '#262626', '#000000']);
@@ -195,3 +195,99 @@ test('Behavioral phrase matcher assigns exaggerated visual actions and scenic pr
     assert.ok(stage.figures.length >= 1);
   }
 });
+
+test('Scene headlines derive from actual script content instead of READ THE ROOM or AVOID THIS TRAP', () => {
+  const customLines: Array<[string, RegExp]> = [
+    ['Stop even en kijk naar je eigen reactie terwijl de ander terugdeinst.', /REACTIE|TERUGDEINST|KIJK/i],
+    ['Afval op straat gooien uit onverantwoordelijkheid.', /ONVERANTWOORD|AFVAL/i],
+    ['Mensen vergeten altijd kleine signalen op te merken.', /KLEINE SIGNALEN|VERGETEN|SIGNALEN/i],
+    ['Always watch how someone treats strangers at dinner.', /TREATS STRANGERS|ALWAYS WATCH|DINNER/i],
+    ['Hij verbergt zijn fouten achter een mooie glimlach.', /MOOIE GLIMLACH|ZIJN FOUTEN|VERBERGT/i],
+  ];
+
+  for (const [line, expectedWordRe] of customLines) {
+    const headline = writeGrammaticalSceneHeadline(line, 'warning', 'tense');
+    assert.doesNotMatch(headline, /READ THE ROOM|AVOID THIS TRAP|HOUD DE REGIE|PAS OP HIERMEE/);
+    assert.match(headline, expectedWordRe, `Headline "${headline}" should reflect sentence "${line}"`);
+    const words = headline.split(/\s+/).filter(Boolean);
+    assert.ok(words.length >= 2 && words.length <= 5, `Headline "${headline}" should be 2-5 words`);
+  }
+
+  const beats = splitScriptToBeats(
+    'Mensen vergeten altijd kleine signalen op te merken. Hij verbergt zijn fouten achter een mooie glimlach.',
+  );
+  for (const beat of beats) {
+    if (beat.title) {
+      assert.doesNotMatch(beat.title, /READ THE ROOM|AVOID THIS TRAP/);
+    }
+  }
+});
+
+test('Door slams and openings match reliably, render a visible scenic door prop, and place partner on outside right', () => {
+  const slamScript = 'Hij gooit keihard de deur dicht voor haar neus. Bij het dichtgooien van de deur valt alles stil.';
+  const slamBeats = splitScriptToBeats(slamScript);
+  assert.ok(slamBeats.length >= 2);
+  for (const b of slamBeats) {
+    assert.ok(
+      b.figures.some((f) => f.pose === 'door_slam'),
+      `Expected door_slam pose for "${b.say}", got ${b.figures.map((f) => f.pose).join(',')}`,
+    );
+    assert.ok(b.figures.length === 2, `Expected 2 figures on door_slam beat "${b.say}"`);
+  }
+
+  const slamTl = buildSceneTimeline(slamBeats, 'normaal');
+  const slamStage = computeStageFrame('9:16', slamTl, 18);
+  assert.equal(slamStage.scenicProp?.kind, 'door_closed');
+  assert.equal(slamStage.figures.length, 2);
+  assert.ok(slamStage.figures[0].x < slamStage.scenicProp.x, 'Door slammer should stand left of the door');
+  assert.ok(slamStage.figures[1].x > slamStage.scenicProp.x, 'Locked-out partner should stand outside right of the door');
+
+  const openBeats = splitScriptToBeats('Zij doet de deur open voor een nieuw begin.');
+  assert.ok(openBeats[0]?.figures.some((f) => f.pose === 'open_door'));
+  const openStage = computeStageFrame('9:16', buildSceneTimeline(openBeats, 'normaal'), 18);
+  assert.equal(openStage.scenicProp?.kind, 'door_open');
+  assert.notEqual(openStage.camera, 'overhead');
+  assert.notEqual(openStage.camera, 'close_up_eyes');
+});
+
+test('Solo punch and walk_and_punch automatically spawn an opponent and impact ring in computeStageFrame', () => {
+  for (const punchPose of ['punch', 'walk_and_punch'] as const) {
+    const manualBeats = [
+      {
+        say: 'Hij haalt uit met een vuist.',
+        title: 'STOP DIT GEWELD',
+        figures: [{ who: 'a' as const, pose: punchPose, at: 'center' as const, emotion: 'angry' as const }],
+      },
+    ];
+    const tl = buildSceneTimeline(manualBeats, 'normaal');
+    const impactFrame = punchPose === 'walk_and_punch' ? 38 : 16;
+    const stage = computeStageFrame('9:16', tl, impactFrame);
+    assert.equal(stage.figures.length, 2, `${punchPose} must render two fighting figures`);
+    assert.equal(stage.figures[1].fig.pose, 'fall_shock');
+    assert.ok(stage.figures[0].facing !== stage.figures[1].facing, 'Fighters should face each other');
+    assert.equal(stage.interactionEffect?.kind, 'impact_ring');
+  }
+});
+
+test('Multi-situation script chooses varied poses and camera angles instead of repeating the same defaults', () => {
+  const richScript = [
+    'Hij haalt keihard uit met zijn vuist.',
+    'Ze draait zich walgend om en zet een grens.',
+    'Daarna gooit hij woedend de deur dicht.',
+    'Soms moet je even stoppen en tot tien tellen.',
+    'Wie echte discipline toont loopt zelf de trap op.',
+    'Uiteindelijk kijkt ze ontspannen met liefde in haar ogen.',
+  ].join(' ');
+  const beats = splitScriptToBeats(richScript);
+  assert.ok(beats.length >= 6);
+
+  const primaryPoses = beats.map((b) => b.figures[0]?.pose);
+  assert.ok(new Set(primaryPoses).size >= 5, `Expected at least 5 distinct poses, got: ${primaryPoses.join(', ')}`);
+  for (let i = 1; i < primaryPoses.length; i++) {
+    assert.notEqual(primaryPoses[i], primaryPoses[i - 1], `Adjacent beats ${i - 1} and ${i} repeated pose ${primaryPoses[i]}`);
+  }
+
+  const cameras = new Set(beats.map((b) => b.camera ?? 'normal'));
+  assert.ok(cameras.size >= 2, `Expected varied camera angles, got: ${[...cameras].join(', ')}`);
+});
+

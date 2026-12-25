@@ -176,7 +176,10 @@ export function loadLocalVideos(ownerId: string): ExplainerVideoRow[] {
     const raw = localStorage.getItem(storageKey(ownerId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ExplainerVideoRow[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (r): r is ExplainerVideoRow => Boolean(r && typeof r === 'object' && typeof r.id === 'string'),
+    );
   } catch {
     return [];
   }

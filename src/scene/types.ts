@@ -153,6 +153,7 @@ export type FigureFx = (typeof ALLOWED_FIGURE_FX)[number];
 export type ScenicAction = (typeof ALLOWED_SCENIC_ACTIONS)[number];
 export type SpeechBubbleStyle = 'normal' | 'shout' | 'question' | 'check';
 export type CharacterAccessory = 'yellow_scarf' | 'plain';
+export type FigureGender = 'neutral' | 'girl' | 'boy';
 export type BarrierState = 'none' | 'growing' | 'tall' | 'cracking' | 'breaking' | 'gone';
 export type ContrastTone = 'none' | 'wrong' | 'pause' | 'right';
 export type RoomSetting = 'none' | 'conversation_room';
@@ -192,6 +193,10 @@ export interface BeatFigure {
   scale?: number;
   /** Expressive human-like effect (steam, dragon shout, love hearts, etc.) */
   fx?: FigureFx;
+  /** Gender presentation: 'girl' displays long hair and a flared skirt */
+  gender?: FigureGender;
+  /** Explicit protagonist flag (defaults to true for Figure A, rendered in signature yellow) */
+  isMain?: boolean;
 }
 
 export interface BeatSpeechBubble {

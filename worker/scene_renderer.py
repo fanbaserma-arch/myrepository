@@ -2971,34 +2971,99 @@ class FastStageRenderer:
 
         if kind in ("door_closed", "door_open"):
             is_open = kind == "door_open"
-            bw = int(round(180 * sc))
-            bh = int(round(380 * sc))
+            p = max(0.0, min(1.0, prog))
+            bw = int(round(280 * sc))
+            bh = int(round(430 * sc))
             ov = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
             dr = ImageDraw.Draw(ov)
             ox = bw / 2.0
-            oy = bh - 12.0 * sc
+            oy = bh - 62.0 * sc
+            _draw_thick_round_segment(dr, (ox - 92 * sc, oy), (ox + 92 * sc, oy), max(2.0, 5 * sc), (255, 255, 255, 145))
+            frame_fill = (*ACCENT_RGB, 50) if is_open else (7, 8, 12, 255)
             dr.rounded_rectangle(
-                (ox - 64 * sc, oy - 340 * sc, ox + 64 * sc, oy),
-                radius=8 * sc,
-                fill=(*ACCENT_RGB, 16),
+                (ox - 68 * sc, oy - 346 * sc, ox + 68 * sc, oy),
+                radius=max(2, int(round(8 * sc))),
+                fill=frame_fill,
                 outline=(*ACCENT_RGB, 255),
                 width=max(2, int(round(6 * sc))),
             )
-            leaf_w = max(24.0, 112.0 * (1.0 - prog * 0.72)) if is_open else 112.0
+            if is_open:
+                dr.polygon(
+                    [(ox - 60 * sc, oy), (ox + 60 * sc, oy), (ox + 132 * sc, oy + 54 * sc), (ox - 96 * sc, oy + 54 * sc)],
+                    fill=(*ACCENT_RGB, 48),
+                )
             dr.rounded_rectangle(
-                (ox - 56 * sc, oy - 332 * sc, ox + (-56 + leaf_w) * sc, oy - 2 * sc),
-                radius=4 * sc,
-                fill=((*ACCENT_RGB, 42) if is_open else (255, 255, 255, 32)),
+                (ox - 60 * sc, oy - 338 * sc, ox + 60 * sc, oy - 2 * sc),
+                radius=max(2, int(round(4 * sc))),
                 outline=(255, 255, 255, 255),
-                width=max(2, int(round(4 * sc))),
+                width=max(2, int(round(3 * sc))),
             )
-            kx = ox + (-56 + leaf_w - 18) * sc
-            ky = oy - 160 * sc
-            dr.ellipse((kx - 7 * sc, ky - 7 * sc, kx + 7 * sc, ky + 7 * sc), fill=(*ACCENT_RGB, 255))
+            if is_open:
+                swing = 0.25 + p * 0.60
+                leaf_w = max(44.0, 116.0 * (1.0 - swing * 0.56))
+                skew = swing * 24.0
+                hx = ox - 58.0 * sc
+                kx_top = hx + leaf_w * sc
+                leaf_poly = [
+                    (hx, oy - 334 * sc),
+                    (kx_top, oy - (334 - skew * 0.55) * sc),
+                    (kx_top, oy - (2 + skew * 0.85) * sc),
+                    (hx, oy - 2 * sc),
+                ]
+                dr.polygon(leaf_poly, fill=(38, 38, 38, 255))
+                _draw_thick_round_polyline(dr, leaf_poly + [leaf_poly[0]], max(2.0, 5 * sc), (255, 255, 255, 255))
+                pan_poly = [
+                    (hx + leaf_w * 0.22 * sc, oy - (304 - skew * 0.14) * sc),
+                    (hx + leaf_w * 0.78 * sc, oy - (304 - skew * 0.42) * sc),
+                    (hx + leaf_w * 0.78 * sc, oy - (192 - skew * 0.18) * sc),
+                    (hx + leaf_w * 0.22 * sc, oy - 192 * sc),
+                ]
+                _draw_thick_round_polyline(dr, pan_poly + [pan_poly[0]], max(1.5, 2.5 * sc), (255, 255, 255, 145))
+                kx = hx + leaf_w * 0.78 * sc
+                ky = oy - (158 + skew * 0.2) * sc
+                dr.ellipse((kx - 7.5 * sc, ky - 7.5 * sc, kx + 7.5 * sc, ky + 7.5 * sc), fill=(*ACCENT_RGB, 255))
+            else:
+                rattle = math.sin(lf * 2.4) * 2.5 if (p > 0.78 and lf < 26) else 0.0
+                ajar_f = (1.0 - p / 0.78) if p < 0.78 else 0.0
+                leaf_w = max(58.0, 116.0 * (1.0 - ajar_f * 0.46))
+                leaf_left = ox + (-58.0 + rattle) * sc
+                dr.rounded_rectangle(
+                    (leaf_left, oy - 336 * sc, leaf_left + leaf_w * sc, oy - 2 * sc),
+                    radius=max(2, int(round(4 * sc))),
+                    fill=(38, 38, 38, 255),
+                    outline=(255, 255, 255, 255),
+                    width=max(2, int(round(5 * sc))),
+                )
+                pan_m = max(8.0, leaf_w * 0.16)
+                pan_w = max(18.0, leaf_w - pan_m * 2.0)
+                dr.rounded_rectangle(
+                    (leaf_left + pan_m * sc, oy - 310 * sc, leaf_left + (pan_m + pan_w) * sc, oy - 192 * sc),
+                    radius=max(1, int(round(3 * sc))),
+                    fill=(24, 24, 24, 255),
+                    outline=(255, 255, 255, 175),
+                    width=max(1, int(round(3 * sc))),
+                )
+                dr.rounded_rectangle(
+                    (leaf_left + pan_m * sc, oy - 138 * sc, leaf_left + (pan_m + pan_w) * sc, oy - 26 * sc),
+                    radius=max(1, int(round(3 * sc))),
+                    fill=(24, 24, 24, 255),
+                    outline=(255, 255, 255, 175),
+                    width=max(1, int(round(3 * sc))),
+                )
+                dr.rectangle((leaf_left - 3 * sc, oy - 290 * sc, leaf_left + 4 * sc, oy - 266 * sc), fill=(*ACCENT_RGB, 255))
+                dr.rectangle((leaf_left - 3 * sc, oy - 95 * sc, leaf_left + 4 * sc, oy - 71 * sc), fill=(*ACCENT_RGB, 255))
+                kx = leaf_left + (leaf_w - max(14.0, leaf_w * 0.2)) * sc
+                ky = oy - 162 * sc
+                dr.ellipse((kx - 7.5 * sc, ky - 7.5 * sc, kx + 7.5 * sc, ky + 7.5 * sc), fill=(*ACCENT_RGB, 255))
+                _draw_thick_round_segment(dr, (kx, ky), (kx - 18 * sc, ky), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
+                if ajar_f <= 0.08:
+                    _draw_thick_round_segment(dr, (ox + 74 * sc, oy - 224 * sc), (ox + 98 * sc, oy - 242 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
+                    _draw_thick_round_segment(dr, (ox + 76 * sc, oy - 168 * sc), (ox + 106 * sc, oy - 168 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
+                    _draw_thick_round_segment(dr, (ox + 74 * sc, oy - 112 * sc), (ox + 98 * sc, oy - 94 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "stairs":
-            bw = int(round(420 * sc))
-            bh = int(round(240 * sc))
+            bw = int(round(430 * sc))
+            bh = int(round(280 * sc))
             ov = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
             dr = ImageDraw.Draw(ov)
             ox = 20.0 * sc
@@ -3010,25 +3075,42 @@ class FastStageRenderer:
                 pts.append((sx, sy - 48.0 * sc))
                 pts.append((sx + 95.0 * sc, sy - 48.0 * sc))
             pts.append((ox + 380.0 * sc, oy))
-            dr.polygon(pts, fill=(*ACCENT_RGB, 22))
+            dr.polygon(pts, fill=(24, 24, 24, 255))
             _draw_thick_round_polyline(dr, pts + [pts[0]], max(2.0, 6.0 * sc), (*ACCENT_RGB, 255))
+            for i in range(4):
+                sx = ox + i * 95.0 * sc
+                top_y = oy - (i + 1) * 48.0 * sc
+                _draw_thick_round_segment(dr, (sx + 4 * sc, top_y), (sx + 92 * sc, top_y), max(2.0, 5 * sc), (255, 255, 255, 255))
+            _draw_thick_round_segment(dr, (ox + 24 * sc, oy - 48 * sc), (ox + 24 * sc, oy - 108 * sc), max(2.0, 5 * sc), (255, 255, 255, 255))
+            _draw_thick_round_segment(dr, (ox + 335 * sc, oy - 192 * sc), (ox + 335 * sc, oy - 252 * sc), max(2.0, 5 * sc), (255, 255, 255, 255))
+            _draw_thick_round_segment(dr, (ox + 24 * sc, oy - 108 * sc), (ox + 335 * sc, oy - 252 * sc), max(2.0, 5 * sc), (255, 255, 255, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "bench":
-            bw = int(round(160 * sc))
-            bh = int(round(110 * sc))
+            bw = int(round(180 * sc))
+            bh = int(round(150 * sc))
             ov = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
             dr = ImageDraw.Draw(ov)
             ox = bw / 2.0
             oy = bh - 10.0 * sc
             dr.rounded_rectangle(
-                (ox - 56 * sc, oy - 78 * sc, ox + 56 * sc, oy - 62 * sc),
-                radius=6 * sc,
-                fill=(*ACCENT_RGB, 28),
-                outline=(255, 255, 255, 180),
-                width=max(2, int(round(4 * sc))),
+                (ox - 64 * sc, oy - 128 * sc, ox + 64 * sc, oy - 110 * sc),
+                radius=max(2, int(round(5 * sc))),
+                fill=(24, 24, 24, 255),
+                outline=(255, 255, 255, 255),
+                width=max(2, int(round(4.5 * sc))),
             )
-            _draw_thick_round_segment(dr, (ox - 40 * sc, oy - 62 * sc), (ox - 40 * sc, oy), max(2.0, 5.0 * sc), (255, 255, 255, 180))
-            _draw_thick_round_segment(dr, (ox + 40 * sc, oy - 62 * sc), (ox + 40 * sc, oy), max(2.0, 5.0 * sc), (255, 255, 255, 180))
+            _draw_thick_round_segment(dr, (ox - 48 * sc, oy - 110 * sc), (ox - 48 * sc, oy - 78 * sc), max(2.0, 4.5 * sc), (255, 255, 255, 255))
+            _draw_thick_round_segment(dr, (ox + 48 * sc, oy - 110 * sc), (ox + 48 * sc, oy - 78 * sc), max(2.0, 4.5 * sc), (255, 255, 255, 255))
+            dr.rounded_rectangle(
+                (ox - 70 * sc, oy - 78 * sc, ox + 70 * sc, oy - 60 * sc),
+                radius=max(2, int(round(6 * sc))),
+                fill=(38, 38, 38, 255),
+                outline=(255, 255, 255, 255),
+                width=max(2, int(round(4.5 * sc))),
+            )
+            _draw_thick_round_segment(dr, (ox - 62 * sc, oy - 74 * sc), (ox + 62 * sc, oy - 74 * sc), max(1.5, 3 * sc), (*ACCENT_RGB, 255))
+            _draw_thick_round_segment(dr, (ox - 48 * sc, oy - 60 * sc), (ox - 48 * sc, oy), max(2.0, 6 * sc), (255, 255, 255, 255))
+            _draw_thick_round_segment(dr, (ox + 48 * sc, oy - 60 * sc), (ox + 48 * sc, oy), max(2.0, 6 * sc), (255, 255, 255, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "table_group":
             bw = max(64, int(round(500 * sc)))
@@ -3345,7 +3427,33 @@ class FastStageRenderer:
         beat_idx, beat, local_frame = find_beat_at_frame(self.items, frame_idx)
         beat_item = self.items[beat_idx] if self.items else None
         beat_dur_frames = max(1, (beat_item["end_frame"] - beat_item["start_frame"])) if beat_item else 60
-        figs = beat.get("figures") or []
+        raw_figs = list(beat.get("figures") or [])
+        if len(raw_figs) == 1:
+            f0 = dict(raw_figs[0])
+            p0 = sanitize_pose(f0.get("pose"))
+            partner_map = {
+                "punch": ("fall_shock", "shocked", None),
+                "walk_and_punch": ("fall_shock", "shocked", None),
+                "hug": ("hug", "happy", None),
+                "kiss": ("kiss", "in_love", None),
+                "argue": ("argue", "angry", None),
+                "whisper": ("listen", "curious", None),
+                "pull_strings": ("cower_small", "anxious", 0.76),
+                "gossip_whisper": ("turn_away", "sad", None),
+                "door_slam": ("step_back", "shocked", None),
+            }
+            if p0 in partner_map:
+                p_pose, p_emo, p_scale = partner_map[p0]
+                partner_at = "left" if f0.get("at") == "right" else "right"
+                f0["at"] = "right" if f0.get("at") == "right" else "left"
+                p_fig: Dict[str, Any] = {"who": "b", "pose": p_pose, "at": partner_at, "emotion": p_emo}
+                if p_scale is not None:
+                    p_fig["scale"] = p_scale
+                figs = [f0, p_fig]
+            else:
+                figs = raw_figs
+        else:
+            figs = raw_figs
         same_at = len(figs) == 2 and figs[0].get("at") == figs[1].get("at")
         dlg = detect_dialogue_info(beat)
 
@@ -3358,7 +3466,7 @@ class FastStageRenderer:
         is_walk_punch_pair = is_pair and ("walk_and_punch" in poses_set)
         is_punch_pair = is_pair and ("punch" in poses_set or is_walk_punch_pair)
         is_argue_pair = is_pair and ("argue" in poses_set or "shout" in poses_set)
-        camera = sanitize_camera(beat.get("camera"))
+        raw_camera = sanitize_camera(beat.get("camera"))
         raw_bubbles = beat.get("speechBubbles")
         active_bubbles: List[Dict[str, Any]] = []
         if isinstance(raw_bubbles, list) and len(raw_bubbles) > 0:
@@ -3388,6 +3496,19 @@ class FastStageRenderer:
         requested_scenic = sanitize_scenic_action(beat.get("scenicAction"))
         is_table_group_scene = requested_scenic == "table_group"
         is_pedestal_scene = requested_scenic == "pedestal" or has_brag_tall
+        has_any_scenic_scene = (
+            requested_scenic != "none"
+            or has_door_slam
+            or has_open_door
+            or has_climb_stairs
+            or has_sit_think
+            or has_litter_trash
+            or has_scroll_phone
+            or has_pull_strings
+            or has_brag_tall
+            or has_gossip_whisper
+        )
+        camera = "normal" if (has_any_scenic_scene and raw_camera in ("overhead", "close_up_eyes")) else raw_camera
 
         approach_p = _ease_out_cubic(min(1.0, local_frame / 38.0))
         punch_phase = max(0, local_frame - 26) if is_walk_punch_pair else (local_frame % 42)
@@ -3475,9 +3596,9 @@ class FastStageRenderer:
                 fx = start_x + (end_x - start_x) * climb_t
                 fy -= rise * climb_t
             elif pose in ("door_slam", "open_door"):
-                fx = self.width * (0.44 if self.is_vertical else 0.46)
+                fx = self.width * (0.36 if self.is_vertical else 0.40)
             elif has_door_slam or has_open_door:
-                fx = self.width * (0.19 if self.is_vertical else 0.24)
+                fx = self.width * (0.83 if self.is_vertical else 0.76)
             elif is_table_group_scene and fig.get("who") != "b":
                 fx = self.width * (0.24 if self.is_vertical else 0.28)
             elif has_litter_trash and len(figs) == 1:
@@ -3497,7 +3618,12 @@ class FastStageRenderer:
             if camera == "overhead":
                 fig_mult *= 0.96
             sc = base_sc * fig_mult
-            facing = -1 if (is_right_side and pose_should_mirror_on_right(pose)) else 1
+            if (has_door_slam or has_open_door) and pose not in ("door_slam", "open_door"):
+                facing = -1
+            elif pose in ("door_slam", "open_door"):
+                facing = 1
+            else:
+                facing = -1 if (is_right_side and pose_should_mirror_on_right(pose)) else 1
             if is_pair:
                 bias = 3.5 if facing == -1 else (3.5 if is_left_side else -3.5)
             else:
@@ -3616,18 +3742,20 @@ class FastStageRenderer:
         elif has_door_slam:
             self._draw_scenic_prop_onto(frame_u8, {
                 "kind": "door_closed",
-                "x": self.width * (0.66 if self.is_vertical else 0.57),
+                "x": self.width * (0.60 if self.is_vertical else 0.56),
                 "y": self.floor_y,
                 "scale": 1.55 if self.is_vertical else 1.25,
                 "progress": _ease_out_cubic(min(1.0, local_frame / 16.0)),
+                "localFrame": local_frame,
             })
         elif has_open_door:
             self._draw_scenic_prop_onto(frame_u8, {
                 "kind": "door_open",
-                "x": self.width * (0.66 if self.is_vertical else 0.57),
+                "x": self.width * (0.60 if self.is_vertical else 0.56),
                 "y": self.floor_y,
                 "scale": 1.55 if self.is_vertical else 1.25,
                 "progress": _ease_out_cubic(min(1.0, local_frame / 22.0)),
+                "localFrame": local_frame,
             })
         elif has_climb_stairs:
             self._draw_scenic_prop_onto(frame_u8, {
@@ -3636,6 +3764,7 @@ class FastStageRenderer:
                 "y": self.floor_y,
                 "scale": 1.10 if self.is_vertical else 0.96,
                 "progress": 1.0,
+                "localFrame": local_frame,
             })
         elif has_sit_think:
             sitter = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "sit_think"), fig_positions[0] if fig_positions else None)
@@ -3645,6 +3774,7 @@ class FastStageRenderer:
                 "y": self.floor_y,
                 "scale": 1.50 if self.is_vertical else 1.25,
                 "progress": 1.0,
+                "localFrame": local_frame,
             })
 
         self._draw_arrow_onto(frame_u8, beat, fig_positions, local_frame)
@@ -3732,7 +3862,7 @@ class FastStageRenderer:
             self._draw_interaction_effect_onto(
                 frame_u8,
                 "impact_ring",
-                self.width * (0.65 if self.is_vertical else 0.56),
+                self.width * (0.60 if self.is_vertical else 0.56),
                 1040.0 if self.is_vertical else 600.0,
                 (1.0 if self.is_vertical else 0.85) * (0.65 + (1.0 - door_slam_impact) * 0.80),
                 door_slam_impact * 0.85,

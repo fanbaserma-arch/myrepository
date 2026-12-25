@@ -19,6 +19,7 @@ import {
   ContrastTone,
   FigureAt,
   FigureFx,
+  FigureGender,
   HandShape,
   RoomSetting,
   SceneLighting,
@@ -26,6 +27,9 @@ import {
   SpeechBubbleStyle,
   VideoFormat,
 } from './types';
+
+const GIRL_CONTEXT_RE = /\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b/i;
+const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt|verliefd|in\s+love)\b/i;
 
 const POSE_TRANSITION_FRAMES = 10;
 
@@ -219,6 +223,8 @@ export interface ComputedFigure {
   leftHand: HandShape;
   rightHand: HandShape;
   geo: PoseGeometry;
+  isMain: boolean;
+  gender: FigureGender;
 }
 
 export interface ComputedInteractionEffect {
@@ -311,6 +317,35 @@ export interface ComputedStageFrame {
   titleAnim: { scale: number; opacity: number };
 }
 
+export function ensureInteractivePartner(rawFigures: BeatFigure[]): BeatFigure[] {
+  if (rawFigures.length !== 1) return rawFigures;
+  const f0 = rawFigures[0];
+  const partnerAt: FigureAt = f0.at === 'right' ? 'left' : 'right';
+  const mainAt: FigureAt = f0.at === 'right' ? 'right' : 'left';
+  const makeMain = (): BeatFigure => ({ ...f0, at: mainAt });
+  switch (f0.pose) {
+    case 'punch':
+    case 'walk_and_punch':
+      return [makeMain(), { who: 'b', pose: 'fall_shock', at: partnerAt, emotion: 'shocked' }];
+    case 'hug':
+      return [makeMain(), { who: 'b', pose: 'hug', at: partnerAt, emotion: 'happy' }];
+    case 'kiss':
+      return [makeMain(), { who: 'b', pose: 'kiss', at: partnerAt, emotion: 'in_love' }];
+    case 'argue':
+      return [makeMain(), { who: 'b', pose: 'argue', at: partnerAt, emotion: 'angry' }];
+    case 'whisper':
+      return [makeMain(), { who: 'b', pose: 'listen', at: partnerAt, emotion: 'curious' }];
+    case 'pull_strings':
+      return [makeMain(), { who: 'b', pose: 'cower_small', at: partnerAt, emotion: 'anxious', scale: 0.76 }];
+    case 'gossip_whisper':
+      return [makeMain(), { who: 'b', pose: 'turn_away', at: partnerAt, emotion: 'sad' }];
+    case 'door_slam':
+      return [makeMain(), { who: 'b', pose: 'step_back', at: partnerAt, emotion: 'shocked' }];
+    default:
+      return rawFigures;
+  }
+}
+
 export function computeStageFrame(
   format: VideoFormat,
   timeline: SceneTimeline,
@@ -324,7 +359,7 @@ export function computeStageFrame(
   const beat = active?.item.beat ?? null;
   const localFrame = active?.localFrame ?? 0;
 
-  const rawFigures = beat?.figures ?? [];
+  const rawFigures = ensureInteractivePartner(beat?.figures ?? []);
   const sameAt = rawFigures.length === 2 && rawFigures[0].at === rawFigures[1].at;
 
   const activeBeatIndex = active?.item.index ?? 0;
@@ -333,7 +368,7 @@ export function computeStageFrame(
   // Keep every scene crisp & readable — zero dark fade-in on frame 0, minimal crisp transition after
   const figOpacity = isFirstBeat ? 1 : 0.86 + slideProgress * 0.14;
   const dlg = detectDialogueInfo(beat);
-  const camera: BeatCamera = sanitizeCamera(beat?.camera);
+  const rawCamera: BeatCamera = sanitizeCamera(beat?.camera);
 
   const isPair = rawFigures.length === 2;
   const posesSet = new Set(rawFigures.map((f) => f.pose));
@@ -362,6 +397,19 @@ export function computeStageFrame(
       : 'none';
   const isTableGroupScene = requestedScenic === 'table_group';
   const isPedestalScene = requestedScenic === 'pedestal' || hasBragTall;
+  const hasAnyScenicScene =
+    requestedScenic !== 'none' ||
+    hasDoorSlam ||
+    hasOpenDoor ||
+    hasClimbStairs ||
+    hasSitThink ||
+    hasLitterTrash ||
+    hasScrollPhone ||
+    hasPullStrings ||
+    hasBragTall ||
+    hasGossipWhisper;
+  const camera: BeatCamera =
+    hasAnyScenicScene && (rawCamera === 'overhead' || rawCamera === 'close_up_eyes') ? 'normal' : rawCamera;
 
   const approachProgress = easeOutCubic(Math.min(1, localFrame / 38));
   const punchPhase = isWalkPunchPair ? Math.max(0, localFrame - 26) : localFrame % 42;
@@ -464,9 +512,9 @@ export function computeStageFrame(
       fx = startX + (endX - startX) * climbT;
       fy -= rise * climbT;
     } else if (fig.pose === 'door_slam' || fig.pose === 'open_door') {
-      fx = isVertical ? width * 0.44 : width * 0.46;
+      fx = isVertical ? width * 0.36 : width * 0.40;
     } else if (hasDoorSlam || hasOpenDoor) {
-      fx = isVertical ? width * 0.19 : width * 0.24;
+      fx = isVertical ? width * 0.83 : width * 0.76;
     } else if (isTableGroupScene && fig.who === 'a') {
       fx = isVertical ? width * 0.24 : width * 0.28;
     } else if (hasLitterTrash && rawFigures.length === 1) {
@@ -486,7 +534,14 @@ export function computeStageFrame(
     }
     const overheadMult = camera === 'overhead' ? 0.96 : 1;
     const scale = baseScale * sizeMult * overheadMult;
-    const facing: 1 | -1 = isRightSide && poseShouldMirrorOnRight(fig.pose) ? -1 : 1;
+    const facing: 1 | -1 =
+      (hasDoorSlam || hasOpenDoor) && fig.pose !== 'door_slam' && fig.pose !== 'open_door'
+        ? -1
+        : fig.pose === 'door_slam' || fig.pose === 'open_door'
+          ? 1
+          : isRightSide && poseShouldMirrorOnRight(fig.pose)
+            ? -1
+            : 1;
     const partnerBiasX =
       rawFigures.length === 2
         ? facing === -1
@@ -517,6 +572,10 @@ export function computeStageFrame(
     const fxKind = sanitizeFigureFx(fig.fx);
     const accessory: CharacterAccessory = fig.accessory ?? 'plain';
     const smoothSlide = !isFirstBeat && prevFig ? 0 : slideOffset;
+    const isMain = typeof fig.isMain === 'boolean' ? fig.isMain : fig.who === 'a';
+    const beatSay = beat?.say ?? '';
+    const isGirlContext = GIRL_CONTEXT_RE.test(beatSay) || DATING_APPROACH_RE.test(beatSay);
+    const gender: FigureGender = fig.gender ?? (fig.who === 'b' && isGirlContext ? 'girl' : 'neutral');
 
     return {
       fig,
@@ -535,6 +594,8 @@ export function computeStageFrame(
       leftHand,
       rightHand,
       geo,
+      isMain,
+      gender,
     };
   });
 
@@ -642,20 +703,22 @@ export function computeStageFrame(
   } else if (hasDoorSlam) {
     scenicProp = {
       kind: 'door_closed',
-      x: isVertical ? width * 0.66 : width * 0.57,
+      x: isVertical ? width * 0.60 : width * 0.56,
       y: baseFloorY,
       scale: isVertical ? 1.55 : 1.25,
       facing: 1,
       progress: easeOutCubic(Math.min(1, localFrame / 16)),
+      localFrame,
     };
   } else if (hasOpenDoor) {
     scenicProp = {
       kind: 'door_open',
-      x: isVertical ? width * 0.66 : width * 0.57,
+      x: isVertical ? width * 0.60 : width * 0.56,
       y: baseFloorY,
       scale: isVertical ? 1.55 : 1.25,
       facing: 1,
       progress: easeOutCubic(Math.min(1, localFrame / 22)),
+      localFrame,
     };
   } else if (hasClimbStairs) {
     scenicProp = {
@@ -665,6 +728,7 @@ export function computeStageFrame(
       scale: isVertical ? 1.1 : 0.96,
       facing: 1,
       progress: 1,
+      localFrame,
     };
   } else if (hasSitThink) {
     const sitter = figures.find((f) => f.fig.pose === 'sit_think') ?? figures[0];
@@ -675,6 +739,7 @@ export function computeStageFrame(
       scale: isVertical ? 1.5 : 1.25,
       facing: 1,
       progress: 1,
+      localFrame,
     };
   }
 
@@ -701,7 +766,7 @@ export function computeStageFrame(
   } else if (hasDoorSlam && doorSlamImpact > 0.08) {
     interactionEffect = {
       kind: 'impact_ring',
-      x: isVertical ? width * 0.65 : width * 0.56,
+      x: isVertical ? width * 0.60 : width * 0.56,
       y: isVertical ? 1040 : 600,
       scale: (isVertical ? 1.0 : 0.85) * (0.65 + (1 - doorSlamImpact) * 0.8),
       opacity: doorSlamImpact * 0.85,

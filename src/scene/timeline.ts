@@ -1,3 +1,4 @@
+import { detectTextLanguage } from './language';
 import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from './poses';
 import {
   ALLOWED_CAMERAS,
@@ -76,7 +77,10 @@ export function normalizeBeatTitle(raw: string): string {
   return words.join(' ');
 }
 
-const TWO_PERSON_RE = /\b(zij|ze|haar|hij|hem|vrouw|vrouwen|man|mannen|meisje|vriend|vriendin|vriendinnen|ander|anderen|mensen|iedereen|iemand|elkaar|samen|she|her|he|him|woman|women|girl|man|men|friend|friends|people|someone|everyone|they|them|each other|other person)\b/i;
+export const GIRL_KEYWORD_RE = /\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b/i;
+export const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt|verliefd|in\s+love)\b/i;
+
+const TWO_PERSON_RE = /\b(zij|ze|haar|hij|hem|vrouw|vrouwen|man|mannen|meisje|meisjes|vriend|vriendin|vriendinnen|dame|dames|ander|anderen|mensen|iedereen|iemand|elkaar|samen|she|her|he|him|woman|women|girl|girls|lady|ladies|girlfriend|girlfriends|man|men|friend|friends|people|someone|everyone|they|them|each other|other person)\b/i;
 
 // Context-strict physical/relational cues (broad Dutch & English behavioral vocabulary!)
 const LITTER_TRASH_RE = /\b(onverantwoord\w*|afval|troep|rommel|vuilnis|straat\s+gooi\w*|weggooi\w*|slordig\w*|nalatig\w*|lak\s+aan|scheit?\s+aan|irresponsib\w*|litter\w*|throw(?:s|ing)?\s+trash|dump(?:s|ing)?\s+trash|careless\w*)\b/i;
@@ -94,26 +98,30 @@ const SAD_LONELY_RE = /\b(verdriet\w*|somber\w*|eenzaam\w*|alleen\s+voel\w*|hope
 const IN_LOVE_RE = /\b(verliefd|stapelverliefd|vlinders|hartjes|in\s+love|head\s+over\s+heels|crush|butterflies|smitten)\b/i;
 const HUG_RE = /\b(knuffel\w*|omhelz\w*|vasthouden|houdt? elkaar vast|troost\w*|hugs?|hugging|embrace\w*|hold(?:s|ing)? close)\b/i;
 const KISS_RE = /\b(kus\w*|zoen\w*|kiss(?:es|ed|ing)?)\b/i;
-const WALK_AND_PUNCH_RE = /\b((?:loopt?|lopen|walk(?:s|ed|ing)?)\s+(?:naar|op|toward|up to).{0,24}(?:stoot|vuist|slaat|slaan|klap|punch|hit|strike)|punch(?:es|ed|ing)?\s+(?:in\s+the\s+face|him|her|someone)|stoot\s+in\s+(?:het\s+)?gezicht|klap\s+in\s+(?:het\s+)?gezicht)\b/i;
-const PUNCH_RE = /\b(op de vuist|slaan|slaat|sloeg|sla\s+iemand|iemand\s+slaan|klap\w*|stomp\w*|vuistslag|gevecht|vechten|vecht|uithalen|haalt uit|stoot|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|hit(?:s|ting)?|brawl|strike)\b/i;
-const DOOR_SLAM_RE = /\b(deur\s+dicht(?:gooi\w*|slaat|slaan|smijt\w*)|gooit?\s+de\s+deur\s+dicht|slam(?:s|med|ming)?\s+(?:the\s+)?door|shut(?:s|ting)?\s+the\s+door\s+hard|deur\s+in\s+(?:zijn|haar|het)\s+gezicht)\b/i;
-const OPEN_DOOR_RE = /\b(op(?:ent|ende|enen)\s+de\s+deur|deur\s+open\w*|binnenlat\w*|open(?:s|ed|ing)?\s+(?:the\s+)?door|walk(?:s|ed)?\s+in|welcome\s+in|deur)\b/i;
-const CLIMB_STAIRS_RE = /\b(trap\s+op\w*|loopt?\s+de\s+trap\s+op|klim(?:t|men)?\s+op|omhoog\s+klim\w*|climb(?:s|ed|ing)?\s+(?:the\s+)?stairs|walk(?:s|ed|ing)?\s+up\s+(?:the\s+)?stairs|upstairs|next\s+level|level\s+up|staircase|stairs)\b/i;
+const WALK_AND_PUNCH_RE = /\b((?:loopt?|lopen|stapt?|stappen|komt?|walk(?:s|ed|ing)?)\s+(?:naar|op|toward|up to).{0,24}(?:stoot|vuist|slaat|slaan|klap|punch|hit|strike)|punch(?:es|ed|ing)?\s+(?:in\s+the\s+face|him|her|someone)|stoot\s+in\s+(?:het\s+)?gezicht|klap\s+in\s+(?:het\s+)?gezicht)\b/i;
+const PUNCH_RE = /\b(op\s+de\s+vuist|vuist(?:en|slag)?|slaan|slaat|sloeg|sla\s+iemand|iemand\s+(?:een\s+(?:klap|stoot|dreun|tik|hoek)\s+gev\w*|slaan)|geef\w*\s+.*?\s+(?:klap|stoot|dreun)|klap\w*|stomp\w*|knok\w*|gevecht\w*|vecht(?:en|t)?|uithal(?:en|t)|haalt?\s+(?:\w+\s+){0,2}uit|uitgehaald|stoot|aanval\w*|knock[- ]?out|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|hit(?:s|ting)?\s+(?:him|her|someone|them)|brawl|fight(?:s|ing)?|strike)\b/i;
+const DOOR_SLAM_RE = /\b(deur.{0,28}(?:dicht(?:gooi\w*|slaat|slaan|smijt\w*|klap\w*|knal\w*|doen|doet)?|in\s+(?:zijn|haar|het)\s+gezicht)|(?:gooit?|gooi|smijt\w*|klapt?|knalt?|sluit|dichtgooi\w*|dichtslaat|dichtslaan|dichtsmijt\w*).{0,24}\bdeur\b|buitensluit\w*|slam(?:s|med|ming)?\s+(?:the\s+)?door|shut(?:s|ting)?\s+(?:the\s+)?door\s*(?:hard|in\s+(?:their|his|her)\s+face)?|slammed\s+shut)\b/i;
+const OPEN_DOOR_RE = /\b(op(?:ent|ende|enen)\s+(?:de\s+)?deur|deur\s+open(?:en|t|doen|doet|maken|maakt|gaat)?|doet?\s+(?:de\s+)?deur\s+open|open(?:en|t)\s+van\s+(?:de\s+)?deur|binnenlat\w*|nodig\w*\s+uit|open(?:s|ed|ing)?\s+(?:the\s+)?door|walk(?:s|ed)?\s+in|welcome\s+in)\b/i;
+const CLIMB_STAIRS_RE = /\b(trap\s+op\w*|loopt?\s+de\s+trap\s+op|klim(?:t|men)?\s+(?:de\s+trap\s+)?op|omhoog\s+klim\w*|trede\s+omhoog|stap\s+omhoog|climb(?:s|ed|ing)?\s+(?:the\s+)?stairs|walk(?:s|ed|ing)?\s+up\s+(?:the\s+)?stairs|upstairs|next\s+level|level\s+up|staircase|stairs)\b/i;
 const SIT_THINK_RE = /\b(zitten?\s+(?:en\s+)?nadenk\w*|gaat?\s+zitten|zit\s+alleen|op\s+de\s+rand|sit(?:s|ting)?\s+(?:down|alone|thinking)|late\s+at\s+night\s+thinking)\b/i;
 const WHISPER_RE = /\b(fluister\w*|stiekem|onder\s+vier\s+ogen|whisper(?:s|ed|ing)?|quietly\s+tell|in\s+your\s+ear)\b/i;
 const CLAP_RE = /\b(klap(?:t|pen)\s+(?:in\s+(?:de\s+)?handen|voor)|applaus|braaf|clap(?:s|ped|ping)?|applause|well\s+done)\b/i;
-const SALUTE_RE = /\b(saluut|salute|respect\s+toon|eerbied|eren|honor|tribute)\b/i;
-const CHECK_WATCH_RE = /\b(horloge|kijkt?\s+op\s+(?:de\s+)?klok|kijkt?\s+hoe\s+laat|te\s+laat|check(?:s|ed|ing)?\s+(?:the\s+)?(?:watch|time)|running\s+late)\b/i;
-const FALL_SHOCK_RE = /\b(valt?\s+achterover|achterover\s+dein\w*|schrikt?\s+zich\s+kapot|flabbergast|stumble(?:s|d)?\s+back|jaw\s+drop|fall(?:s|ing)?\s+back|shocked\s+stiff)\b/i;
-const SHOUT_RE = /\b(schreeuw\w*|uitscheld\w*|uitval\w*|brul\w*|boos|woede|furie\w*|vloek\w*|scheld\w*|yell(?:s|ed|ing)?|shout(?:s|ed|ing)?|scream(?:s|ed|ing)?|angry|furious|rage)\b/i;
-const ARGUE_RE = /\b(bekvecht\w*|ruzie\w*|verwijt\w*|felle discussie|argu(?:e|es|ed|ing|ment)|blame\w*)\b/i;
-const WALK_TOWARD_RE = /\b(loopt? naar|lopen naar|komt? naar|komen naar|naar elkaar toe|stapt? op .* af|benadert|benaderen|ontmoet\w*|walk(?:s|ed|ing)? toward|approach(?:es|ed|ing)?|come(?:s)? closer|meet(?:s|ing)?)\b/i;
-const WAVE_RE = /\b(zwaai\w*|hallo|hoi|groet\w*|begroet\w*|waves?|waving|greet\w*|say hi|say hello)\b/i;
-const SHRUG_RE = /\b(weet het niet|geen idee|maakt niet uit|schouders? ophalen|haalt schouders? op|twijfelt? maar|shrug\w*|no idea|whatever|doesn't matter)\b/i;
-const FACEPALM_RE = /\b(facepalm|gênant|genant|schaam\w*|stomme fout|oeps|spijt|had ik maar|cringe|embarrass\w*|regret\w*|ashamed)\b/i;
-const CELEBRATE_RE = /\b(gelukt|feest\w*|juich\w*|gewonnen|overwinning|trots|eindelijk|succes|celebrat\w*|victory|proud|nailed it)\b/i;
-const SHIELD_POSE_RE = /\b(zet een grens|grens aangev|bescherm\w* jezelf|zeg nee|hou afstand|stop het|set a boundary|protect yourself|say no|hold the line)\b/i;
-const DIALOGUE_RE = /\b(zegt|zeg|praat|praten|gesprek|antwoord|vraagt|vraag|vertelt|vertel|flirt|fluistert|say|says|talk|talks|talking|speak|asks?|answers?|conversation)\b/i;
+const SALUTE_RE = /\b(saluut|salute|respect\s+toon|eerbied|eren|discipline|honor|tribute)\b/i;
+const CHECK_WATCH_RE = /\b(horloge|kijkt?\s+op\s+(?:de\s+)?klok|kijkt?\s+hoe\s+laat|te\s+laat|haast|deadline|check(?:s|ed|ing)?\s+(?:the\s+)?(?:watch|time)|running\s+late)\b/i;
+const FALL_SHOCK_RE = /\b(valt?\s+achterover|achterover\s+dein\w*|schrikt?\s+(?:zich\s+)?(?:kapot|dood|rot)|flabbergast|stumble(?:s|d)?\s+back|jaw\s+drop|fall(?:s|ing)?\s+back|shocked\s+stiff)\b/i;
+const SHOUT_RE = /\b(schreeuw\w*|uitscheld\w*|uitval\w*|brul\w*|boos|woede|woedend|furie\w*|vloek\w*|scheld\w*|yell(?:s|ed|ing)?|shout(?:s|ed|ing)?|scream(?:s|ed|ing)?|angry|furious|rage)\b/i;
+const ARGUE_RE = /\b(bekvecht\w*|ruzie\w*|verwijt\w*|felle\s+discussie|meningsverschil|botst|botsen|argu(?:e|es|ed|ing|ment)|blame\w*|clash(?:es|ing)?)\b/i;
+const WALK_TOWARD_RE = /\b(loopt?\s+naar|lopen\s+naar|komt?\s+naar|komen\s+naar|naar\s+elkaar\s+toe|stapt?\s+op\s+.*?\s+af|benadert|benaderen|ontmoet\w*|walk(?:s|ed|ing)?\s+toward|approach(?:es|ed|ing)?|come(?:s)?\s+closer|meet(?:s|ing)?)\b/i;
+const WAVE_RE = /\b(zwaai\w*|hallo|hoi|groet\w*|begroet\w*|afscheid|waves?|waving|greet\w*|say\s+hi|say\s+hello)\b/i;
+const SHRUG_RE = /\b(weet\s+het\s+niet|geen\s+idee|maakt\s+niet\s+uit|schouders?\s+ophalen|haalt?\s+schouders?\s+op|twijfelt?\s+maar|onzeker|shrug\w*|no\s+idea|whatever|doesn't\s+matter)\b/i;
+const FACEPALM_RE = /\b(facepalm|gênant|genant|schaam\w*|stomme\s+fout|oeps|spijt|had\s+ik\s+maar|domme\s+actie|cringe|embarrass\w*|regret\w*|ashamed)\b/i;
+const CELEBRATE_RE = /\b(gelukt|feest\w*|juich\w*|gewonnen|overwinning|trots|eindelijk|succes|doorbraak|celebrat\w*|victory|proud|nailed\s+it|winner)\b/i;
+const SHIELD_POSE_RE = /\b(zet\s+een\s+grens|grens\s+(?:aan|trek)\w*|bescherm\w*\s+jezelf|zeg\s+nee|hou\s+afstand|set\s+a\s+boundary|protect\s+yourself|say\s+no|hold\s+the\s+line)\b/i;
+const STOP_HAND_RE = /\b(stop\s+jezelf|(?:even\s+)?stoppen|houd\s+jezelf\s+tegen|hand\s+omhoog|(?:tel(?:len)?\s+)?tot\s+tien(?:\s+tellen)?|wacht\s+even|adem\s+in|adem\s+uit|reageer\s+niet|pauzeer\w*|stop\s+even|hold\s+back|stop\s+yourself|raise(?:s|d)?\s+(?:a|your)\s+hand|take\s+a\s+breath|pause\s+first)\b/i;
+const TURN_AWAY_RE = /\b(draai\w*\s+(?:zich\s+)?(?:koud\s+|boos\s+)?weg|keert?\s+(?:de\s+)?rug\s+toe|kijkt?\s+weg|sluit\s+zich\s+af|turn(?:s|ed|ing)?\s+away|cold\s+shoulder|shut(?:s)?\s+down)\b/i;
+const UNCROSSED_RELAX_RE = /\b(ontspan\w*|laat\s+los|armen\s+(?:gaan\s+)?open|verzacht\w*|voelt?\s+veilig|rustig\s+word\w*|komt?\s+tot\s+rust|ademt?\s+opgelucht|vrede|relax(?:es|ed|ing)?|uncross\w*|let\s+guard\s+down|opens?\s+up|breathe[sd]?\s+easy|calms?\s+down)\b/i;
+const DISGUSTED_RE = /\b(walg\w*|afkeer|misselijk|giftig|toxisch|vies|spuugzat|disgust\w*|toxic|gross|sick\s+of|repuls\w*)\b/i;
+const DIALOGUE_RE = /\b(zegt|zeg|praat|praten|gesprek|antwoord|vraagt|vraag|vertelt|vertel|flirt|say|says|talk|talks|talking|speak|asks?|answers?|conversation)\b/i;
 
 const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
   litter_trash: [LITTER_TRASH_RE],
@@ -125,7 +133,7 @@ const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
   brag_tall: [BRAG_EGO_RE],
   gossip_whisper: [GOSSIP_RE],
   walk_away: [
-    /\b(loopt? weg|wegloop|weglopen|vertrek|verlaat|gaat weg|neemt afstand|excuseer|walk away|leaves?|leaving|walk out|pull away)\b/i,
+    /\b(loopt?\s+weg|wegloop|weglopen|vertrek\w*|verlaat|gaat\s+weg|neemt\s+afstand|afstand\s+nem\w*|walk\s+away|leaves?|leaving|walk\s+out|pull\s+away)\b/i,
   ],
   walk_and_punch: [WALK_AND_PUNCH_RE, NO_SELF_CONTROL_RE],
   walk_toward: [WALK_TOWARD_RE],
@@ -138,10 +146,13 @@ const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
   salute: [SALUTE_RE],
   check_watch: [CHECK_WATCH_RE, PROCRASTINATE_RE],
   fall_shock: [FALL_SHOCK_RE],
+  turn_away: [TURN_AWAY_RE, DISGUSTED_RE],
+  stop_hand: [STOP_HAND_RE],
+  uncross: [UNCROSSED_RELAX_RE],
   hug: [HUG_RE],
   kiss: [KISS_RE],
   punch: [PUNCH_RE, NO_SELF_CONTROL_RE],
-  shout: [ANGRY_GROUP_RE, ARGUE_RE],
+  shout: [ANGRY_GROUP_RE, SHOUT_RE],
   argue: [ARGUE_RE],
   wave: [WAVE_RE],
   shrug: [SHRUG_RE],
@@ -149,30 +160,30 @@ const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
   celebrate: [CELEBRATE_RE],
   shield_pose: [SHIELD_POSE_RE],
   talk: [DIALOGUE_RE],
-  listen: [/\b(luister\w*|aandacht|stil luistert|listen\w*|pay attention)\b/i],
+  listen: [/\b(luister\w*|aandacht|stil\s+luister\w*|oor\s+bied\w*|listen\w*|pay\s+attention)\b/i],
   step_back: [
-    /\b(stil|stilte|ongemakkelijk|schrik|deins|terug|angst|bang|gevaar|afwijz|twijfel|bevroren|bevries|fout|misluk|verlies|valkuil|gevaarlijk|manipul|schuld|awkward|fear|freeze|scared|danger|reject|step back|pull back|mistake|trap|guilt|panic|nervous|threat|against)\b/i,
+    /\b(stilte|ongemakkelijk|schrik|deins|terug|angst|bang|gevaar|afwijz|twijfel|bevroren|bevries|fout|misluk|verlies|valkuil|gevaarlijk|schuld|awkward|fear|freeze|scared|danger|reject|step\s+back|pull\s+back|mistake|trap|guilt|panic|nervous|threat|against)\b/i,
   ],
   arms_crossed: [
-    /\b(saai|gesloten|afwacht|koud|oordeel|verdedig|wacht|hoop|maanden|blijft|grens|weiger|boring|cold|closed|judge|hope|waiting|months|refuse|defend|resist|stubborn|crossed|guard)\b/i,
+    /\b(saai|gesloten|afwacht|koud|oordeel|verdedig|wacht|hoop|maanden|blijft|weiger|koppig|boring|cold|closed|judge|hope|waiting|months|refuse|defend|resist|stubborn|crossed|guard)\b/i,
   ],
   lean_in: [
-    /\b(aantrek|leuk|interesse|geheim|dichtbij|spanning|hart|aandacht|realiteit|eigenlijk|leunt|kijk goed|spiegel|attract|like[sd]?|secret|tension|heart|racing|attention|closer|reality|curious|whisper|lean|mirror)\b/i,
+    /\b(aantrek|leuk|interesse|geheim|dichtbij|spanning|hart|aandacht|realiteit|eigenlijk|leunt|kijk\s+goed|spiegel|oogcontact|attract|like[sd]?|secret|tension|heart|racing|attention|closer|reality|curious|lean|mirror)\b/i,
   ],
   point: [
-    /\b(leiding|leider|besluit|keuze|kies|stap|actie|nu|direct|maak|neem|feit|regel|precies|wijs|kijk|zie|eerste|tweede|derde|lead|leader|decision|choose|choice|step up|move|action|rule|truth|now|control|trick|number|first|second|third|fourth|fifth|never|always|spot)\b/i,
+    /\b(leiding|leider|besluit|keuze|kies|stap|actie|nu|direct|maak|neem|feit|regel|precies|wijs|kijk|zie|eerste|tweede|derde|lead|leader|decision|choose|choice|step\s+up|move|action|rule|truth|now|control|trick|number|first|second|third|fourth|fifth|never|always|spot)\b/i,
   ],
   explain: [
-    /\b(uitleg|betekent|daarom|hierdoor|brein|psycholog|onderzoek|werken|werkt|gebruik|methode|manier|because|means|brain|mind|psychology|research|studies|explain|use|using|way|how it works)\b/i,
+    /\b(uitleg|betekent|daarom|hierdoor|brein|psycholog|onderzoek|werken|werkt|gebruik|methode|manier|omdat|because|means|brain|mind|psychology|research|studies|explain|use|using|way|how\s+it\s+works)\b/i,
   ],
   think: [
-    /\b(waarom|hoezo|denk|nadenk|stel je voor|misschien|vraag je af|twijfel|bewust|onbewust|wonder|why|think|imagine|suppose|subconscious|psychology|question|unsure|notice)\b/i,
+    /\b(waarom|hoezo|denk|nadenk|stel\s+je\s+voor|misschien|vraag\s+je\s+af|twijfel|bewust|onbewust|wonder|why|think|imagine|suppose|subconscious|psychology|question|unsure|notice)\b/i,
   ],
   nod: [
     /\b(klopt|ja|precies|begrijp|herken|natuurlijk|volgt|accepteer|eens|knik|logisch|rustig|oké|vertrouw|yes|true|agree|follow|understand|natural|calm|trust|exact|nod)\b/i,
   ],
   hands_up: [
-    /\b(plots|ineens|schok|doorbraak|wint|vrij|bevrijd|alles|verrast|overwin|krachtig|bizar|suddenly|shock|breakthrough|free|everything|surprise|wow|insane|crazy|instant)\b/i,
+    /\b(plots|ineens|schok|doorbraak|wint|vrij|bevrijd|alles|verrast|overwin|krachtig|bizar|wow|suddenly|shock|breakthrough|free|everything|surprise|wow|insane|crazy|instant)\b/i,
   ],
   idle: [
     /\b(situatie|moment|dag|begin|eerst|example|party|situation|moment|daily|normal)\b/i,
@@ -203,6 +214,9 @@ const SEMANTIC_INTENTS: IntentCue[] = [
   { prop: 'door', emotion: 'tense', preferredPoses: ['door_slam', 'open_door'], patterns: [DOOR_SLAM_RE, OPEN_DOOR_RE] },
   { prop: 'stairs', emotion: 'confident', preferredPoses: ['climb_stairs', 'point'], patterns: [CLIMB_STAIRS_RE] },
   { prop: 'flame', emotion: 'angry', preferredPoses: ['shout', 'argue'], patterns: [ARGUE_RE] },
+  { prop: 'warning', emotion: 'disgusted', preferredPoses: ['turn_away', 'step_back'], patterns: [DISGUSTED_RE] },
+  { prop: 'check', emotion: 'relaxed', preferredPoses: ['uncross', 'nod'], patterns: [UNCROSSED_RELAX_RE] },
+  { prop: 'shield', emotion: 'confident', preferredPoses: ['stop_hand', 'shield_pose'], patterns: [STOP_HAND_RE, SHIELD_POSE_RE] },
   { prop: 'broken_heart', emotion: 'sad', preferredPoses: ['slump_sad', 'facepalm'], patterns: [/\b(breuk|gebroken hart|hartzeer|afgewezen|liefdesverdriet|broken heart|breakup|heartbreak|rejected)\b/i] },
   { prop: 'key', emotion: 'confident', preferredPoses: ['explain', 'open_door'], patterns: [/\b(sleutel|toegang|ontgrendel\w*|key|unlock|access)\b/i] },
   { prop: 'magnet', emotion: 'confident', preferredPoses: ['lean_in', 'walk_toward'], patterns: [/\b(magneet|aantrekkingskracht|aantrek\w*|magnet\w*|charisma|pull people)\b/i] },
@@ -277,61 +291,152 @@ function splitIntoClauses(script: string): string[] {
   return clauses;
 }
 
+const HEADLINE_START_CONJ = new Set([
+  'en', 'of', 'maar', 'want', 'dus', 'als', 'wanneer', 'omdat', 'terwijl', 'dat', 'toen', 'dan',
+  'ook', 'nog', 'wel', 'er',
+  'and', 'or', 'but', 'so', 'because', 'if', 'when', 'while', 'as', 'that', 'then', 'also',
+]);
+
+const HEADLINE_END_ORPHAN = new Set([
+  ...HEADLINE_START_CONJ,
+  'de', 'het', 'een', 'die', 'dit', 'deze', 'je', 'jij', 'zijn', 'haar', 'hun', 'mijn', 'ons',
+  'in', 'op', 'aan', 'met', 'voor', 'naar', 'van', 'uit', 'bij', 'over', 'door', 'om', 'tot', 'te',
+  'achter', 'tegen', 'zonder', 'tussen', 'naast', 'boven', 'onder', 'binnen', 'buiten', 'langs',
+  'the', 'a', 'an', 'this', 'these', 'those', 'your', 'their', 'his', 'her', 'my', 'our',
+  'to', 'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'about', 'into', 'behind', 'without',
+  'between', 'under', 'above', 'around', 'beside',
+]);
+
+const HEADLINE_WEAK_WORDS = new Set([
+  ...HEADLINE_END_ORPHAN,
+  'wat', 'wie', 'hoe', 'jou', 'jouw', 'hij', 'hem', 'zij', 'ze', 'wij', 'we', 'hen', 'ik', 'me',
+  'mij', 'u', 'uw', 'men', 'zich', 'is', 'was', 'ben', 'bent', 'zijn', 'wordt', 'werd', 'kan',
+  'kun', 'kunt', 'moet', 'mag', 'wil', 'zou', 'gaat', 'doet', 'heeft', 'heb', 'hebt', 'had',
+  'al', 'heel', 'erg', 'zeer', 'even',
+  'you', 'he', 'him', 'she', 'they', 'them', 'we', 'i', 'me', 'it', 'its', 'is', 'are', 'was',
+  'were', 'be', 'been', 'being', 'am', 'do', 'does', 'did', 'have', 'has', 'had', 'will',
+  'would', 'should', 'can', 'could', 'may', 'might', 'very', 'really', 'actually', 'just',
+]);
+
+function extractDynamicScriptHeadline(sentence: string): string {
+  const cleanedRaw = sentence
+    .replace(/^\s*(?:hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*[ab])\s*:\s*/i, '')
+    .replace(/["""'()[\]]+/g, '')
+    .trim();
+  if (!cleanedRaw) return '';
+
+  const clauses = cleanedRaw
+    .split(/[.!?;—:\n]+/)
+    .flatMap((c) => {
+      const sub = c.split(/,\s*/).map((s) => s.trim()).filter(Boolean);
+      return sub.length > 1 ? sub : [c.trim()];
+    })
+    .filter(Boolean);
+
+  let bestSpan = '';
+  let bestScore = -Infinity;
+
+  for (let ci = 0; ci < clauses.length; ci++) {
+    const rawWords = clauses[ci]
+      .replace(/[^a-zA-ZÀ-ÿ0-9\s'-]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (rawWords.length === 0) continue;
+
+    let start = 0;
+    let end = rawWords.length;
+    while (start < end && HEADLINE_START_CONJ.has(rawWords[start].toLowerCase())) start++;
+    while (end > start && HEADLINE_END_ORPHAN.has(rawWords[end - 1].toLowerCase())) end--;
+    const words = end - start >= 2 ? rawWords.slice(start, end) : rawWords;
+
+    if (words.length <= 4) {
+      const contentCount = words.filter((w) => !HEADLINE_WEAK_WORDS.has(w.toLowerCase())).length;
+      const score = contentCount * 4 + (words.length >= 2 ? 4 : 0) - ci * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestSpan = words.join(' ');
+      }
+      continue;
+    }
+
+    for (let len = 4; len >= 2; len--) {
+      for (let i = 0; i <= words.length - len; i++) {
+        const slice = words.slice(i, i + len);
+        const firstLow = slice[0].toLowerCase();
+        const lastLow = slice[slice.length - 1].toLowerCase();
+        if (HEADLINE_START_CONJ.has(firstLow) || HEADLINE_END_ORPHAN.has(lastLow)) continue;
+        // Avoid starting on bare preposition (like "NAAR JE...") unless it's inside a clean noun phrase like "ACHTER EEN MOOIE GLIMLACH"
+        if (['in', 'op', 'aan', 'met', 'voor', 'naar', 'van', 'uit', 'bij', 'over', 'door', 'om', 'tot', 'te', 'to', 'of', 'on', 'at', 'for', 'with', 'from', 'by'].includes(firstLow)) continue;
+        const contentCount = slice.filter((w) => !HEADLINE_WEAK_WORDS.has(w.toLowerCase())).length;
+        if (contentCount === 0) continue;
+        const nounAdjEdgeBonus = !HEADLINE_WEAK_WORDS.has(firstLow) ? 1.2 : 0;
+        const lenBonus = len === 3 ? 1.6 : len === 4 ? 1.0 : 0.3;
+        const score = contentCount * 4 + lenBonus + nounAdjEdgeBonus - ci * 0.6;
+        if (score > bestScore) {
+          bestScore = score;
+          bestSpan = slice.join(' ');
+        }
+      }
+    }
+  }
+
+  if (bestSpan) return bestSpan.toUpperCase();
+  const fallbackWords = cleanedRaw
+    .replace(/[^a-zA-ZÀ-ÿ0-9\s'-]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4);
+  return fallbackWords.join(' ').toUpperCase();
+}
+
 /**
- * Writes a grammatical 2-5 word headline directly from scene intent —
- * NEVER strips stopwords out of narration (which produced broken text like "DON'T NEED ARGUE").
+ * Writes a grammatical 2-4 word headline directly from the actual script sentence & scene intent —
+ * NEVER strips stopwords out of narration and NEVER falls back to generic unrelated stock titles.
  */
 export function writeGrammaticalSceneHeadline(
   sentence: string,
   prop: BeatProp = 'none',
   emotion: BeatEmotion = 'neutral',
 ): string {
-  const low = sentence.toLowerCase();
-  const isNl = /\b(jij|je|het|een|maar|niet|waarom|luister|vraag|stilte|boos|rustig)\b/.test(low) &&
-    !/\b(the|you|your|when|why|don't|stop|listen|ask|calm)\b/.test(low);
+  const cleanSentence = (sentence || '').trim();
+  if (!cleanSentence) return prop === 'none' && emotion === 'neutral' ? '' : '';
+  const low = cleanSentence.toLowerCase();
+  const lang = detectTextLanguage(cleanSentence, 'nl');
+  const isNl = lang === 'nl';
 
-  if (/\b(argue|arguing|shout|shouting|yell|fight|ruzie|schreeuw|bekvecht)\b/.test(low)) {
+  if (/\b(argue|arguing|shout|shouting|yell|yelling|ruzie\w*|schreeuw\w*|bekvecht\w*)\b/.test(low)) {
+    if (ANGRY_GROUP_RE.test(cleanSentence)) {
+      return isNl ? 'SCHREEUWEN TEGEN GROEP' : 'YELLING AT OTHERS';
+    }
     return isNl ? 'STOP MET SCHREEUWEN' : 'STOP ARGUING NOW';
   }
-  if (/\b(feel attacked|attacked|defensive|aangevallen|verdedig)\b/.test(low)) {
+  if (/\b(feel attacked|attacked|defensive|aangevallen|verdedig\w*)\b/.test(low)) {
     return isNl ? 'GEVOEL VAN AANVAL' : 'FEEL ATTACKED';
   }
-  if (/\b(cross(?:es|ed)?\s+(?:their\s+)?arms|turn(?:s|ed)?\s+away|shut(?:s)?\s+down|armen over elkaar|draait weg)\b/.test(low)) {
+  if (/\b(cross(?:es|ed)?\s+(?:their\s+)?arms|turn(?:s|ed)?\s+away|shut(?:s)?\s+down|armen over elkaar|draait?\s+weg)\b/.test(low)) {
     return isNl ? 'SLUIT ZICH AF' : 'WALLS GO UP';
   }
-  if (/\b(pause|stop yourself|raise your hand|take a breath|pauze|stop jezelf|adem uit)\b/.test(low)) {
+  if (/\b(stop yourself|raise your hand|take a breath|pauzeer\w*|stop jezelf|adem uit)\b/.test(low)) {
     return isNl ? 'PAUZEER EERST' : 'PAUSE BEFORE REACTING';
   }
-  if (/\b(listen|lean in|nod|luister|knik)\b/.test(low)) {
-    return isNl ? 'LUISTER ECHT' : 'REALLY LISTEN';
+  if (/\b(listen|lean in|nod|luister\w*|knik\w*)\b/.test(low)) {
+    return isNl ? 'ECHT LEREN LUISTEREN' : 'REALLY LISTEN';
   }
-  if (/\b(ask\s+(?:a\s+)?question|questions|vraag|vragen)\b/.test(low)) {
-    return isNl ? 'STEL EEN VRAAG' : 'ASK ONE QUESTION';
+  if (/\b(ask\s+(?:a|one)?\s*question|questions|stel\s+een\s+vraag|vragen)\b/.test(low)) {
+    return isNl ? 'STEL ÉÉN VRAAG' : 'ASK ONE QUESTION';
   }
-  if (/\b(love|heart|in love|verliefd|hart|liefde)\b/.test(low)) {
-    return isNl ? 'ECHTE AANTREKKINGSKRACHT' : 'REAL CONNECTION';
+  if (/\b(silence|quiet|stilte|zwijg\w*)\b/.test(low)) {
+    return isNl ? 'KRACHT VAN STILTE' : 'HOLD THE SILENCE';
   }
-  if (/\b(silence|quiet|stilte|zwijg)\b/.test(low)) {
-    return isNl ? 'GEBRUIK STILTE' : 'HOLD THE SILENCE';
-  }
-  if (/\b(boundary|say no|grens|grenzen|zeg nee)\b/.test(low)) {
+  if (/\b(boundary|boundaries|say no|grens|grenzen|zeg nee)\b/.test(low)) {
     return isNl ? 'STEL EEN GRENS' : 'SET A BOUNDARY';
   }
-  if (/\b(relaxed|calm|peace|both win|win any conversation|ontspannen|rustig|kalm)\b/.test(low)) {
-    return isNl ? 'BEIDEN BLIJVEN RUSTIG' : 'STAY CALM, WIN';
+  if (/\b(win any conversation)\b/.test(low)) {
+    return isNl ? 'WIN ELK GESPREK' : 'WIN THE ROOM';
   }
-  if (/\b(respect|status|kroon)\b/.test(low)) {
-    return isNl ? 'WIN DIRECT RESPECT' : 'EARN REAL RESPECT';
-  }
-  if (prop === 'question') return isNl ? 'STEL DE JUISTE VRAAG' : 'ASK, DON\'T TELL';
-  if (prop === 'check') return isNl ? 'DIT WERKT DIRECT' : 'PROBLEM SOLVED';
-  if (prop === 'flame' || emotion === 'angry') return isNl ? 'SPANNING LOOPT OP' : 'TEMPER RISES';
-  if (prop === 'heart' || emotion === 'in_love') return isNl ? 'ECHTE WARMTE' : 'PURE CONNECTION';
-  if (prop === 'shield') return isNl ? 'BLIJF STEVIG STAAN' : 'HOLD YOUR GROUND';
-  if (prop === 'warning' || prop === 'exclamation') return isNl ? 'PAS OP HIERMEE' : 'AVOID THIS TRAP';
-  if (prop === 'lightbulb') return isNl ? 'DE SLIMME OMSLAG' : 'THE SMART SHIFT';
-  if (emotion === 'relaxed') return isNl ? 'BEIDEN ONTSPANNEN' : 'CALM CONTROL';
-  return isNl ? 'HOUD DE REGIE' : 'READ THE ROOM';
+
+  // Always derive directly from the actual script sentence (no generic stock fallbacks!)
+  return extractDynamicScriptHeadline(cleanSentence);
 }
 
 function extractTitleFromSentence(sentence: string, prop: BeatProp = 'none', emotion: BeatEmotion = 'neutral'): string {
@@ -345,18 +450,26 @@ function isExplicitDialogueBeat(sentence: string): boolean {
   );
 }
 
-// Generic poses allowed during non-specific narration beats (keeps special actions strictly context-bound!)
+// Broad expressive pose cycle for high visual variety across non-scenic narration beats
 const NEUTRAL_NARRATION_CYCLE: PoseName[] = [
   'explain',
-  'think',
   'lean_in',
   'point',
+  'think',
+  'talk',
   'arms_crossed',
-  'nod',
   'listen',
+  'nod',
+  'stop_hand',
+  'shield_pose',
   'step_back',
+  'shrug',
   'hands_up',
-  'idle',
+  'uncross',
+  'walk_toward',
+  'walk_away',
+  'wave',
+  'celebrate',
 ];
 
 function rankPosesForSentence(sentence: string): PoseName[] {
@@ -367,7 +480,7 @@ function rankPosesForSentence(sentence: string): PoseName[] {
     if (!res) continue;
     for (const re of res) {
       if (re.test(sentence)) {
-        scores.set(pose, (scores.get(pose) ?? 0) + 4);
+        scores.set(pose, (scores.get(pose) ?? 0) + 5);
       }
     }
   }
@@ -382,6 +495,7 @@ function rankPosesForSentence(sentence: string): PoseName[] {
 
   if (sentence.includes('?')) {
     scores.set('think', (scores.get('think') ?? 0) + 3);
+    scores.set('shrug', (scores.get('shrug') ?? 0) + 2);
     scores.set('lean_in', (scores.get('lean_in') ?? 0) + 2);
   } else if (sentence.includes('!')) {
     scores.set('hands_up', (scores.get('hands_up') ?? 0) + 2);
@@ -407,42 +521,52 @@ function pickPartnerPose(
   sentence: string,
   prevPoseB: PoseName | null,
 ): { poseB: PoseName; emotionB: BeatEmotion } {
-  if (HUG_RE.test(sentence)) return { poseB: 'hug', emotionB: 'happy' };
-  if (KISS_RE.test(sentence)) return { poseB: 'kiss', emotionB: 'in_love' };
-  if (NO_SELF_CONTROL_RE.test(sentence) || WALK_AND_PUNCH_RE.test(sentence)) return { poseB: 'fall_shock', emotionB: 'shocked' };
-  if (PUNCH_RE.test(sentence)) return { poseB: 'fall_shock', emotionB: 'shocked' };
-  if (MANIPULATE_RE.test(sentence)) return { poseB: 'cower_small', emotionB: 'anxious' };
-  if (GOSSIP_RE.test(sentence)) return { poseB: 'turn_away', emotionB: 'sad' };
-  if (PHONE_IGNORE_RE.test(sentence)) return { poseB: 'slump_sad', emotionB: 'sad' };
-  if (BRAG_EGO_RE.test(sentence)) return { poseB: 'cower_small', emotionB: 'anxious' };
-  if (DOOR_SLAM_RE.test(sentence)) return { poseB: 'step_back', emotionB: 'shocked' };
-  if (WHISPER_RE.test(sentence)) return { poseB: 'listen', emotionB: 'curious' };
-  if (SHOUT_RE.test(sentence)) return { poseB: 'cower_small', emotionB: 'anxious' };
-  if (ARGUE_RE.test(sentence)) return { poseB: 'argue', emotionB: 'angry' };
+  if (HUG_RE.test(sentence) || poseA === 'hug') return { poseB: 'hug', emotionB: 'happy' };
+  if (KISS_RE.test(sentence) || poseA === 'kiss') return { poseB: 'kiss', emotionB: 'in_love' };
+  if (NO_SELF_CONTROL_RE.test(sentence) || WALK_AND_PUNCH_RE.test(sentence) || poseA === 'walk_and_punch') {
+    return { poseB: 'fall_shock', emotionB: 'shocked' };
+  }
+  if (PUNCH_RE.test(sentence) || poseA === 'punch') return { poseB: 'fall_shock', emotionB: 'shocked' };
+  if (MANIPULATE_RE.test(sentence) || poseA === 'pull_strings') return { poseB: 'cower_small', emotionB: 'anxious' };
+  if (GOSSIP_RE.test(sentence) || poseA === 'gossip_whisper') return { poseB: 'turn_away', emotionB: 'sad' };
+  if (PHONE_IGNORE_RE.test(sentence) || poseA === 'scroll_phone') return { poseB: 'slump_sad', emotionB: 'sad' };
+  if (BRAG_EGO_RE.test(sentence) || poseA === 'brag_tall') return { poseB: 'cower_small', emotionB: 'anxious' };
+  if (DOOR_SLAM_RE.test(sentence) || poseA === 'door_slam') return { poseB: 'fall_shock', emotionB: 'shocked' };
+  if (OPEN_DOOR_RE.test(sentence) || poseA === 'open_door') return { poseB: 'walk_toward', emotionB: 'curious' };
+  if (WHISPER_RE.test(sentence) || poseA === 'whisper') return { poseB: 'listen', emotionB: 'curious' };
+  if (ARGUE_RE.test(sentence) || poseA === 'argue') return { poseB: 'argue', emotionB: 'angry' };
+  if (SHOUT_RE.test(sentence) || poseA === 'shout') return { poseB: 'cower_small', emotionB: 'anxious' };
+  if (STOP_HAND_RE.test(sentence) || poseA === 'stop_hand') return { poseB: 'step_back', emotionB: 'shocked' };
+  if (TURN_AWAY_RE.test(sentence) || poseA === 'turn_away') return { poseB: 'step_back', emotionB: 'tense' };
+  if (UNCROSSED_RELAX_RE.test(sentence) || poseA === 'uncross') return { poseB: 'nod', emotionB: 'relaxed' };
   if (WALK_TOWARD_RE.test(sentence)) return { poseB: 'walk_toward', emotionB: 'confident' };
   if (WAVE_RE.test(sentence)) return { poseB: 'wave', emotionB: 'happy' };
   if (isExplicitDialogueBeat(sentence) || poseA === 'talk') {
     return { poseB: 'listen', emotionB: 'curious' };
   }
-  if (/\b(loopt? weg|walk away|verlaat|pull away)\b/i.test(sentence) && poseA !== 'walk_away') {
+  if (/\b(loopt?\s+weg|walk\s+away|verlaat|pull\s+away)\b/i.test(sentence) && poseA !== 'walk_away') {
     return { poseB: 'walk_away', emotionB: 'tense' };
   }
 
   const candidatesByA: Partial<Record<PoseName, PoseName[]>> = {
-    explain: ['nod', 'listen', 'think'],
+    explain: ['listen', 'nod', 'think'],
     think: ['lean_in', 'explain', 'arms_crossed'],
-    lean_in: ['step_back', 'nod', 'arms_crossed'],
-    point: ['step_back', 'nod', 'hands_up'],
+    lean_in: ['talk', 'nod', 'step_back'],
+    point: ['step_back', 'arms_crossed', 'nod'],
     arms_crossed: ['explain', 'walk_away', 'step_back'],
-    step_back: ['lean_in', 'point', 'arms_crossed'],
-    walk_away: ['arms_crossed', 'step_back', 'think'],
-    nod: ['explain', 'lean_in', 'listen'],
-    hands_up: ['step_back', 'nod', 'point'],
+    step_back: ['point', 'lean_in', 'arms_crossed'],
+    walk_away: ['arms_crossed', 'slump_sad', 'step_back'],
+    nod: ['talk', 'explain', 'lean_in'],
+    hands_up: ['fall_shock', 'step_back', 'nod'],
     listen: ['talk', 'explain', 'nod'],
-    shield_pose: ['step_back', 'arms_crossed', 'point'],
+    shield_pose: ['step_back', 'arms_crossed', 'stop_hand'],
+    stop_hand: ['step_back', 'listen', 'nod'],
+    uncross: ['nod', 'smile' as PoseName, 'listen'].filter((p) => p !== ('smile' as PoseName)) as PoseName[],
+    turn_away: ['step_back', 'slump_sad', 'arms_crossed'],
     shrug: ['think', 'explain', 'nod'],
     facepalm: ['shrug', 'listen', 'nod'],
-    celebrate: ['wave', 'hands_up', 'nod'],
+    celebrate: ['clap', 'wave', 'nod'],
+    clap: ['celebrate', 'salute', 'nod'],
     idle: ['explain', 'nod', 'listen'],
   };
 
@@ -455,9 +579,8 @@ function pickPartnerPose(
 }
 
 /**
- * Analyseert het script lokaal tot een gecontroleerde, hybride beat-choreografie:
- * zachte dagelijkse gebaren voor uitleg, en rijke interacties (naar elkaar toe lopen,
- * praten, bekvechten, vuist, knuffel, kus) UITSLUITEND wanneer de tekst er inhoudelijk om vraagt.
+ * Analyseert het script per zin over alle 44 poses, emoties, camera's, decor-props
+ * en tegenspelers zodat elke scène maximaal visueel spreekt en niet in herhaling valt.
  */
 export function splitScriptToBeats(script: string): Beat[] {
   const clauses = splitIntoClauses(script);
@@ -466,16 +589,19 @@ export function splitScriptToBeats(script: string): Beat[] {
   const soloPositions: FigureAt[] = ['center', 'left', 'right', 'center'];
   let soloPosCursor = 0;
   let prevPoseA: PoseName | null = null;
+  const recentPosesA: PoseName[] = [];
   let prevPoseB: PoseName | null = null;
   let prevWasTwo = false;
   let sameLayoutStreak = 0;
   let prevHadArrow = false;
   let prevProp: BeatProp = 'none';
+  let prevCamera: BeatCamera = 'normal';
   let consecutiveTitles = 0;
 
   return clauses.map((say, idx) => {
     const isFirst = idx === 0;
     const isLast = idx === clauses.length - 1;
+    const isNl = detectTextLanguage(say, 'nl') === 'nl';
     const ranked = rankPosesForSentence(say);
 
     const isAngryGroup = ANGRY_GROUP_RE.test(say);
@@ -491,15 +617,21 @@ export function splitScriptToBeats(script: string): Beat[] {
     const isProcrastinate = PROCRASTINATE_RE.test(say);
     const isSadLonely = SAD_LONELY_RE.test(say);
     const isInLove = IN_LOVE_RE.test(say);
+    const isDoorSlam = DOOR_SLAM_RE.test(say);
+    const isOpenDoor = !isDoorSlam && OPEN_DOOR_RE.test(say);
+    const isPunch = isNoControl || WALK_AND_PUNCH_RE.test(say) || PUNCH_RE.test(say);
+    const isDisgusted = DISGUSTED_RE.test(say);
+    const isRelaxedUncross = UNCROSSED_RELAX_RE.test(say);
 
+    const isGirlScene = GIRL_KEYWORD_RE.test(say) || DATING_APPROACH_RE.test(say);
+    const scriptHasGirl = GIRL_KEYWORD_RE.test(script) || DATING_APPROACH_RE.test(script);
+    const hasOtherPerson = TWO_PERSON_RE.test(say) || isGirlScene;
     const mustPair =
       !isAngryGroup &&
       !isLitter &&
       (HUG_RE.test(say) ||
         KISS_RE.test(say) ||
-        WALK_AND_PUNCH_RE.test(say) ||
-        isNoControl ||
-        PUNCH_RE.test(say) ||
+        isPunch ||
         isManip ||
         isPhoneIgnore ||
         isGossip ||
@@ -507,55 +639,84 @@ export function splitScriptToBeats(script: string): Beat[] {
         SHOUT_RE.test(say) ||
         WHISPER_RE.test(say) ||
         WALK_TOWARD_RE.test(say) ||
-        isExplicitDialogueBeat(say));
+        isDoorSlam ||
+        isExplicitDialogueBeat(say) ||
+        (isGirlScene && (DATING_APPROACH_RE.test(say) || GIRL_KEYWORD_RE.test(say))) ||
+        (scriptHasGirl && (isFirst || idx === 1 || idx % 2 === 0)));
 
+    let explicitMatched = true;
     let poseA: PoseName = ranked[0] ?? NEUTRAL_NARRATION_CYCLE[idx % NEUTRAL_NARRATION_CYCLE.length];
     if (isLitter) poseA = 'litter_trash';
     else if (isAngryGroup) poseA = 'shout';
     else if (isNoControl || WALK_AND_PUNCH_RE.test(say)) poseA = 'walk_and_punch';
     else if (PUNCH_RE.test(say)) poseA = 'punch';
+    else if (isDoorSlam) poseA = 'door_slam';
     else if (isManip) poseA = 'pull_strings';
     else if (isGossip) poseA = 'gossip_whisper';
     else if (isPhoneIgnore) poseA = 'scroll_phone';
     else if (isMask) poseA = 'wear_mask';
     else if (isBrag) poseA = 'brag_tall';
     else if (isPeoplePlease) poseA = 'cower_small';
+    else if (CLIMB_STAIRS_RE.test(say)) poseA = 'climb_stairs';
     else if (SIT_THINK_RE.test(say)) poseA = 'sit_think';
     else if (isSadLonely) poseA = 'slump_sad';
     else if (isOverthink) poseA = 'sit_think';
     else if (isProcrastinate) poseA = 'check_watch';
     else if (HUG_RE.test(say)) poseA = 'hug';
     else if (KISS_RE.test(say)) poseA = 'kiss';
-    else if (DOOR_SLAM_RE.test(say)) poseA = 'door_slam';
-    else if (CLIMB_STAIRS_RE.test(say)) poseA = 'climb_stairs';
     else if (WHISPER_RE.test(say)) poseA = 'whisper';
+    else if (isOpenDoor) poseA = 'open_door';
     else if (CLAP_RE.test(say)) poseA = 'clap';
+    else if (CELEBRATE_RE.test(say)) poseA = 'celebrate';
     else if (SALUTE_RE.test(say)) poseA = 'salute';
     else if (CHECK_WATCH_RE.test(say)) poseA = 'check_watch';
     else if (FALL_SHOCK_RE.test(say)) poseA = 'fall_shock';
-    else if (OPEN_DOOR_RE.test(say)) poseA = 'open_door';
-    else if (SHOUT_RE.test(say)) poseA = 'shout';
+    else if (SHIELD_POSE_RE.test(say)) poseA = 'shield_pose';
+    else if (STOP_HAND_RE.test(say)) poseA = 'stop_hand';
+    else if (TURN_AWAY_RE.test(say)) poseA = 'turn_away';
+    else if (isRelaxedUncross) poseA = 'uncross';
+    else if (FACEPALM_RE.test(say)) poseA = 'facepalm';
+    else if (SHRUG_RE.test(say)) poseA = 'shrug';
+    else if (WAVE_RE.test(say)) poseA = 'wave';
     else if (ARGUE_RE.test(say)) poseA = 'argue';
+    else if (SHOUT_RE.test(say)) poseA = prevPoseA === 'shout' ? 'argue' : 'shout';
     else if (WALK_TOWARD_RE.test(say)) poseA = 'walk_toward';
     else if (isExplicitDialogueBeat(say)) poseA = 'talk';
-    else if (poseA === prevPoseA || (idx > 0 && poseA === 'idle' && ranked[1])) {
+    else {
+      explicitMatched = false;
+      const nonRecentRanked = ranked.find((p) => !recentPosesA.includes(p) && p !== 'idle');
+      const fallbackCycle = NEUTRAL_NARRATION_CYCLE.find((p) => !recentPosesA.includes(p));
       poseA =
-        ranked.find((p) => p !== prevPoseA && NEUTRAL_NARRATION_CYCLE.includes(p)) ??
+        nonRecentRanked ??
+        fallbackCycle ??
+        ranked.find((p) => p !== prevPoseA) ??
         NEUTRAL_NARRATION_CYCLE[idx % NEUTRAL_NARRATION_CYCLE.length];
+    }
+
+    // Even when a broad non-physical cue repeats twice in a row, swap between punch/walk_and_punch or shout/argue
+    if (explicitMatched && poseA === prevPoseA) {
+      if (poseA === 'punch') poseA = 'walk_and_punch';
+      else if (poseA === 'walk_and_punch') poseA = 'punch';
+      else if (poseA === 'shout' && !isAngryGroup) poseA = 'argue';
+      else if (poseA === 'argue') poseA = 'point';
+      else if (poseA === 'celebrate') poseA = 'clap';
     }
 
     const intent = detectIntentForSentence(say, poseA);
     let emotionA: BeatEmotion = intent.emotion;
     if (isInLove) emotionA = 'in_love';
+    else if (isDisgusted) emotionA = 'disgusted';
+    else if (isRelaxedUncross) emotionA = 'relaxed';
     else if (isAngryGroup || poseA === 'shout') emotionA = 'angry';
     else if (isLitter || isBrag || isManip) emotionA = 'arrogant';
-    else if (isMask) emotionA = 'ashamed';
+    else if (isMask || poseA === 'facepalm') emotionA = 'ashamed';
     else if (isOverthink) emotionA = 'overwhelmed';
     else if (isPeoplePlease) emotionA = 'anxious';
     else if (isSadLonely) emotionA = 'sad';
     else if (poseA === 'hug' || poseA === 'kiss' || poseA === 'celebrate' || poseA === 'wave' || poseA === 'clap') emotionA = 'happy';
     else if (poseA === 'punch' || poseA === 'walk_and_punch' || poseA === 'door_slam' || poseA === 'argue') emotionA = 'angry';
     else if (poseA === 'fall_shock') emotionA = 'shocked';
+    else if (poseA === 'stop_hand' || poseA === 'shield_pose' || poseA === 'climb_stairs' || poseA === 'salute') emotionA = 'confident';
 
     let scenicAction: ScenicAction | undefined;
     if (isAngryGroup) scenicAction = 'table_group';
@@ -564,37 +725,81 @@ export function splitScriptToBeats(script: string): Beat[] {
     else if (isPhoneIgnore) scenicAction = 'phone_glow';
     else if (isBrag) scenicAction = 'pedestal';
     else if (isGossip) scenicAction = 'gossip_arcs';
-    else if (isProcrastinate) scenicAction = 'clock_giant';
+    else if (isProcrastinate || poseA === 'check_watch') scenicAction = 'clock_giant';
+
+    const hasScenicScene =
+      Boolean(scenicAction) ||
+      poseA === 'door_slam' ||
+      poseA === 'open_door' ||
+      poseA === 'climb_stairs' ||
+      poseA === 'sit_think' ||
+      poseA === 'litter_trash' ||
+      poseA === 'scroll_phone' ||
+      poseA === 'pull_strings' ||
+      poseA === 'brag_tall' ||
+      poseA === 'gossip_whisper';
 
     let fxA: FigureFx | undefined;
     if (poseA === 'shout') fxA = 'dragon_shout';
+    else if (emotionA === 'angry' && !isPunch) fxA = 'angry_steam';
     else if (isInLove) fxA = 'love_hearts';
     else if (isOverthink) fxA = 'overthink_spiral';
     else if (isSadLonely) fxA = 'gloom_lines';
     else if (isPeoplePlease) fxA = 'sweat_drops';
-    else if (poseA === 'celebrate') fxA = 'sparkles';
+    else if (poseA === 'celebrate' || poseA === 'clap') fxA = 'sparkles';
+    else if (poseA === 'fall_shock') fxA = 'shock_burst';
+    else if (poseA === 'talk' || poseA === 'argue') fxA = 'sound_waves';
+
+    // Dynamic camera variety for high retention (never hide scenic scenes with overhead/close_up_eyes)
+    let camera: BeatCamera = 'normal';
+    let cameraFocus: FigureWho | 'center' | undefined;
+    if (!hasScenicScene) {
+      if (
+        (isInLove || /\b(oog|ogen|oogcontact|blik|staren|staart|kijk\w*\s+in|doorzien|eye|eyes|eye contact|gaze|stare|see through)\b/i.test(say)) &&
+        prevCamera !== 'close_up_eyes' &&
+        !isPunch
+      ) {
+        camera = 'close_up_eyes';
+        cameraFocus = 'a';
+      } else if (
+        (poseA === 'slump_sad' || poseA === 'cower_small' || /\b(klein|alleen|verloren|vastzitten|midden\s+in|tiny|small|alone|trapped|lost)\b/i.test(say)) &&
+        prevCamera !== 'overhead'
+      ) {
+        camera = 'overhead';
+      } else if (
+        (poseA === 'shield_pose' || poseA === 'celebrate' || poseA === 'point' || /\b(kracht|macht|sterk|durf|leiding|baas|power|strong|leader|rise|confident)\b/i.test(say)) &&
+        prevCamera !== 'low_angle' &&
+        !isFirst
+      ) {
+        camera = 'low_angle';
+      } else if ((poseA === 'walk_away' || isFirst) && prevCamera !== 'wide' && idx % 4 === 2) {
+        camera = 'wide';
+      }
+    } else if ((poseA === 'climb_stairs' || poseA === 'brag_tall' || isAngryGroup) && prevCamera !== 'low_angle') {
+      camera = 'low_angle';
+    }
 
     let prop: BeatProp = intent.prop;
-    if (scenicAction) {
-      // Keep vivid situational scenes uncluttered by floating icon bubbles
+    if (scenicAction || poseA === 'door_slam' || poseA === 'open_door' || poseA === 'climb_stairs') {
+      // Keep vivid scenic props uncluttered by redundant floating icon bubbles
       prop = 'none';
     } else if (prop === 'none' && (isFirst || isLast || idx % 3 === 0)) {
-      const fallbackProps: BeatProp[] = ['lightbulb', 'eye', 'steps', 'brain', 'speech'];
+      const fallbackProps: BeatProp[] = ['lightbulb', 'eye', 'steps', 'brain', 'speech', 'key', 'target', 'mirror'];
       prop = fallbackProps[idx % fallbackProps.length];
     }
     if (prop !== 'none' && prop === prevProp) {
       prop = 'none';
     }
-    if (poseA === 'hug' || poseA === 'kiss') {
+    if (poseA === 'hug' || poseA === 'kiss' || camera === 'close_up_eyes') {
       prop = 'none';
     }
 
-    const semanticTwo = mustPair || TWO_PERSON_RE.test(say);
-    let useTwo = !isAngryGroup && !isLitter && (mustPair || semanticTwo || (idx % 3 === 1 && !isFirst && !isLast));
-    if (!mustPair && !isAngryGroup && !isLitter && idx > 0 && semanticTwo === prevWasTwo) {
+    const useTwo = !isAngryGroup && !isLitter && (mustPair || hasOtherPerson || (idx % 3 === 1 && !isFirst && !isLast));
+    let adjustedUseTwo = useTwo;
+    if (!mustPair && !isAngryGroup && !isLitter && idx > 0 && hasOtherPerson === prevWasTwo) {
       sameLayoutStreak += 1;
       if (sameLayoutStreak >= 2) {
-        useTwo = !prevWasTwo;
+        adjustedUseTwo = !prevWasTwo;
         sameLayoutStreak = 0;
       }
     } else {
@@ -612,15 +817,26 @@ export function splitScriptToBeats(script: string): Beat[] {
           : isBrag
             ? 1.15
             : undefined;
-    if (useTwo) {
+    if (adjustedUseTwo) {
       const partner = pickPartnerPose(poseA, say, prevPoseB);
       poseB = partner.poseB;
-      const flipRoles = !mustPair && idx % 2 === 1;
+      const keepLeftSide =
+        mustPair ||
+        Boolean(scenicAction) ||
+        poseA === 'door_slam' ||
+        poseA === 'open_door' ||
+        poseA === 'climb_stairs' ||
+        poseA === 'punch' ||
+        poseA === 'walk_and_punch';
+      const flipRoles = !keepLeftSide && idx % 2 === 1;
+      const isGirlContext = isGirlScene || scriptHasGirl;
       const figA: BeatFigure = {
         who: 'a',
         pose: poseA,
         at: flipRoles ? 'right' : 'left',
         emotion: emotionA,
+        isMain: true,
+        gender: 'neutral',
         ...(scaleA ? { scale: scaleA } : {}),
         ...(fxA ? { fx: fxA } : {}),
       };
@@ -629,11 +845,15 @@ export function splitScriptToBeats(script: string): Beat[] {
         pose: poseB,
         at: flipRoles ? 'left' : 'right',
         emotion: partner.emotionB,
+        isMain: false,
+        gender: isGirlContext ? 'girl' : 'neutral',
         ...(isManip ? { scale: 0.76 } : {}),
       };
       figures = [figA, figB];
     } else {
-      const at = isAngryGroup || isLitter ? 'left' : soloPositions[soloPosCursor % soloPositions.length];
+      const at = isAngryGroup || isLitter || poseA === 'door_slam' || poseA === 'open_door'
+        ? 'left'
+        : soloPositions[soloPosCursor % soloPositions.length];
       soloPosCursor += 1;
       figures = [
         {
@@ -641,15 +861,37 @@ export function splitScriptToBeats(script: string): Beat[] {
           pose: poseA,
           at,
           emotion: emotionA,
+          isMain: true,
+          gender: 'neutral',
           ...(scaleA ? { scale: scaleA } : {}),
           ...(fxA ? { fx: fxA } : {}),
         },
       ];
     }
 
+    // Concise visual speech bubbles for shouting/arguing, questions, or closing success beats
+    let speechBubbles: BeatSpeechBubble[] | undefined;
+    if (!scenicAction && camera !== 'close_up_eyes' && !isExplicitDialogueBeat(say)) {
+      if ((poseA === 'argue' || (poseA === 'shout' && adjustedUseTwo)) && adjustedUseTwo) {
+        speechBubbles = [
+          { who: 'a', text: isNl ? 'NEE!' : 'NO!', style: 'shout' },
+          { who: 'b', text: isNl ? 'HOUD OP!' : 'STOP!', style: 'shout' },
+        ];
+      } else if (isLast && (poseA === 'celebrate' || poseA === 'uncross' || poseA === 'nod' || poseA === 'clap')) {
+        speechBubbles = [{ who: 'a', text: '✓', style: 'check' }];
+      } else if (say.trim().endsWith('?') && prop === 'none' && !hasScenicScene) {
+        speechBubbles = [{ who: 'a', text: '?', style: 'question' }];
+      }
+    }
+    if (speechBubbles) {
+      prop = 'none';
+    }
+
     let arrow: BeatArrow | undefined;
     const suppressArrow =
-      Boolean(scenicAction) ||
+      hasScenicScene ||
+      Boolean(speechBubbles) ||
+      camera === 'close_up_eyes' ||
       poseA === 'hug' ||
       poseA === 'kiss' ||
       poseA === 'punch' ||
@@ -661,7 +903,7 @@ export function splitScriptToBeats(script: string): Beat[] {
     const isDirectional =
       poseA === 'point' || poseA === 'lean_in' || poseA === 'step_back' || poseB === 'walk_away' || poseA === 'hands_up';
     if (!suppressArrow && !prevHadArrow && prop === 'none' && (isDirectional || idx % 2 === 0 || isLast)) {
-      if (useTwo) {
+      if (adjustedUseTwo) {
         arrow = poseA === 'step_back' ? { from: 'b', to: 'a' } : { from: 'a', to: 'b' };
       } else {
         arrow = { from: 'a', to: 'a' };
@@ -670,28 +912,31 @@ export function splitScriptToBeats(script: string): Beat[] {
 
     let lighting: SceneLighting = 'default';
     if (isFirst) {
-      lighting = useTwo ? 'dual_spot' : 'spotlight';
+      lighting = adjustedUseTwo ? 'dual_spot' : 'spotlight';
     } else if (poseA === 'hug' || poseA === 'kiss') {
       lighting = 'warm_glow';
     } else if (poseA === 'punch' || poseA === 'walk_and_punch' || poseA === 'door_slam' || poseA === 'fall_shock' || poseA === 'shout') {
       lighting = 'dramatic';
     } else if (poseA === 'celebrate' || poseA === 'clap' || poseA === 'salute' || isLast) {
       lighting = 'halo';
-    } else if (useTwo && (poseA === 'argue' || poseA === 'talk' || poseA === 'whisper')) {
+    } else if (adjustedUseTwo && (poseA === 'argue' || poseA === 'talk' || poseA === 'whisper')) {
       lighting = 'dual_spot';
     } else if (poseA === 'sit_think' || poseA === 'climb_stairs' || poseA === 'open_door' || scenicAction) {
       lighting = 'spotlight';
     }
 
-    const hasCue = /\b(maar|eigenlijk|realiteit|waarheid|oplossing|geheim|actie|leiding|stilte|but|truth|secret|lead|power|trick|argue|listen|question|calm|win)\b/i.test(say);
+    const hasCue = /\b(maar|eigenlijk|realiteit|waarheid|oplossing|geheim|actie|leiding|stilte|vuist|deur|stop|grens|but|truth|secret|lead|power|trick|argue|listen|question|calm|win)\b/i.test(say);
     const wantsTitle = isFirst || isLast || (consecutiveTitles < 2 && (hasCue || idx % 2 === 0));
     const title = wantsTitle ? extractTitleFromSentence(say, prop, emotionA) : '';
 
     prevPoseA = poseA;
+    recentPosesA.push(poseA);
+    if (recentPosesA.length > 3) recentPosesA.shift();
     prevPoseB = poseB;
-    prevWasTwo = useTwo;
+    prevWasTwo = adjustedUseTwo;
     prevHadArrow = Boolean(arrow);
     prevProp = prop;
+    prevCamera = camera;
     consecutiveTitles = title ? consecutiveTitles + 1 : 0;
 
     return {
@@ -700,6 +945,9 @@ export function splitScriptToBeats(script: string): Beat[] {
       ...(arrow ? { arrow } : {}),
       ...(prop !== 'none' ? { prop } : {}),
       ...(lighting !== 'default' ? { lighting } : {}),
+      ...(camera !== 'normal' ? { camera } : {}),
+      ...(cameraFocus ? { cameraFocus } : {}),
+      ...(speechBubbles ? { speechBubbles } : {}),
       ...(scenicAction ? { scenicAction } : {}),
       title,
     };
@@ -729,6 +977,14 @@ export function sanitizeBeats(beats: Beat[]): Beat[] {
         at: f.at === 'left' || f.at === 'right' || f.at === 'center' ? f.at : 'center',
         emotion: cleanEmotion,
       };
+      if (typeof f.isMain === 'boolean') {
+        figOut.isMain = f.isMain;
+      } else {
+        figOut.isMain = figOut.who === 'a';
+      }
+      if (f.gender === 'girl' || f.gender === 'neutral' || f.gender === 'boy') {
+        figOut.gender = f.gender;
+      }
       if (typeof f.scale === 'number' && Number.isFinite(f.scale)) {
         figOut.scale = Math.max(0.45, Math.min(1.85, f.scale));
       }

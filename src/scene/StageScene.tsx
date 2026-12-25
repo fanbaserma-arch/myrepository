@@ -24,24 +24,41 @@ export default function StageScene({ format, timeline, frame, className }: Stage
   const height = format === '9:16' ? 1920 : 1080;
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    let cancelled = false;
+
+    const paint = () => {
+      if (cancelled) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        setRenderError('Canvas 2D wordt niet ondersteund in deze browser.');
+        return;
+      }
+      try {
+        renderStageToCanvas(ctx, format, timeline, frame);
+        setRenderError((prev) => (prev === null ? prev : null));
+      } catch (err) {
+        console.error('StageScene render error:', err);
+        setRenderError(err instanceof Error ? err.message : 'Voorbeeld kon niet worden getekend.');
+      }
+    };
+
+    paint();
+
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) paint();
+      }).catch(() => {});
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      setRenderError('Canvas 2D wordt niet ondersteund in deze browser.');
-      return;
-    }
-    try {
-      renderStageToCanvas(ctx, format, timeline, frame);
-      setRenderError((prev) => (prev === null ? prev : null));
-    } catch (err) {
-      console.error('StageScene render error:', err);
-      setRenderError(err instanceof Error ? err.message : 'Voorbeeld kon niet worden getekend.');
-    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [format, timeline, frame, width, height]);
 
   return (

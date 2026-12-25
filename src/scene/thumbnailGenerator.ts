@@ -1,7 +1,8 @@
 import { drawCanvasProp, drawFigureFx, drawPictogramFigureToContext, drawRoundedRectPath, drawScenicProp, hexToRgba } from './canvasRenderer';
 import { defaultEmotionForPose, getPoseGeometry, poseShouldMirrorOnRight } from './poses';
 import { GRAIN_DOTS, STAGE_ACCENT, STAGE_BG_COLOR } from './stageLayout';
-import { BeatEmotion, BeatProp, PoseName, VideoFormat } from './types';
+import { BeatEmotion, BeatProp, FigureGender, PoseName, VideoFormat } from './types';
+import { DATING_APPROACH_RE, GIRL_KEYWORD_RE } from './timeline';
 
 export type ThumbnailVariant =
   | 'spotlight'
@@ -449,6 +450,8 @@ function drawStaticFigure(
   facing: 1 | -1 = 1,
   eyeOffsetOverride?: number,
   localFrame = 22,
+  isMain = true,
+  gender: FigureGender = 'neutral',
 ): void {
   const geo = getPoseGeometry(pose, localFrame);
   const eyeOff = eyeOffsetOverride !== undefined ? eyeOffsetOverride : (geo.eyeOffsetX ?? 0);
@@ -464,8 +467,10 @@ function drawStaticFigure(
     localFrame,
     isTalking: Boolean(geo.forceTalking),
     eyesClosed: Boolean(geo.eyesClosed),
-    glowColor: 'rgba(244, 227, 74, 0.34)',
-    glowBlur: 28,
+    isMain,
+    gender,
+    glowColor: isMain ? 'rgba(244, 227, 74, 0.38)' : 'rgba(255, 255, 255, 0.22)',
+    glowBlur: isMain ? 28 : 16,
   });
 }
 
@@ -804,8 +809,25 @@ export function renderCustomThumbnail(
     const secondEmotion: BeatEmotion = defaultEmotionForPose(secondPose);
     const secondFacing: 1 | -1 = poseShouldMirrorOnRight(secondPose) ? -1 : 1;
 
-    drawStaticFigure(ctx, pose, emotion, leftX, floorY, figScale, 1, 4.2, isPunchPose ? 18 : 22);
-    drawStaticFigure(ctx, secondPose, secondEmotion, rightX, floorY, figScale, secondFacing, secondFacing === -1 ? 4.2 : -4.2, isPunchPose ? 18 : 22);
+    const isGirlTopic =
+      GIRL_KEYWORD_RE.test(options.title) ||
+      DATING_APPROACH_RE.test(options.title) ||
+      (options.scriptHint ? GIRL_KEYWORD_RE.test(options.scriptHint) || DATING_APPROACH_RE.test(options.scriptHint) : false);
+
+    drawStaticFigure(ctx, pose, emotion, leftX, floorY, figScale, 1, 4.2, isPunchPose ? 18 : 22, true, 'neutral');
+    drawStaticFigure(
+      ctx,
+      secondPose,
+      secondEmotion,
+      rightX,
+      floorY,
+      figScale,
+      secondFacing,
+      secondFacing === -1 ? 4.2 : -4.2,
+      isPunchPose ? 18 : 22,
+      false,
+      isGirlTopic ? 'girl' : 'neutral',
+    );
 
     if (!isCloseCouple) {
       ctx.save();

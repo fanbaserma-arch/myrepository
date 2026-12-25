@@ -29,20 +29,26 @@ import {
   estimateBeatSeconds,
   normalizeBeatTitle,
   sanitizeBeats,
+  sanitizeCamera,
   sanitizeLighting,
   sanitizeProp,
+  sanitizeScenicAction,
   splitScriptToBeats,
 } from '@/scene/timeline';
 import {
+  ALLOWED_CAMERAS,
   ALLOWED_EMOTIONS,
   ALLOWED_LIGHTINGS,
   ALLOWED_POSES,
   ALLOWED_PROPS,
+  ALLOWED_SCENIC_ACTIONS,
   Beat,
   BeatArrow,
+  BeatCamera,
   BeatEmotion,
   BeatFigure,
   BeatProp,
+  CAMERA_LABELS,
   EDGE_TTS_VOICES,
   EMOTION_LABELS,
   ExplainerVideoRow,
@@ -53,7 +59,9 @@ import {
   PoseName,
   PROP_LABELS,
   RenderProgress,
+  SCENIC_ACTION_LABELS,
   SceneLighting,
+  ScenicAction,
   VideoFormat,
   VideoTempo,
   videoStatusLabel,
@@ -435,7 +443,7 @@ export default function VideoEditor({
     setBeats((prev) =>
       prev.map((b, i) => {
         if (i !== beatIdx) return b;
-        const nextFigs = b.figures.map((f, j) => {
+        let nextFigs: BeatFigure[] = b.figures.map((f, j) => {
           if (j !== figIdx) return f;
           const nextPose = patch.pose !== undefined ? sanitizePose(patch.pose) : f.pose;
           const prevDefault = defaultEmotionForPose(f.pose);
@@ -445,14 +453,81 @@ export default function VideoEditor({
               : patch.pose !== undefined && (!f.emotion || f.emotion === prevDefault)
                 ? defaultEmotionForPose(nextPose)
                 : f.emotion;
+          const nextFx =
+            patch.pose !== undefined && nextPose === 'shout' && !f.fx
+              ? 'dragon_shout'
+              : f.fx;
           return {
             ...f,
             ...patch,
             pose: nextPose,
             ...(nextEmotion ? { emotion: nextEmotion } : {}),
+            ...(nextFx ? { fx: nextFx } : {}),
           };
         });
-        return { ...b, figures: nextFigs };
+
+        let nextScenic = b.scenicAction;
+        let nextCamera = b.camera;
+        if (patch.pose !== undefined) {
+          const chosenPose = sanitizePose(patch.pose);
+          // Auto-pair figure B when selecting an action that visually requires an opponent or partner
+          const partnerTemplates: Partial<Record<PoseName, Omit<BeatFigure, 'who' | 'at'>>> = {
+            punch: { pose: 'fall_shock', emotion: 'shocked' },
+            walk_and_punch: { pose: 'fall_shock', emotion: 'shocked' },
+            hug: { pose: 'hug', emotion: 'happy' },
+            kiss: { pose: 'kiss', emotion: 'in_love' },
+            argue: { pose: 'argue', emotion: 'angry' },
+            whisper: { pose: 'listen', emotion: 'curious' },
+            pull_strings: { pose: 'cower_small', emotion: 'anxious', scale: 0.76 },
+            gossip_whisper: { pose: 'turn_away', emotion: 'sad' },
+            door_slam: { pose: 'step_back', emotion: 'shocked' },
+            open_door: { pose: 'walk_toward', emotion: 'curious' },
+          };
+          const partnerSpec = partnerTemplates[chosenPose];
+          if (partnerSpec && nextFigs.length === 1 && figIdx === 0) {
+            const f0 = nextFigs[0];
+            const mainAt: FigureAt = f0.at === 'right' ? 'right' : 'left';
+            const partnerAt: FigureAt = mainAt === 'right' ? 'left' : 'right';
+            nextFigs = [
+              { ...f0, at: mainAt },
+              { who: 'b', ...partnerSpec, at: partnerAt },
+            ];
+          } else if (chosenPose === 'walk_and_punch' || chosenPose === 'punch') {
+            nextFigs = nextFigs.map((f, j) =>
+              j !== figIdx && f.pose === 'idle'
+                ? { ...f, pose: 'fall_shock', emotion: 'shocked' }
+                : f,
+            );
+          }
+
+          const poseScenicMap: Partial<Record<PoseName, ScenicAction>> = {
+            litter_trash: 'trash_bin',
+            scroll_phone: 'phone_glow',
+            pull_strings: 'puppet_strings',
+            brag_tall: 'pedestal',
+            gossip_whisper: 'gossip_arcs',
+            check_watch: 'clock_giant',
+          };
+          if (poseScenicMap[chosenPose]) {
+            nextScenic = poseScenicMap[chosenPose];
+          }
+          const hasScenicPose =
+            Boolean(poseScenicMap[chosenPose]) ||
+            chosenPose === 'door_slam' ||
+            chosenPose === 'open_door' ||
+            chosenPose === 'climb_stairs' ||
+            chosenPose === 'sit_think';
+          if (hasScenicPose && (nextCamera === 'overhead' || nextCamera === 'close_up_eyes')) {
+            nextCamera = 'normal';
+          }
+        }
+
+        return {
+          ...b,
+          figures: nextFigs,
+          ...(nextScenic !== undefined ? { scenicAction: nextScenic } : {}),
+          ...(nextCamera !== undefined ? { camera: nextCamera } : {}),
+        };
       }),
     );
   }
@@ -1487,9 +1562,9 @@ export default function VideoEditor({
                       className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
                     />
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
                       <label className="block space-y-1">
-                        <span className="text-xs font-medium text-slate-500">Titel in beeld (max 4 woorden)</span>
+                        <span className="text-xs font-medium text-slate-500">Titel in beeld (max 5 woorden)</span>
                         <input
                           type="text"
                           disabled={isWorkerActive}
@@ -1515,6 +1590,51 @@ export default function VideoEditor({
                           {ALLOWED_PROPS.map((p) => (
                             <option key={p} value={p}>
                               {PROP_LABELS[p]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium text-slate-500">Camera-standpunt</span>
+                        <select
+                          disabled={isWorkerActive}
+                          value={sanitizeCamera(b.camera)}
+                          onChange={(e) => {
+                            const nextCam = sanitizeCamera(e.target.value as BeatCamera);
+                            updateBeat(idx, { camera: nextCam === 'normal' ? undefined : nextCam });
+                          }}
+                          aria-label={`Camera beat ${idx + 1}`}
+                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
+                        >
+                          {ALLOWED_CAMERAS.map((cam) => (
+                            <option key={cam} value={cam}>
+                              {CAMERA_LABELS[cam]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium text-slate-500">Scène-decor / Situatie</span>
+                        <select
+                          disabled={isWorkerActive}
+                          value={sanitizeScenicAction(b.scenicAction) ?? 'none'}
+                          onChange={(e) => {
+                            const nextSc = sanitizeScenicAction(e.target.value as ScenicAction);
+                            updateBeat(idx, {
+                              scenicAction: nextSc,
+                              ...(nextSc && (b.camera === 'overhead' || b.camera === 'close_up_eyes')
+                                ? { camera: undefined }
+                                : {}),
+                            });
+                          }}
+                          aria-label={`Scène-decor beat ${idx + 1}`}
+                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
+                        >
+                          {ALLOWED_SCENIC_ACTIONS.map((sa) => (
+                            <option key={sa} value={sa}>
+                              {SCENIC_ACTION_LABELS[sa]}
                             </option>
                           ))}
                         </select>

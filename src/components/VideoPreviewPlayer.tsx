@@ -16,6 +16,18 @@ interface Props {
   onEmptyAction?: () => void;
 }
 
+const EMPTY_PREVIEW_BEATS: Beat[] = [
+  {
+    say: 'Typ een script of laad een voorbeeld.',
+    title: 'LIVE VOORBEELD',
+    lighting: 'dual_spot',
+    figures: [
+      { who: 'a', pose: 'explain', at: 'left', emotion: 'confident', accessory: 'yellow_scarf' },
+      { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', accessory: 'plain' },
+    ],
+  },
+];
+
 export default function VideoPreviewPlayer({
   format,
   beats,
@@ -26,16 +38,27 @@ export default function VideoPreviewPlayer({
   emptyActionLabel,
   onEmptyAction,
 }: Props) {
+  const safeBeats = useMemo(
+    () => (Array.isArray(beats) ? beats.filter((b): b is Beat => Boolean(b && typeof b === 'object')) : []),
+    [beats],
+  );
+
   const timeline = useMemo(
-    () => buildSceneTimeline(beats, tempo, beatDurations),
-    [beats, tempo, beatDurations],
+    () => buildSceneTimeline(safeBeats, tempo, beatDurations),
+    [safeBeats, tempo, beatDurations],
+  );
+
+  const emptyBackdropTimeline = useMemo(
+    () => buildSceneTimeline(EMPTY_PREVIEW_BEATS, tempo),
+    [tempo],
   );
 
   const [playing, setPlaying] = useState(false);
   const [frame, setFrame] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const frameRef = useRef(frame);
-  frameRef.current = frame;
+  const safeFrame = Math.max(0, Math.min(frame, Math.max(0, timeline.totalFrames - 1)));
+  const frameRef = useRef(safeFrame);
+  frameRef.current = safeFrame;
 
   useEffect(() => {
     setPlaying(false);
@@ -44,10 +67,10 @@ export default function VideoPreviewPlayer({
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
-  }, [beats, format, tempo]);
+  }, [safeBeats, format, tempo]);
 
   useEffect(() => {
-    if (!playing) {
+    if (!playing || safeBeats.length === 0) {
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
       }
@@ -88,10 +111,10 @@ export default function VideoPreviewPlayer({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [playing, timeline.totalFrames, voiceoverUrl]);
+  }, [playing, safeBeats.length, timeline.totalFrames, voiceoverUrl]);
 
-  const active = findBeatAtFrame(timeline, frame);
-  const currentSec = frame / FPS;
+  const active = findBeatAtFrame(timeline, safeFrame);
+  const currentSec = safeFrame / FPS;
 
   // Woord-voor-woord captions gesynchroniseerd met Whisper (met sleutelwoorden in geel, binnen Shorts safe area)
   const activeSubtitleWord = useMemo(() => {
@@ -138,12 +161,12 @@ export default function VideoPreviewPlayer({
 
       <div
         className={`relative mx-auto overflow-hidden rounded-2xl border border-slate-800 bg-[#07080c] ${
-          format === '9:16' ? 'max-w-[300px] aspect-[9/16]' : 'w-full aspect-video'
+          format === '9:16' ? 'w-full max-w-[300px] aspect-[9/16]' : 'w-full aspect-video'
         }`}
       >
-        {beats.length > 0 ? (
+        {safeBeats.length > 0 ? (
           <>
-            <StageScene format={format} timeline={timeline} frame={frame} className="w-full h-full" />
+            <StageScene format={format} timeline={timeline} frame={safeFrame} className="w-full h-full" />
             {activeSubtitleWord && (
               <div
                 className={`pointer-events-none absolute text-center ${
@@ -161,19 +184,27 @@ export default function VideoPreviewPlayer({
             )}
           </>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-slate-300">
-            <p className="leading-relaxed text-slate-400">
-              Plak een script of klik op “Analyseer &amp; verdeel in zinnen” om direct het live voorbeeld te zien.
-            </p>
-            {onEmptyAction && emptyActionLabel && (
-              <button
-                type="button"
-                onClick={onEmptyAction}
-                className="min-h-[38px] rounded-xl bg-[#F4E34A] px-3.5 py-2 text-xs font-semibold text-[#07080c] hover:opacity-90 transition-opacity"
-              >
-                {emptyActionLabel}
-              </button>
-            )}
+          <div className="relative h-full w-full">
+            <StageScene
+              format={format}
+              timeline={emptyBackdropTimeline}
+              frame={16}
+              className="w-full h-full opacity-35"
+            />
+            <div className="absolute inset-0 flex h-full flex-col items-center justify-center gap-3 bg-[#07080c]/45 p-6 text-center text-xs text-slate-200">
+              <p className="leading-relaxed text-slate-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+                Plak een script of klik op “Analyseer &amp; verdeel in zinnen” om direct het live voorbeeld te zien.
+              </p>
+              {onEmptyAction && emptyActionLabel && (
+                <button
+                  type="button"
+                  onClick={onEmptyAction}
+                  className="min-h-[38px] rounded-xl bg-[#F4E34A] px-3.5 py-2 text-xs font-semibold text-[#07080c] hover:opacity-90 transition-opacity shadow-lg"
+                >
+                  {emptyActionLabel}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -183,8 +214,8 @@ export default function VideoPreviewPlayer({
           type="range"
           min={0}
           max={Math.max(0, timeline.totalFrames - 1)}
-          value={frame}
-          disabled={beats.length === 0}
+          value={safeFrame}
+          disabled={safeBeats.length === 0}
           onChange={(e) => {
             const next = Number(e.target.value);
             setPlaying(false);
@@ -202,7 +233,7 @@ export default function VideoPreviewPlayer({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={beats.length === 0}
+              disabled={safeBeats.length === 0}
               onClick={() => setPlaying((p) => !p)}
               className="min-h-[40px] rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
             >
@@ -211,7 +242,7 @@ export default function VideoPreviewPlayer({
             </button>
             <button
               type="button"
-              disabled={beats.length === 0}
+              disabled={safeBeats.length === 0}
               onClick={() => {
                 setPlaying(false);
                 setFrame(0);

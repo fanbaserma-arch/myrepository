@@ -14,6 +14,7 @@ import {
   CharacterAccessory,
   ContrastTone,
   FigureFx,
+  FigureGender,
   HandShape,
   PoseName,
   RoomSetting,
@@ -139,6 +140,7 @@ export function drawFacialFeatures(
   isTalking = false,
   localFrame = 0,
   eyesClosed = false,
+  isGirl = false,
 ): void {
   const lx = -11 + eyeOff;
   const rx = 11 + eyeOff;
@@ -583,6 +585,18 @@ export function drawFacialFeatures(
       }
       break;
     }
+  }
+
+  if (isGirl && !eyesClosed) {
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lx - 4.5, -265);
+    ctx.lineTo(lx - 8, -268);
+    ctx.moveTo(rx + 4.5, -265);
+    ctx.lineTo(rx + 8, -268);
+    ctx.stroke();
   }
 }
 
@@ -1329,13 +1343,14 @@ function drawSmoothArm(
   arm: [number, number, number, number, number, number],
   outlineForearm: boolean,
   armWidth = 17,
+  bodyColor = '#FFFFFF',
 ): void {
   const [sx, sy, ex, ey, hx, hy] = arm;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Continuous seamless white upper-arm -> elbow -> forearm -> hand
-  ctx.strokeStyle = '#FFFFFF';
+  // Continuous seamless upper-arm -> elbow -> forearm -> hand
+  ctx.strokeStyle = bodyColor;
   ctx.lineWidth = armWidth;
   ctx.beginPath();
   ctx.moveTo(sx, sy);
@@ -1351,6 +1366,7 @@ function drawHandOnChin(
   ctx: CanvasRenderingContext2D,
   arm: [number, number, number, number, number, number],
   armWidth = 17,
+  bodyColor = '#FFFFFF',
 ): void {
   const [sx, sy, ex, ey, hx, hy] = arm;
   const steps = 12;
@@ -1359,8 +1375,8 @@ function drawHandOnChin(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Repaint the forearm tip cleanly in front of the jawline (white fill, NO cross-cut!)
-  ctx.strokeStyle = '#FFFFFF';
+  // Repaint the forearm tip cleanly in front of the jawline (bodyColor fill, NO cross-cut!)
+  ctx.strokeStyle = bodyColor;
   ctx.lineWidth = armWidth;
   ctx.beginPath();
   for (let i = 0; i <= steps; i++) {
@@ -1381,6 +1397,7 @@ function drawHandShape(
   arm: [number, number, number, number, number, number],
   hand: HandShape,
   armWidth = 17,
+  bodyColor = '#FFFFFF',
 ): void {
   if (hand === 'neutral') return;
   const [sx, sy, ex, ey, hx, hy] = arm;
@@ -1395,7 +1412,7 @@ function drawHandShape(
 
   if (hand === 'fist') {
     // Chunky clenched fist slightly larger than forearm so anger reads on a phone
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = bodyColor;
     ctx.strokeStyle = STAGE_BG_COLOR;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -1416,7 +1433,7 @@ function drawHandShape(
     ctx.stroke();
   } else if (hand === 'point') {
     // Compact curled fist + sharp extended index finger
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = bodyColor;
     ctx.strokeStyle = STAGE_BG_COLOR;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -1425,7 +1442,7 @@ function drawHandShape(
     ctx.stroke();
 
     // Extended pointing finger
-    ctx.strokeStyle = '#FFFFFF';
+    ctx.strokeStyle = bodyColor;
     ctx.lineWidth = 8.5;
     ctx.beginPath();
     ctx.moveTo(4, -4);
@@ -1442,7 +1459,7 @@ function drawHandShape(
     ctx.stroke();
   } else if (hand === 'open') {
     // Clear open splayed palm (stopping oneself / calm listening / relaxed)
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = bodyColor;
     ctx.strokeStyle = STAGE_BG_COLOR;
     ctx.lineWidth = 2.3;
     ctx.beginPath();
@@ -1459,7 +1476,7 @@ function drawHandShape(
       [0, -10, 4, -20],
     ];
     for (const [x1, y1, x2, y2] of fingers) {
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.strokeStyle = bodyColor;
       ctx.lineWidth = 6.2;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -1518,6 +1535,95 @@ function drawYellowScarf(
   ctx.restore();
 }
 
+function drawGirlSkirt(ctx: CanvasRenderingContext2D, bodyColor: string): void {
+  ctx.save();
+  ctx.fillStyle = bodyColor;
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  // Waist sits right on torso at y = -140
+  ctx.moveTo(-24, -140);
+  ctx.lineTo(24, -140);
+  // Flares outward smoothly over hips down to y = -90
+  ctx.quadraticCurveTo(46, -116, 48, -90);
+  ctx.quadraticCurveTo(0, -84, -48, -90);
+  ctx.quadraticCurveTo(-46, -116, -24, -140);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle clean fold accents
+  ctx.strokeStyle = bodyColor === STAGE_ACCENT ? 'rgba(7, 8, 12, 0.28)' : 'rgba(7, 8, 12, 0.2)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-10, -135);
+  ctx.quadraticCurveTo(-14, -112, -18, -87);
+  ctx.moveTo(0, -136);
+  ctx.lineTo(0, -85);
+  ctx.moveTo(10, -135);
+  ctx.quadraticCurveTo(14, -112, 18, -87);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawGirlBackHair(ctx: CanvasRenderingContext2D, bodyColor: string, localFrame: number): void {
+  const sway = Math.sin(localFrame * 0.12) * 2.8;
+  ctx.save();
+  ctx.fillStyle = bodyColor;
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Flowing long hair falling behind head down onto shoulders
+  ctx.beginPath();
+  ctx.moveTo(-36, -276);
+  ctx.quadraticCurveTo(-52, -238, -44, -196 + sway);
+  ctx.quadraticCurveTo(-22, -188 + sway, 0, -192 + sway);
+  ctx.quadraticCurveTo(22, -188 + sway, 44, -196 - sway);
+  ctx.quadraticCurveTo(52, -238, 36, -276);
+  ctx.quadraticCurveTo(0, -308, -36, -276);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawGirlFrontHair(ctx: CanvasRenderingContext2D, bodyColor: string, localFrame: number): void {
+  const sway = Math.sin(localFrame * 0.12) * 2.8;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Front curved locks framing the face
+  ctx.strokeStyle = bodyColor;
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(-32, -282);
+  ctx.quadraticCurveTo(-44, -252, -37, -214 + sway);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(32, -282);
+  ctx.quadraticCurveTo(44, -252, 37, -214 - sway);
+  ctx.stroke();
+
+  // Subtle clean edge contours framing the cheeks
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-27, -272);
+  ctx.quadraticCurveTo(-38, -250, -31, -216 + sway);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(27, -272);
+  ctx.quadraticCurveTo(38, -250, 31, -216 - sway);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export interface DrawFigureOptions {
   pose: PoseName;
   geo?: PoseGeometry;
@@ -1536,6 +1642,9 @@ export interface DrawFigureOptions {
   localFrame?: number;
   glowColor?: string;
   glowBlur?: number;
+  isMain?: boolean;
+  color?: string;
+  gender?: FigureGender;
 }
 
 /**
@@ -1548,6 +1657,9 @@ export function drawPictogramFigureToContext(
 ): void {
   const localFrame = opts.localFrame ?? 18;
   const geo = opts.geo ?? getPoseGeometry(opts.pose, localFrame);
+  const isMain = opts.isMain ?? (opts.color === STAGE_ACCENT);
+  const bodyColor = opts.color ?? (isMain ? STAGE_ACCENT : '#FFFFFF');
+  const isGirl = opts.gender === 'girl';
   const torsoRot = ((geo.torsoRotate ?? 0) * Math.PI) / 180;
   const torsoDx = geo.torsoDx ?? 0;
   const torsoDy = geo.torsoDy ?? 0;
@@ -1584,7 +1696,7 @@ export function drawPictogramFigureToContext(
     figCtx.stroke();
   };
 
-  figCtx.strokeStyle = '#FFFFFF';
+  figCtx.strokeStyle = bodyColor;
   figCtx.lineWidth = 21;
   figCtx.lineCap = 'round';
   figCtx.lineJoin = 'round';
@@ -1598,13 +1710,17 @@ export function drawPictogramFigureToContext(
   figCtx.translate(0, 114);
 
   // Slim smooth rounded neck connecting torso organically to head
-  figCtx.fillStyle = '#FFFFFF';
+  figCtx.fillStyle = bodyColor;
   drawRoundedRectPath(figCtx, -9, -232, 18, 26, 9);
   figCtx.fill();
 
   // Rounded torso capsule
   drawRoundedRectPath(figCtx, -29, -214, 58, 106, 28);
   figCtx.fill();
+
+  if (isGirl) {
+    drawGirlSkirt(figCtx, bodyColor);
+  }
 
   // Arms behind head (forearm-only separator keeps shoulders 100% seamless)
   const handInFront =
@@ -1614,14 +1730,14 @@ export function drawPictogramFigureToContext(
     opts.pose === 'gossip_whisper' ||
     opts.pose === 'salute' ||
     opts.pose === 'wear_mask';
-  drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm));
-  drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm));
+  drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm), 17, bodyColor);
+  drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm), 17, bodyColor);
 
   if (opts.leftHand && opts.leftHand !== 'neutral') {
-    drawHandShape(figCtx, geo.leftArm, opts.leftHand);
+    drawHandShape(figCtx, geo.leftArm, opts.leftHand, 17, bodyColor);
   }
   if (!handInFront && opts.rightHand && opts.rightHand !== 'neutral') {
-    drawHandShape(figCtx, geo.rightArm, opts.rightHand);
+    drawHandShape(figCtx, geo.rightArm, opts.rightHand, 17, bodyColor);
   }
 
   // Distinct character identity scarf (wraps cleanly below chin, above torso)
@@ -1636,10 +1752,18 @@ export function drawPictogramFigureToContext(
   figCtx.rotate(headRot);
   figCtx.translate(0, 254);
 
-  figCtx.fillStyle = '#FFFFFF';
+  if (isGirl) {
+    drawGirlBackHair(figCtx, bodyColor, localFrame);
+  }
+
+  figCtx.fillStyle = bodyColor;
   figCtx.beginPath();
   figCtx.arc(0, -262, 37, 0, Math.PI * 2);
   figCtx.fill();
+
+  if (isGirl) {
+    drawGirlFrontHair(figCtx, bodyColor, localFrame);
+  }
 
   drawFacialFeatures(
     figCtx,
@@ -1648,6 +1772,7 @@ export function drawPictogramFigureToContext(
     Boolean(opts.isTalking),
     localFrame,
     Boolean(opts.eyesClosed),
+    isGirl,
   );
   figCtx.restore();
 
@@ -1680,7 +1805,7 @@ export function drawPictogramFigureToContext(
 
   // In 'think', 'facepalm', 'whisper', 'gossip_whisper', 'salute', 'wear_mask', draw right hand cleanly in front
   if (handInFront && geo.outlineRightArm) {
-    drawHandOnChin(figCtx, geo.rightArm);
+    drawHandOnChin(figCtx, geo.rightArm, 17, bodyColor);
   }
 
   figCtx.restore();
@@ -1692,15 +1817,15 @@ export function drawPictogramFigureToContext(
 
   // Soft floor reflection shadow
   ctx.save();
-  ctx.globalAlpha = opacity * 0.08;
-  ctx.fillStyle = '#FFFFFF';
+  ctx.globalAlpha = opacity * (isMain ? 0.16 : 0.08);
+  ctx.fillStyle = isMain ? STAGE_ACCENT : '#FFFFFF';
   ctx.beginPath();
   ctx.ellipse(0, 2, 58, 8, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  ctx.shadowColor = opts.glowColor ?? 'rgba(255, 255, 255, 0.28)';
-  ctx.shadowBlur = opts.glowBlur ?? 14;
+  ctx.shadowColor = opts.glowColor ?? (isMain ? 'rgba(244, 227, 74, 0.42)' : 'rgba(255, 255, 255, 0.28)');
+  ctx.shadowBlur = opts.glowBlur ?? (isMain ? 22 : 14);
   ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
   ctx.restore();
 }
@@ -1835,28 +1960,152 @@ export function drawScenicProp(ctx: CanvasRenderingContext2D, prop: ComputedScen
 
   if (prop.kind === 'door_closed' || prop.kind === 'door_open') {
     const isOpen = prop.kind === 'door_open';
-    // Door frame
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.06)';
-    drawRoundedRectPath(ctx, -64, -340, 128, 340, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Swinging door panel
-    const leafW = isOpen ? Math.max(24, 112 * (1 - prop.progress * 0.72)) : 112;
-    ctx.fillStyle = isOpen ? 'rgba(244, 227, 74, 0.16)' : 'rgba(255, 255, 255, 0.12)';
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 4;
-    drawRoundedRectPath(ctx, -56, -332, leafW, 330, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Knob
-    ctx.fillStyle = STAGE_ACCENT;
+    const lf = prop.localFrame ?? 0;
+    const p = Math.max(0, Math.min(1, prop.progress));
+    // Ground threshold bar anchoring the doorway in space
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(-56 + leafW - 18, -160, 7, 0, Math.PI * 2);
+    ctx.moveTo(-92, 0);
+    ctx.lineTo(92, 0);
+    ctx.stroke();
+
+    // Doorframe interior & architectural casing
+    ctx.fillStyle = isOpen ? 'rgba(244, 227, 74, 0.20)' : '#07080c';
+    drawRoundedRectPath(ctx, -68, -346, 136, 346, 8);
     ctx.fill();
+
+    if (isOpen) {
+      // Bright yellow light spill across the threshold so opening reads immediately
+      const spill = ctx.createLinearGradient(0, -10, 0, 56);
+      spill.addColorStop(0, 'rgba(244, 227, 74, 0.22)');
+      spill.addColorStop(1, 'rgba(244, 227, 74, 0)');
+      ctx.fillStyle = spill;
+      ctx.beginPath();
+      ctx.moveTo(-60, 0);
+      ctx.lineTo(60, 0);
+      ctx.lineTo(132, 54);
+      ctx.lineTo(-96, 54);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Outer casing highlight
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 6;
+    drawRoundedRectPath(ctx, -68, -346, 136, 346, 8);
+    ctx.stroke();
+
+    // Inner white door jamb
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    drawRoundedRectPath(ctx, -60, -338, 120, 336, 4);
+    ctx.stroke();
+
+    if (isOpen) {
+      // 3D perspective swinging door leaf hinged at left jamb (-58)
+      const swing = 0.25 + p * 0.60;
+      const leafW = Math.max(44, 116 * (1 - swing * 0.56));
+      const skew = swing * 24;
+      const hx = -58;
+      const kxTop = hx + leafW;
+      ctx.fillStyle = '#262626';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(hx, -334);
+      ctx.lineTo(kxTop, -334 + skew * 0.55);
+      ctx.lineTo(kxTop, -2 - skew * 0.85);
+      ctx.lineTo(hx, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Foreshortened recessed door panels
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(hx + leafW * 0.22, -304 + skew * 0.14);
+      ctx.lineTo(hx + leafW * 0.78, -304 + skew * 0.42);
+      ctx.lineTo(hx + leafW * 0.78, -192 + skew * 0.18);
+      ctx.lineTo(hx + leafW * 0.22, -192);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Bright yellow handle
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.beginPath();
+      ctx.arc(hx + leafW * 0.78, -158 - skew * 0.2, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Door slamming shut: starts partially ajar (p=0 -> 58px wide) and SLAMS flush to 116px wide
+      const rattle = p > 0.78 && lf < 26 ? Math.sin(lf * 2.4) * 2.5 : 0;
+      const ajarFactor = p < 0.78 ? 1 - p / 0.78 : 0;
+      const leafW = Math.max(58, 116 * (1 - ajarFactor * 0.46));
+      const leafLeft = -58 + rattle;
+
+      // Solid dark-gray door slab with crisp white perimeter so it pops off #07080c
+      ctx.fillStyle = '#262626';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 5;
+      drawRoundedRectPath(ctx, leafLeft, -336, leafW, 334, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Upper & lower recessed panels + handle for instant "door" readability
+      const panMargin = Math.max(8, leafW * 0.16);
+      const panW = Math.max(18, leafW - panMargin * 2);
+      ctx.fillStyle = '#181818';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.70)';
+      ctx.lineWidth = 3;
+      drawRoundedRectPath(ctx, leafLeft + panMargin, -310, panW, 118, 3);
+      ctx.fill();
+      ctx.stroke();
+      drawRoundedRectPath(ctx, leafLeft + panMargin, -138, panW, 112, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Visible hinges on left edge & yellow lever handle on latch edge
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillRect(leafLeft - 3, -290, 7, 24);
+      ctx.fillRect(leafLeft - 3, -95, 7, 24);
+      const knobX = leafLeft + leafW - Math.max(14, leafW * 0.2);
+      ctx.beginPath();
+      ctx.arc(knobX, -162, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(knobX, -162);
+      ctx.lineTo(knobX - 18, -162);
+      ctx.stroke();
+
+      // Slam motion swoosh & impact lines at the latch edge
+      if (ajarFactor > 0.08) {
+        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([10, 7]);
+        ctx.beginPath();
+        ctx.arc(leafLeft, -168, leafW + 18, -0.35, 0.25);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(74, -224);
+        ctx.lineTo(98, -242);
+        ctx.moveTo(76, -168);
+        ctx.lineTo(106, -168);
+        ctx.moveTo(74, -112);
+        ctx.lineTo(98, -94);
+        ctx.stroke();
+      }
+    }
   } else if (prop.kind === 'stairs') {
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.08)';
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     for (let i = 0; i < 4; i++) {
@@ -1869,17 +2118,54 @@ export function drawScenicProp(ctx: CanvasRenderingContext2D, prop: ComputedScen
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Crisp white tread tops & handrail for immediate staircase readability
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const sx = i * 95;
+      const topY = -(i + 1) * 48;
+      ctx.moveTo(sx + 4, topY);
+      ctx.lineTo(sx + 92, topY);
+    }
+    ctx.moveTo(24, -48);
+    ctx.lineTo(24, -108);
+    ctx.moveTo(335, -192);
+    ctx.lineTo(335, -252);
+    ctx.moveTo(24, -108);
+    ctx.lineTo(335, -252);
+    ctx.stroke();
   } else if (prop.kind === 'bench') {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.10)';
-    drawRoundedRectPath(ctx, -56, -78, 112, 16, 6);
+    // Solid bench with backrest rail & sturdy legs
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4.5;
+    drawRoundedRectPath(ctx, -64, -128, 128, 18, 5);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(-40, -62);
-    ctx.lineTo(-40, 0);
-    ctx.moveTo(40, -62);
-    ctx.lineTo(40, 0);
+    ctx.moveTo(-48, -110);
+    ctx.lineTo(-48, -78);
+    ctx.moveTo(48, -110);
+    ctx.lineTo(48, -78);
+    ctx.stroke();
+    ctx.fillStyle = '#262626';
+    drawRoundedRectPath(ctx, -70, -78, 140, 18, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-62, -74);
+    ctx.lineTo(62, -74);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-48, -60);
+    ctx.lineTo(-48, 0);
+    ctx.moveTo(48, -60);
+    ctx.lineTo(48, 0);
     ctx.stroke();
   } else if (prop.kind === 'table_group') {
     const lf = prop.localFrame ?? 0;
@@ -2203,8 +2489,11 @@ function drawOverheadFigure(
   emotion: BeatEmotion,
   localFrame: number,
   accessory: CharacterAccessory = 'plain',
+  isMain = true,
+  gender: FigureGender = 'neutral',
 ): void {
   const breath = Math.sin(localFrame * 0.1) * 2.5;
+  const bodyColor = isMain ? STAGE_ACCENT : '#FFFFFF';
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale * facing, scale);
@@ -2215,22 +2504,49 @@ function drawOverheadFigure(
   ctx.ellipse(0, 14, 72, 42, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle floor ring around tiny figure so overhead perspective reads instantly
-  ctx.strokeStyle = 'rgba(244, 227, 74, 0.25)';
+  // Subtle floor ring around figure: warm yellow for main, soft white for others
+  ctx.strokeStyle = isMain ? 'rgba(244, 227, 74, 0.35)' : 'rgba(255, 255, 255, 0.18)';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.ellipse(0, 6, 98, 56, 0, 0, Math.PI * 2);
   ctx.stroke();
 
+  // If girl: skirt flare visible from above around hips
+  if (gender === 'girl') {
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = '#07080c';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 16, 52, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // Shoulders & outstretched arms seen from directly above
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = '#FFFFFF';
+  ctx.fillStyle = bodyColor;
+  ctx.strokeStyle = bodyColor;
   ctx.lineCap = 'round';
   ctx.lineWidth = 24;
   ctx.beginPath();
   ctx.moveTo(-54 - breath, 0);
   ctx.lineTo(54 + breath, 0);
   ctx.stroke();
+
+  // If girl: hair visible flowing back/around shoulders
+  if (gender === 'girl') {
+    const hairSway = Math.sin(localFrame * 0.12) * 3;
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = '#07080c';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-36, -8);
+    ctx.quadraticCurveTo(-46 + hairSway, 28, -26 + hairSway, 42);
+    ctx.quadraticCurveTo(0, 48, 26 + hairSway, 42);
+    ctx.quadraticCurveTo(46 + hairSway, 28, 36, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Yellow scarf ring & tail visible from overhead perspective
   if (accessory === 'yellow_scarf') {
@@ -2251,7 +2567,7 @@ function drawOverheadFigure(
   }
 
   // Round head crown looking slightly upward/forward
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = bodyColor;
   ctx.beginPath();
   ctx.arc(0, -4, 34, 0, Math.PI * 2);
   ctx.fill();
@@ -2888,6 +3204,8 @@ export function renderStageToCanvas(
         fp.emotion,
         data.localFrame,
         fp.accessory,
+        fp.isMain,
+        fp.gender,
       );
     } else {
       const eyeOff = fp.geo.eyeOffsetX !== undefined ? fp.geo.eyeOffsetX : fp.partnerBiasX;
@@ -2907,6 +3225,8 @@ export function renderStageToCanvas(
         isTalking: fp.isTalking,
         eyesClosed: fp.eyesClosed,
         localFrame: data.localFrame,
+        isMain: fp.isMain,
+        gender: fp.gender,
       });
     }
     if (fp.fx) {
