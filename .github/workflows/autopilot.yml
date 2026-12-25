@@ -4,6 +4,15 @@ on:
   schedule:
     - cron: '0 */3 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto (volledig) of analyze (alleen YouTube Studio analyse ophalen)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - analyze
 
 concurrency:
   group: ai-seriestudio-autopilot
@@ -25,9 +34,11 @@ jobs:
           cache: 'pip'
 
       - name: FFmpeg en ondertiteling-lettertype installeren
+        if: ${{ inputs.mode != 'analyze' }}
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
 
       - name: Whisper-cache laden
+        if: ${{ inputs.mode != 'analyze' }}
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
@@ -39,9 +50,13 @@ jobs:
       - name: Autopilot uitvoeren (Analyse + Genereren + Render + Thumbnail + Post)
         env:
           PYTHONUNBUFFERED: "1"
+          AUTOPILOT_MODE: ${{ inputs.mode || 'auto' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          WHATSAPP_CALLMEBOT_APIKEY: ${{ secrets.WHATSAPP_CALLMEBOT_APIKEY }}
+          WHATSAPP_WEBHOOK_URL: ${{ secrets.WHATSAPP_WEBHOOK_URL }}
         run: python worker/autopilot.py

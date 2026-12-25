@@ -1,13 +1,25 @@
-import { getPoseGeometry, PoseGeometry } from './poses';
+import { computeArticulatedLegJoints, getPoseGeometry, PoseGeometry } from './poses';
 import {
   computeStageFrame,
   ComputedProp,
+  ComputedScenicProp,
   GRAIN_DOTS,
   STAGE_ACCENT,
   STAGE_BG_COLOR,
 } from './stageLayout';
 import { SceneTimeline } from './timeline';
-import { BeatEmotion, PoseName, VideoFormat } from './types';
+import {
+  BarrierState,
+  BeatEmotion,
+  CharacterAccessory,
+  ContrastTone,
+  FigureFx,
+  HandShape,
+  PoseName,
+  RoomSetting,
+  SceneLighting,
+  VideoFormat,
+} from './types';
 
 interface StaticCanvasLayers {
   bgCanvas: HTMLCanvasElement;
@@ -20,8 +32,8 @@ let sharedFigureCanvas: HTMLCanvasElement | null = null;
 function getFigureTempCanvas(): HTMLCanvasElement {
   if (!sharedFigureCanvas) {
     sharedFigureCanvas = document.createElement('canvas');
-    sharedFigureCanvas.width = 480;
-    sharedFigureCanvas.height = 520;
+    sharedFigureCanvas.width = 560;
+    sharedFigureCanvas.height = 600;
   }
   return sharedFigureCanvas;
 }
@@ -48,7 +60,7 @@ function getStaticCanvasLayers(
   bgCtx.scale(width * 0.68, height * 0.68);
   const glowGrad = bgCtx.createRadialGradient(0, 0, 0, 0, 0, 1);
   glowGrad.addColorStop(0, 'rgba(244, 227, 74, 0.13)');
-  glowGrad.addColorStop(0.46, 'rgba(217, 155, 38, 0.045)');
+  glowGrad.addColorStop(0.46, 'rgba(244, 227, 74, 0.05)');
   glowGrad.addColorStop(1, 'rgba(7, 8, 12, 0)');
   bgCtx.fillStyle = glowGrad;
   bgCtx.fillRect(-1.5, -1.5, 3, 2);
@@ -271,6 +283,290 @@ export function drawFacialFeatures(
       }
       break;
     }
+    case 'angry': {
+      // Strictly monochrome: fierce slanted eyes, thick V-brows, huge black roaring mouth with jagged white teeth, black pulsing vein
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.ellipse(lx, -262, 5.2, 3.6, 0.28, 0, Math.PI * 2);
+      ctx.ellipse(rx, -262, 5.2, 3.6, -0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(lx - 8, -280);
+      ctx.lineTo(lx + 7, -268);
+      ctx.moveTo(rx + 8, -280);
+      ctx.lineTo(rx - 7, -268);
+      ctx.stroke();
+      const roar = 0.6 + Math.abs(Math.sin(localFrame * 0.55)) * 0.4;
+      const mw = 11 + roar * 3.5;
+      const mh = 6.5 + roar * 7.5;
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.ellipse(mx, -242, mw, mh, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // White jagged upper & lower teeth inside roaring black mouth (zero red!)
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const tx = mx + i * (mw * 0.34);
+        ctx.moveTo(tx - 2.2, -242 - mh * 0.72);
+        ctx.lineTo(tx, -242 - mh * 0.16);
+        ctx.lineTo(tx + 2.2, -242 - mh * 0.72);
+      }
+      ctx.fill();
+      // Pulsing angular black vein mark on forehead
+      const veinPulse = 0.85 + Math.sin(localFrame * 0.55) * 0.18;
+      ctx.save();
+      ctx.translate(22, -282);
+      ctx.scale(veinPulse, veinPulse);
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-6, -2); ctx.quadraticCurveTo(-2, -2, -2, -6);
+      ctx.moveTo(6, -2); ctx.quadraticCurveTo(2, -2, 2, -6);
+      ctx.moveTo(-6, 2); ctx.quadraticCurveTo(-2, 2, -2, 6);
+      ctx.moveTo(6, 2); ctx.quadraticCurveTo(2, 2, 2, 6);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+    case 'in_love': {
+      // Strictly monochrome: black diagonal hatch blush + pulsing black heart eyes with white sparkle dot
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      for (const bx of [lx - 7, rx + 2]) {
+        for (let i = 0; i < 3; i++) {
+          ctx.moveTo(bx + i * 3.8 - 1, -246);
+          ctx.lineTo(bx + i * 3.8 + 2.4, -252);
+        }
+      }
+      ctx.stroke();
+      const pulse = 1 + Math.sin(localFrame * 0.25) * 0.14;
+      for (const ex of [lx, rx]) {
+        ctx.save();
+        ctx.translate(ex, -263);
+        ctx.scale(pulse, pulse);
+        ctx.fillStyle = STAGE_BG_COLOR;
+        ctx.beginPath();
+        ctx.moveTo(0, 6.2);
+        ctx.bezierCurveTo(-10, -1, -10, -9, 0, -3.5);
+        ctx.bezierCurveTo(10, -9, 10, -1, 0, 6.2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(-2.5, -3.0, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.strokeStyle = STAGE_BG_COLOR;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(mx - 8, -246);
+        ctx.quadraticCurveTo(mx, -237, mx + 8, -246);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'sad': {
+      // Droopy angled brows, sad eyes with crisp white glint & small black tear outline, deep downturn frown
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.arc(lx, -261, 4.3, 0, Math.PI * 2);
+      ctx.arc(rx, -261, 4.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(lx - 1.4, -262.4, 1.3, 0, Math.PI * 2);
+      ctx.arc(rx - 1.4, -262.4, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.9;
+      ctx.beginPath();
+      ctx.moveTo(lx - 7, -271);
+      ctx.lineTo(lx + 6, -277);
+      ctx.moveTo(rx + 7, -271);
+      ctx.lineTo(rx - 6, -277);
+      ctx.stroke();
+      // Monochrome teardrop rolling gently down left cheek
+      const tearDrop = (localFrame * 0.45) % 14;
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.moveTo(lx - 1, -254 + tearDrop);
+      ctx.quadraticCurveTo(lx - 4.2, -248 + tearDrop, lx - 1, -247 + tearDrop);
+      ctx.quadraticCurveTo(lx + 2.2, -248 + tearDrop, lx - 1, -254 + tearDrop);
+      ctx.fill();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(mx - 8, -239);
+        ctx.quadraticCurveTo(mx, -249, mx + 8, -239);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'ashamed': {
+      // Downcast squinting eyes, black hatch blush, small tight mouth
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.9;
+      ctx.beginPath();
+      ctx.moveTo(lx - 5.5, -261);
+      ctx.quadraticCurveTo(lx, -257, lx + 5.5, -261);
+      ctx.moveTo(rx - 5.5, -261);
+      ctx.quadraticCurveTo(rx, -257, rx + 5.5, -261);
+      ctx.stroke();
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      for (const bx of [lx - 7, rx + 2]) {
+        for (let i = 0; i < 3; i++) {
+          ctx.moveTo(bx + i * 3.8 - 1, -248);
+          ctx.lineTo(bx + i * 3.8 + 2.4, -254);
+        }
+      }
+      ctx.stroke();
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(mx - 6, -243);
+      ctx.quadraticCurveTo(mx, -246, mx + 6, -243);
+      ctx.stroke();
+      break;
+    }
+    case 'anxious': {
+      // Wide white-ringed black eyes with tiny jittering pupils + wavy trembling mouth
+      const j = Math.sin(localFrame * 1.1) * 1.1;
+      for (const ex of [lx, rx]) {
+        ctx.strokeStyle = STAGE_BG_COLOR;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(ex, -263, 6.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = STAGE_BG_COLOR;
+        ctx.beginPath();
+        ctx.arc(ex + j, -263, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(lx - 7, -275);
+      ctx.lineTo(lx + 5, -280);
+      ctx.moveTo(rx + 7, -275);
+      ctx.lineTo(rx - 5, -280);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mx - 9, -243);
+      ctx.quadraticCurveTo(mx - 4.5, -247, mx, -243);
+      ctx.quadraticCurveTo(mx + 4.5, -239, mx + 9, -243);
+      ctx.stroke();
+      break;
+    }
+    case 'arrogant': {
+      // Half-lidded condescending eyes, cocked asymmetric brows, high smirk
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, -265);
+      ctx.lineTo(lx + 6, -264);
+      ctx.moveTo(rx - 6, -264);
+      ctx.lineTo(rx + 6, -265);
+      ctx.stroke();
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.arc(lx, -261.5, 3.2, 0, Math.PI * 2);
+      ctx.arc(rx, -261.5, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, -274);
+      ctx.lineTo(lx + 5, -271);
+      ctx.moveTo(rx - 5, -278);
+      ctx.quadraticCurveTo(rx + 1, -283, rx + 7, -277);
+      ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.beginPath();
+        ctx.moveTo(mx - 7, -244);
+        ctx.quadraticCurveTo(mx + 4, -241, mx + 10, -249);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'disgusted': {
+      // Squinting unequal eyes, nose wrinkle line, crooked grimace
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(lx - 6, -265);
+      ctx.lineTo(lx + 5, -262);
+      ctx.lineTo(lx - 5, -259);
+      ctx.moveTo(rx + 6, -265);
+      ctx.lineTo(rx - 5, -262);
+      ctx.lineTo(rx + 5, -259);
+      ctx.stroke();
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(mx - 4, -253);
+      ctx.lineTo(mx + 4, -255);
+      ctx.stroke();
+      ctx.lineWidth = 2.9;
+      ctx.beginPath();
+      ctx.moveTo(mx - 9, -241);
+      ctx.quadraticCurveTo(mx - 2, -248, mx + 9, -244);
+      ctx.stroke();
+      break;
+    }
+    case 'overwhelmed': {
+      // Animated spinning spiral eyes + dizzy wide wavy mouth
+      const spin = localFrame * 0.22;
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.2;
+      for (const ex of [lx, rx]) {
+        ctx.beginPath();
+        for (let t = 0; t <= 16; t++) {
+          const ang = spin + t * 0.65;
+          const r = 0.8 + t * 0.4;
+          const px = ex + Math.cos(ang) * r;
+          const py = -263 + Math.sin(ang) * r;
+          if (t === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(mx - 9, -243);
+      ctx.bezierCurveTo(mx - 3, -249, mx + 3, -237, mx + 9, -243);
+      ctx.stroke();
+      break;
+    }
+    case 'relaxed': {
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.arc(lx, -262, 4.1, 0, Math.PI * 2);
+      ctx.arc(rx, -262, 4.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(lx - 5, -273);
+      ctx.quadraticCurveTo(lx, -276, lx + 5, -273);
+      ctx.moveTo(rx - 5, -273);
+      ctx.quadraticCurveTo(rx, -276, rx + 5, -273);
+      ctx.stroke();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(mx - 7, -245);
+        ctx.quadraticCurveTo(mx, -239, mx + 7, -245);
+        ctx.stroke();
+      }
+      break;
+    }
     case 'neutral':
     default: {
       ctx.beginPath();
@@ -290,20 +586,32 @@ export function drawFacialFeatures(
   }
 }
 
-export function drawCanvasProp(ctx: CanvasRenderingContext2D, prop: ComputedProp): void {
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = parseInt(full, 16);
+  if (Number.isNaN(n)) return `rgba(244, 227, 74, ${alpha})`;
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+export function drawCanvasProp(
+  ctx: CanvasRenderingContext2D,
+  prop: ComputedProp,
+  accentColor: string = STAGE_ACCENT,
+): void {
   ctx.save();
   ctx.globalAlpha = prop.opacity;
   ctx.translate(prop.x, prop.y);
   ctx.scale(prop.scale, prop.scale);
 
-  // Zachte gele achtergrondgloed
-  ctx.fillStyle = 'rgba(244, 227, 74, 0.07)';
+  // Zachte achtergrondgloed
+  ctx.fillStyle = hexToRgba(accentColor, 0.08);
   ctx.beginPath();
   ctx.arc(0, 0, 46, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = STAGE_ACCENT;
-  ctx.fillStyle = 'rgba(244, 227, 74, 0.08)';
+  ctx.strokeStyle = accentColor;
+  ctx.fillStyle = hexToRgba(accentColor, 0.1);
   ctx.lineWidth = 5.5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -708,6 +1016,223 @@ export function drawCanvasProp(ctx: CanvasRenderingContext2D, prop: ComputedProp
       ctx.stroke();
       break;
     }
+    case 'door': {
+      drawRoundedRectPath(ctx, -18, -32, 36, 60, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-26, 28);
+      ctx.lineTo(26, 28);
+      ctx.stroke();
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.arc(10, 2, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'stairs': {
+      ctx.beginPath();
+      ctx.moveTo(-30, 26);
+      ctx.lineTo(-14, 26);
+      ctx.lineTo(-14, 10);
+      ctx.lineTo(2, 10);
+      ctx.lineTo(2, -6);
+      ctx.lineTo(18, -6);
+      ctx.lineTo(18, -22);
+      ctx.lineTo(30, -22);
+      ctx.moveTo(-30, 26);
+      ctx.lineTo(30, -22);
+      ctx.stroke();
+      break;
+    }
+    case 'key': {
+      ctx.beginPath();
+      ctx.arc(-14, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-1, 0);
+      ctx.lineTo(30, 0);
+      ctx.moveTo(16, 0);
+      ctx.lineTo(16, 12);
+      ctx.moveTo(26, 0);
+      ctx.lineTo(26, 10);
+      ctx.stroke();
+      break;
+    }
+    case 'magnet': {
+      ctx.lineWidth = 7.0;
+      ctx.beginPath();
+      ctx.moveTo(-20, -24);
+      ctx.lineTo(-20, 4);
+      ctx.arc(0, 4, 20, Math.PI, 0, true);
+      ctx.lineTo(20, -24);
+      ctx.stroke();
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(-26, -16);
+      ctx.lineTo(-14, -16);
+      ctx.moveTo(14, -16);
+      ctx.lineTo(26, -16);
+      ctx.stroke();
+      break;
+    }
+    case 'mask': {
+      ctx.beginPath();
+      ctx.moveTo(-28, -20);
+      ctx.lineTo(28, -20);
+      ctx.quadraticCurveTo(28, 22, 0, 30);
+      ctx.quadraticCurveTo(-28, 22, -28, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.ellipse(-11, -4, 5.2, 3.2, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(11, -4, 5.2, 3.2, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-10, 13);
+      ctx.quadraticCurveTo(0, 19, 10, 13);
+      ctx.stroke();
+      break;
+    }
+    case 'hourglass': {
+      ctx.beginPath();
+      ctx.moveTo(-20, -28);
+      ctx.lineTo(20, -28);
+      ctx.moveTo(-20, 28);
+      ctx.lineTo(20, 28);
+      ctx.moveTo(-16, -28);
+      ctx.lineTo(16, 28);
+      ctx.moveTo(16, -28);
+      ctx.lineTo(-16, 28);
+      ctx.stroke();
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.moveTo(-9, 24);
+      ctx.lineTo(9, 24);
+      ctx.lineTo(0, 8);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'mirror': {
+      ctx.beginPath();
+      ctx.ellipse(0, -4, 21, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(-10, -14);
+      ctx.lineTo(-2, -22);
+      ctx.moveTo(-10, -2);
+      ctx.lineTo(8, -20);
+      ctx.stroke();
+      break;
+    }
+    case 'compass': {
+      ctx.beginPath();
+      ctx.arc(0, 0, 29, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.moveTo(0, -19);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(0, 19);
+      ctx.lineTo(-8, 0);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -19);
+      ctx.lineTo(7, 0);
+      ctx.lineTo(-7, 0);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'mic': {
+      drawRoundedRectPath(ctx, -11, -30, 22, 34, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -4, 19, 0, Math.PI, false);
+      ctx.moveTo(0, 15);
+      ctx.lineTo(0, 28);
+      ctx.moveTo(-13, 28);
+      ctx.lineTo(13, 28);
+      ctx.stroke();
+      break;
+    }
+    case 'trophy': {
+      ctx.beginPath();
+      ctx.moveTo(-18, -26);
+      ctx.lineTo(18, -26);
+      ctx.lineTo(13, 2);
+      ctx.quadraticCurveTo(0, 14, -13, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-18, -18);
+      ctx.quadraticCurveTo(-31, -16, -18, -2);
+      ctx.moveTo(18, -18);
+      ctx.quadraticCurveTo(31, -16, 18, -2);
+      ctx.moveTo(0, 9);
+      ctx.lineTo(0, 24);
+      ctx.moveTo(-14, 24);
+      ctx.lineTo(14, 24);
+      ctx.stroke();
+      break;
+    }
+    case 'chain': {
+      ctx.lineWidth = 5.4;
+      drawRoundedRectPath(ctx, -28, -12, 28, 20, 10);
+      ctx.stroke();
+      drawRoundedRectPath(ctx, 0, -8, 28, 20, 10);
+      ctx.stroke();
+      break;
+    }
+    case 'moon': {
+      ctx.fillStyle = hexToRgba(accentColor, 0.14);
+      ctx.beginPath();
+      ctx.arc(4, 0, 26, Math.PI * 0.25, Math.PI * 1.75, false);
+      ctx.quadraticCurveTo(-14, 0, 4 + Math.cos(Math.PI * 0.25) * 26, Math.sin(Math.PI * 0.25) * 26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'phone': {
+      drawRoundedRectPath(ctx, -17, -30, 34, 60, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accentColor;
+      ctx.beginPath();
+      ctx.arc(0, 21, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(-7, -21);
+      ctx.lineTo(7, -21);
+      ctx.stroke();
+      break;
+    }
+    case 'check': {
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(-12, 1);
+      ctx.lineTo(-3, 11);
+      ctx.lineTo(14, -10);
+      ctx.stroke();
+      break;
+    }
   }
 
   ctx.restore();
@@ -851,10 +1376,155 @@ function drawHandOnChin(
   ctx.restore();
 }
 
+function drawHandShape(
+  ctx: CanvasRenderingContext2D,
+  arm: [number, number, number, number, number, number],
+  hand: HandShape,
+  armWidth = 17,
+): void {
+  if (hand === 'neutral') return;
+  const [sx, sy, ex, ey, hx, hy] = arm;
+  const [tx, ty] = quadTangent(sx, sy, ex, ey, hx, hy, 1);
+  const angle = Math.atan2(ty, tx);
+
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (hand === 'fist') {
+    // Chunky clenched fist slightly larger than forearm so anger reads on a phone
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    drawRoundedRectPath(ctx, -6, -12.5, 22, 25, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Knuckle ridge lines
+    ctx.strokeStyle = 'rgba(7, 8, 12, 0.52)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(4, -6);
+    ctx.lineTo(11, -6);
+    ctx.moveTo(4, 0);
+    ctx.lineTo(12, 0);
+    ctx.moveTo(4, 6);
+    ctx.lineTo(11, 6);
+    ctx.stroke();
+  } else if (hand === 'point') {
+    // Compact curled fist + sharp extended index finger
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    drawRoundedRectPath(ctx, -6, -10, 15, 20, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Extended pointing finger
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8.5;
+    ctx.beginPath();
+    ctx.moveTo(4, -4);
+    ctx.lineTo(26, -4);
+    ctx.stroke();
+
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(7, -8.5);
+    ctx.lineTo(26, -8.5);
+    ctx.moveTo(7, 0.5);
+    ctx.lineTo(26, 0.5);
+    ctx.stroke();
+  } else if (hand === 'open') {
+    // Clear open splayed palm (stopping oneself / calm listening / relaxed)
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.ellipse(3, 0, armWidth * 0.58, armWidth * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Four clean splayed fingers + thumb
+    const fingers: Array<[number, number, number, number]> = [
+      [5, -8, 17, -14],
+      [8, -3, 22, -5],
+      [8, 2, 22, 3],
+      [5, 7, 17, 12],
+      [0, -10, 4, -20],
+    ];
+    for (const [x1, y1, x2, y2] of fingers) {
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawYellowScarf(
+  ctx: CanvasRenderingContext2D,
+  localFrame: number,
+): void {
+  const sway = Math.sin(localFrame * 0.16) * 6;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Trailing tail flowing slightly behind the shoulder/neck (strictly yellow #F4E34A)
+  ctx.fillStyle = STAGE_ACCENT;
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-14, -214);
+  ctx.quadraticCurveTo(-40, -196 + sway * 0.5, -56, -158 + sway);
+  ctx.lineTo(-34, -154 + sway * 0.9);
+  ctx.quadraticCurveTo(-24, -184 + sway * 0.4, -2, -208);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Snug neck wrap band (distinct bright yellow #F4E34A)
+  ctx.fillStyle = STAGE_ACCENT;
+  ctx.beginPath();
+  drawRoundedRectPath(ctx, -33, -229, 66, 20, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp white folded highlight stripe on scarf wrap
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-20, -221);
+  ctx.lineTo(18, -221);
+  ctx.stroke();
+
+  // Small front knot/drop tail on chest
+  ctx.fillStyle = STAGE_ACCENT;
+  ctx.strokeStyle = STAGE_BG_COLOR;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  drawRoundedRectPath(ctx, 4, -212, 16, 36, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 export interface DrawFigureOptions {
   pose: PoseName;
   geo?: PoseGeometry;
   emotion: BeatEmotion;
+  accessory?: CharacterAccessory;
+  leftHand?: HandShape;
+  rightHand?: HandShape;
   x: number;
   y: number;
   scale: number;
@@ -888,23 +1558,38 @@ export function drawPictogramFigureToContext(
 
   const figCanvas = getFigureTempCanvas();
   const figCtx = figCanvas.getContext('2d')!;
-  const figOriginX = 240;
-  const figOriginY = 440;
+  const figOriginX = 280;
+  const figOriginY = 480;
 
   figCtx.clearRect(0, 0, figCanvas.width, figCanvas.height);
   figCtx.save();
   figCtx.translate(figOriginX, figOriginY);
 
-  // Legs (natural balanced thickness, resting cleanly on y=0)
+  // Anchor legs directly to the rotated/translated bottom of the torso so limbs NEVER detach!
+  const cosT = Math.cos(torsoRot);
+  const sinT = Math.sin(torsoRot);
+  const drawArticulatedLeg = (
+    hipOffsetX: number,
+    footX: number,
+    footY: number,
+    side: 'left' | 'right',
+  ) => {
+    const hipX = torsoDx + hipOffsetX * cosT;
+    const hipY = -114 + torsoDy + hipOffsetX * sinT;
+    const joints = computeArticulatedLegJoints(opts.pose, side, hipX, hipY, footX, footY);
+    figCtx.beginPath();
+    figCtx.moveTo(hipX, hipY);
+    figCtx.lineTo(joints.kneeX, joints.kneeY);
+    figCtx.lineTo(joints.footX, joints.footY);
+    figCtx.stroke();
+  };
+
   figCtx.strokeStyle = '#FFFFFF';
   figCtx.lineWidth = 21;
   figCtx.lineCap = 'round';
-  figCtx.beginPath();
-  figCtx.moveTo(geo.leftLeg[0], geo.leftLeg[1]);
-  figCtx.lineTo(geo.leftLeg[2], geo.leftLeg[3]);
-  figCtx.moveTo(geo.rightLeg[0], geo.rightLeg[1]);
-  figCtx.lineTo(geo.rightLeg[2], geo.rightLeg[3]);
-  figCtx.stroke();
+  figCtx.lineJoin = 'round';
+  drawArticulatedLeg(-13, geo.leftLeg[2], geo.leftLeg[3], 'left');
+  drawArticulatedLeg(13, geo.rightLeg[2], geo.rightLeg[3], 'right');
 
   // Torso pivots cleanly around hips (0, -114)
   figCtx.translate(torsoDx, torsoDy);
@@ -922,9 +1607,27 @@ export function drawPictogramFigureToContext(
   figCtx.fill();
 
   // Arms behind head (forearm-only separator keeps shoulders 100% seamless)
-  const handInFront = opts.pose === 'think' || opts.pose === 'facepalm';
+  const handInFront =
+    opts.pose === 'think' ||
+    opts.pose === 'facepalm' ||
+    opts.pose === 'whisper' ||
+    opts.pose === 'gossip_whisper' ||
+    opts.pose === 'salute' ||
+    opts.pose === 'wear_mask';
   drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm));
   drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm));
+
+  if (opts.leftHand && opts.leftHand !== 'neutral') {
+    drawHandShape(figCtx, geo.leftArm, opts.leftHand);
+  }
+  if (!handInFront && opts.rightHand && opts.rightHand !== 'neutral') {
+    drawHandShape(figCtx, geo.rightArm, opts.rightHand);
+  }
+
+  // Distinct character identity scarf (wraps cleanly below chin, above torso)
+  if (opts.accessory === 'yellow_scarf') {
+    drawYellowScarf(figCtx, localFrame);
+  }
 
   // Head
   figCtx.save();
@@ -948,7 +1651,34 @@ export function drawPictogramFigureToContext(
   );
   figCtx.restore();
 
-  // In 'think' and 'facepalm' poses, draw the right hand gently resting in front of the face
+  // Draw crisp monochrome fake smiling mask held in front of face during 'wear_mask'
+  if (opts.pose === 'wear_mask') {
+    figCtx.save();
+    figCtx.translate(headDx + 18, headDy - 260);
+    figCtx.rotate(headRot * 0.6);
+    figCtx.fillStyle = '#FFFFFF';
+    figCtx.strokeStyle = STAGE_ACCENT;
+    figCtx.lineWidth = 4;
+    figCtx.beginPath();
+    figCtx.ellipse(0, 0, 26, 30, 0, 0, Math.PI * 2);
+    figCtx.fill();
+    figCtx.stroke();
+    // Over-exaggerated fake smile & blank round eyes on mask
+    figCtx.fillStyle = STAGE_BG_COLOR;
+    figCtx.strokeStyle = STAGE_BG_COLOR;
+    figCtx.lineWidth = 3;
+    figCtx.beginPath();
+    figCtx.arc(-8, -7, 3.2, 0, Math.PI * 2);
+    figCtx.arc(8, -7, 3.2, 0, Math.PI * 2);
+    figCtx.fill();
+    figCtx.beginPath();
+    figCtx.moveTo(-12, 6);
+    figCtx.quadraticCurveTo(0, 20, 12, 6);
+    figCtx.stroke();
+    figCtx.restore();
+  }
+
+  // In 'think', 'facepalm', 'whisper', 'gossip_whisper', 'salute', 'wear_mask', draw right hand cleanly in front
   if (handInFront && geo.outlineRightArm) {
     drawHandOnChin(figCtx, geo.rightArm);
   }
@@ -975,34 +1705,1237 @@ export function drawPictogramFigureToContext(
   ctx.restore();
 }
 
+function drawAmbientMotes(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  localFrame: number,
+  accentColor: string,
+  count = 14,
+): void {
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const seed = (i + 1) * 97.31;
+    const x = ((Math.sin(seed * 1.1) * 0.5 + 0.5) * 0.8 + 0.1) * width;
+    const drift = Math.sin(localFrame * 0.04 + seed) * 14;
+    const baseY = ((seed * 13.7) % 100) / 100;
+    const y = ((baseY - localFrame * 0.0022 + 10) % 1) * height * 0.88 + height * 0.06;
+    const r = 2 + (i % 3) * 1.6;
+    const a = 0.08 + ((Math.sin(localFrame * 0.08 + seed) + 1) * 0.5) * 0.16;
+    ctx.fillStyle = hexToRgba(accentColor, a);
+    ctx.beginPath();
+    ctx.arc(x + drift, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawLightingLayer(
+  ctx: CanvasRenderingContext2D,
+  lighting: SceneLighting,
+  width: number,
+  height: number,
+  floorY: number,
+  localFrame: number,
+  focusXs: number[],
+): void {
+  if (lighting === 'default') return;
+  ctx.save();
+  if (lighting === 'spotlight') {
+    const cx = focusXs[0] ?? width * 0.5;
+    const topW = width * 0.14;
+    const botW = width * 0.42;
+    const beam = ctx.createLinearGradient(cx, 0, cx, floorY + 20);
+    beam.addColorStop(0, 'rgba(244, 227, 74, 0.14)');
+    beam.addColorStop(0.65, 'rgba(244, 227, 74, 0.18)');
+    beam.addColorStop(1, 'rgba(244, 227, 74, 0.02)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(cx - topW, 0);
+    ctx.lineTo(cx + topW, 0);
+    ctx.lineTo(cx + botW, floorY + 12);
+    ctx.lineTo(cx - botW, floorY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Floor spotlight pool
+    ctx.fillStyle = 'rgba(244, 227, 74, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY + 6, botW * 0.62, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 12);
+  } else if (lighting === 'dual_spot') {
+    const spots = focusXs.length >= 2 ? focusXs : [width * 0.28, width * 0.72];
+    for (const cx of spots) {
+      const topW = width * 0.09;
+      const botW = width * 0.24;
+      const beam = ctx.createLinearGradient(cx, 0, cx, floorY + 10);
+      beam.addColorStop(0, 'rgba(244, 227, 74, 0.10)');
+      beam.addColorStop(0.7, 'rgba(244, 227, 74, 0.13)');
+      beam.addColorStop(1, 'rgba(244, 227, 74, 0.01)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(cx - topW, 0);
+      ctx.lineTo(cx + topW, 0);
+      ctx.lineTo(cx + botW, floorY + 10);
+      ctx.lineTo(cx - botW, floorY + 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 10);
+  } else if (lighting === 'halo') {
+    const cx = focusXs.length === 1 ? focusXs[0] : width * 0.5;
+    const cy = floorY - (height > width ? 420 : 300);
+    const rad = ctx.createRadialGradient(cx, cy, 40, cx, cy, width * 0.42);
+    rad.addColorStop(0, 'rgba(244, 227, 74, 0.24)');
+    rad.addColorStop(0.55, 'rgba(244, 227, 74, 0.08)');
+    rad.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(244, 227, 74, 0.26)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, height > width ? 260 : 225, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([14, 18]);
+    ctx.strokeStyle = 'rgba(244, 227, 74, 0.14)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, height > width ? 320 : 275, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 14);
+  } else if (lighting === 'dramatic') {
+    const rad = ctx.createLinearGradient(0, floorY - height * 0.45, 0, height);
+    rad.addColorStop(0, 'rgba(7, 8, 12, 0)');
+    rad.addColorStop(0.75, 'rgba(244, 227, 74, 0.16)');
+    rad.addColorStop(1, 'rgba(244, 227, 74, 0.05)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, width, height);
+    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 10);
+  } else if (lighting === 'warm_glow') {
+    const rad = ctx.createRadialGradient(width * 0.5, floorY - 260, 30, width * 0.5, floorY - 260, width * 0.55);
+    rad.addColorStop(0, 'rgba(244, 227, 74, 0.20)');
+    rad.addColorStop(0.55, 'rgba(255, 255, 255, 0.06)');
+    rad.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, width, height);
+    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 12);
+  }
+  ctx.restore();
+}
+
+export function drawScenicProp(ctx: CanvasRenderingContext2D, prop: ComputedScenicProp): void {
+  ctx.save();
+  ctx.translate(prop.x, prop.y);
+  ctx.scale(prop.facing * prop.scale, prop.scale);
+  ctx.strokeStyle = STAGE_ACCENT;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (prop.kind === 'door_closed' || prop.kind === 'door_open') {
+    const isOpen = prop.kind === 'door_open';
+    // Door frame
+    ctx.fillStyle = 'rgba(244, 227, 74, 0.06)';
+    drawRoundedRectPath(ctx, -64, -340, 128, 340, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Swinging door panel
+    const leafW = isOpen ? Math.max(24, 112 * (1 - prop.progress * 0.72)) : 112;
+    ctx.fillStyle = isOpen ? 'rgba(244, 227, 74, 0.16)' : 'rgba(255, 255, 255, 0.12)';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    drawRoundedRectPath(ctx, -56, -332, leafW, 330, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Knob
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.beginPath();
+    ctx.arc(-56 + leafW - 18, -160, 7, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (prop.kind === 'stairs') {
+    ctx.fillStyle = 'rgba(244, 227, 74, 0.08)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (let i = 0; i < 4; i++) {
+      const sx = i * 95;
+      const sy = -i * 48;
+      ctx.lineTo(sx, sy - 48);
+      ctx.lineTo(sx + 95, sy - 48);
+    }
+    ctx.lineTo(380, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (prop.kind === 'bench') {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.fillStyle = 'rgba(244, 227, 74, 0.10)';
+    drawRoundedRectPath(ctx, -56, -78, 112, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-40, -62);
+    ctx.lineTo(-40, 0);
+    ctx.moveTo(40, -62);
+    ctx.lineTo(40, 0);
+    ctx.stroke();
+  } else if (prop.kind === 'table_group') {
+    const lf = prop.localFrame ?? 0;
+    // 4 small seated nervous figures behind a long conference/dining table (strictly monochrome!)
+    const seats = [-135, -45, 45, 135];
+    for (let i = 0; i < seats.length; i++) {
+      const sx = seats[i];
+      const jitter = Math.sin(lf * 0.9 + i * 1.9) * 2.2;
+      const duck = (i % 2 === 0 ? 4 : 0) + Math.abs(Math.sin(lf * 0.4 + i)) * 3;
+      // Chair back silhouette
+      ctx.fillStyle = '#181818';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3;
+      drawRoundedRectPath(ctx, sx - 26, -155, 52, 70, 8);
+      ctx.fill();
+      ctx.stroke();
+      // Small seated white figure cowering slightly away from towering shouter
+      ctx.save();
+      ctx.translate(sx + jitter, -110 + duck);
+      ctx.fillStyle = '#FFFFFF';
+      // Hunched shoulders/torso
+      drawRoundedRectPath(ctx, -19, -56, 38, 62, 16);
+      ctx.fill();
+      // Raised protective arms
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(-14, -44);
+      ctx.lineTo(-24, -68);
+      ctx.moveTo(14, -44);
+      ctx.lineTo(24, -68);
+      ctx.stroke();
+      // Head looking up fearfully toward the left
+      ctx.beginPath();
+      ctx.arc(0, -82, 22, 0, Math.PI * 2);
+      ctx.fill();
+      // Wide scared eyes looking up-left
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.arc(-9, -85, 3.2, 0, Math.PI * 2);
+      ctx.arc(2, -85, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Small wavy worried mouth
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-9, -73);
+      ctx.lineTo(1, -71);
+      ctx.stroke();
+      // Nervous sweat tick beside head
+      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(22, -98);
+      ctx.lineTo(30, -104);
+      ctx.moveTo(24, -88);
+      ctx.lineTo(34, -89);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Long table surface drawn in front of seated torsos
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    drawRoundedRectPath(ctx, -210, -112, 420, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    // Subtle yellow top edge accent line
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-202, -108);
+    ctx.lineTo(202, -108);
+    ctx.stroke();
+    // Table legs resting flush on y=0
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(-175, -90);
+    ctx.lineTo(-175, 0);
+    ctx.moveTo(175, -90);
+    ctx.lineTo(175, 0);
+    ctx.stroke();
+    // Fallen cup/paper on table emphasizing shock
+    ctx.fillStyle = '#FFFFFF';
+    ctx.save();
+    ctx.translate(-86, -120);
+    ctx.rotate(0.45);
+    ctx.fillRect(-8, -10, 16, 12);
+    ctx.restore();
+  } else if (prop.kind === 'trash_bin') {
+    const lf = prop.localFrame ?? 0;
+    // Sidewalk curb line
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-460, 0);
+    ctx.lineTo(180, 0);
+    ctx.stroke();
+    // Open trash bin silhouette on the right
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-48, -128);
+    ctx.lineTo(-36, 0);
+    ctx.lineTo(36, 0);
+    ctx.lineTo(48, -128);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Yellow rim & vertical bin ribs
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-54, -128);
+    ctx.lineTo(54, -128);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-16, -104);
+    ctx.lineTo(-12, -18);
+    ctx.moveTo(16, -104);
+    ctx.lineTo(12, -18);
+    ctx.stroke();
+    // Scattered trash already sitting carelessly on the street
+    const drawCrumpledPaper = (px: number, py: number, rot: number, sz = 14) => {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-sz, -sz * 0.2);
+      ctx.lineTo(-sz * 0.3, -sz);
+      ctx.lineTo(sz * 0.7, -sz * 0.7);
+      ctx.lineTo(sz, sz * 0.2);
+      ctx.lineTo(sz * 0.2, sz * 0.9);
+      ctx.lineTo(-sz * 0.8, sz * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawCrumpledPaper(-150, -12, 0.3, 15);
+    drawCrumpledPaper(-95, -10, -0.5, 13);
+    // Animated crumpled trash flying from hand right past the bin & bouncing on the ground!
+    const t = ((lf % 48) - 10) / 34;
+    if (t >= 0 && t <= 1) {
+      const startX = -260;
+      const startY = -200;
+      const landX = -115;
+      const x = startX + (landX - startX) * Math.min(1, t * 1.15);
+      let y: number;
+      if (t < 0.7) {
+        const arc = t / 0.7;
+        y = startY + (-14 - startY) * arc - Math.sin(arc * Math.PI) * 120;
+      } else {
+        const bounce = (t - 0.7) / 0.3;
+        y = -14 - Math.sin(bounce * Math.PI) * 26;
+      }
+      drawCrumpledPaper(x, y, lf * 0.28, 16);
+      // Motion trail dashes
+      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(x - 36, y - 14);
+      ctx.lineTo(x - 14, y - 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  } else if (prop.kind === 'phone_glow') {
+    const lf = prop.localFrame ?? 0;
+    // Upward light cone shining from phone onto bowed face
+    const cone = ctx.createLinearGradient(0, -12, 0, -98);
+    cone.addColorStop(0, 'rgba(244, 227, 74, 0.35)');
+    cone.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(-6, -8);
+    ctx.lineTo(-42, -92);
+    ctx.lineTo(36, -92);
+    ctx.lineTo(8, -8);
+    ctx.closePath();
+    ctx.fill();
+    // Crisp glowing phone rectangle
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 3;
+    drawRoundedRectPath(ctx, -7, -20, 14, 24, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Floating chat dot pulse
+    const dy = (lf * 0.9) % 24;
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.beginPath();
+    ctx.arc(0, -34 - dy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (prop.kind === 'puppet_strings') {
+    // Draw diagonal yellow control strings from puppeteer's hands down to puppet
+    const lf = prop.localFrame ?? 0;
+    const dx = (prop.targetX ?? prop.x + 280) - prop.x;
+    const dy = (prop.targetY ?? prop.y + 180) - prop.y;
+    const sway = Math.sin(lf * 0.24) * 10;
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([10, 6]);
+    const handOffsets = [
+      [prop.facing * 64, -8 + sway],
+      [prop.facing * 124, -2 - sway],
+    ];
+    const targetOffsets = [
+      [dx - 28, dy - 38],
+      [dx + 22, dy + 16],
+      [dx - 16, dy + 22],
+      [dx + 32, dy - 26],
+    ];
+    ctx.beginPath();
+    for (let i = 0; i < targetOffsets.length; i++) {
+      const h = handOffsets[i % handOffsets.length];
+      const tgt = targetOffsets[i];
+      ctx.moveTo(h[0], h[1]);
+      ctx.lineTo(tgt[0], tgt[1]);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Crossbar handle in puppeteer's hands
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(handOffsets[0][0] - 10, handOffsets[0][1]);
+    ctx.lineTo(handOffsets[1][0] + 10, handOffsets[1][1]);
+    ctx.stroke();
+  } else if (prop.kind === 'pedestal') {
+    // Tall podium block elevating the arrogant/bragging figure above everyone else
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    drawRoundedRectPath(ctx, -95, -96, 190, 96, 6);
+    ctx.fill();
+    ctx.stroke();
+    // Bold yellow top trim stripe
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillRect(-95, -96, 190, 14);
+    // Bold "#1" emblem on front
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.font = '900 42px "Plus Jakarta Sans", "Liberation Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('#1', 0, -42);
+  } else if (prop.kind === 'gossip_arcs') {
+    // Concentric dashed whisper waves curving behind someone's back
+    const lf = prop.localFrame ?? 0;
+    const tx = (prop.targetX ?? prop.x + 220) - prop.x;
+    const count = 4;
+    for (let i = 0; i < count; i++) {
+      const p = ((lf * 0.04) + i / count) % 1;
+      const r = 24 + p * Math.min(220, Math.abs(tx) * 0.9);
+      ctx.globalAlpha = (1 - p) * 0.85;
+      ctx.strokeStyle = i % 2 === 0 ? STAGE_ACCENT : '#FFFFFF';
+      ctx.lineWidth = 5;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -0.55, 0.55);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  } else if (prop.kind === 'clock_giant') {
+    // Towering ticking clock above procrastinating/anxious figure
+    const lf = prop.localFrame ?? 0;
+    ctx.fillStyle = '#07080c';
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(0, 0, 96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // 12 white dial ticks
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 12; i++) {
+      const ang = (i * Math.PI) / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * 74, Math.sin(ang) * 74);
+      ctx.lineTo(Math.cos(ang) * 86, Math.sin(ang) * 86);
+      ctx.stroke();
+    }
+    // Fast-spinning minute hand + slow hour hand
+    const minAng = lf * 0.14 - Math.PI / 2;
+    const hrAng = lf * 0.025 - Math.PI / 2;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(hrAng) * 44, Math.sin(hrAng) * 44);
+    ctx.stroke();
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(minAng) * 68, Math.sin(minAng) * 68);
+    ctx.stroke();
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawOverheadFigure(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  facing: 1 | -1,
+  emotion: BeatEmotion,
+  localFrame: number,
+  accessory: CharacterAccessory = 'plain',
+): void {
+  const breath = Math.sin(localFrame * 0.1) * 2.5;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale * facing, scale);
+
+  // Overhead ground shadow ring
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(0, 14, 72, 42, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle floor ring around tiny figure so overhead perspective reads instantly
+  ctx.strokeStyle = 'rgba(244, 227, 74, 0.25)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 98, 56, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Shoulders & outstretched arms seen from directly above
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 24;
+  ctx.beginPath();
+  ctx.moveTo(-54 - breath, 0);
+  ctx.lineTo(54 + breath, 0);
+  ctx.stroke();
+
+  // Yellow scarf ring & tail visible from overhead perspective
+  if (accessory === 'yellow_scarf') {
+    const sway = Math.sin(localFrame * 0.16) * 5;
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.arc(0, -4, 38, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.beginPath();
+    ctx.moveTo(-24, 18);
+    ctx.quadraticCurveTo(-48, 32 + sway, -58, 48 + sway);
+    ctx.lineTo(-42, 54 + sway);
+    ctx.quadraticCurveTo(-30, 38 + sway, -12, 24);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Round head crown looking slightly upward/forward
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(0, -4, 34, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny hint of eyes/nose ridge at the front edge of the crown (strictly black)
+  ctx.fillStyle = STAGE_BG_COLOR;
+  ctx.beginPath();
+  ctx.arc(-9, -28, 3.2, 0, Math.PI * 2);
+  ctx.arc(9, -28, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRoomSetting(
+  ctx: CanvasRenderingContext2D,
+  roomSetting: RoomSetting,
+  width: number,
+  height: number,
+  floorY: number,
+  contrastTone: ContrastTone,
+): void {
+  if (roomSetting !== 'conversation_room') return;
+  ctx.save();
+
+  // Subtle neutral floor ground plane extended well beyond viewport
+  const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.6);
+  floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+  floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.90)');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(-width * 0.6, floorY, width * 2.2, height * 1.1);
+
+  // Subtle wall baseboard line (strictly white/yellow)
+  ctx.strokeStyle =
+    contrastTone === 'wrong'
+      ? 'rgba(255, 255, 255, 0.32)'
+      : contrastTone === 'right'
+        ? 'rgba(244, 227, 74, 0.42)'
+        : 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-width * 0.5, floorY);
+  ctx.lineTo(width * 1.5, floorY);
+  ctx.stroke();
+
+  // Minimal left & right room wall framing panels
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 3;
+  const wallTop = floorY - (height > width ? 700 : 480);
+  const padX = width * 0.07;
+  ctx.beginPath();
+  ctx.moveTo(padX, wallTop);
+  ctx.lineTo(padX, floorY);
+  ctx.moveTo(padX + 26, wallTop + 26);
+  ctx.lineTo(padX + 26, floorY);
+  ctx.moveTo(width - padX, wallTop);
+  ctx.lineTo(width - padX, floorY);
+  ctx.moveTo(width - padX - 26, wallTop + 26);
+  ctx.lineTo(width - padX - 26, floorY);
+  ctx.stroke();
+
+  // Minimalist shared rug strip linking both characters (strictly white/yellow alpha)
+  ctx.fillStyle =
+    contrastTone === 'wrong'
+      ? 'rgba(255, 255, 255, 0.05)'
+      : contrastTone === 'right'
+        ? 'rgba(244, 227, 74, 0.10)'
+        : 'rgba(244, 227, 74, 0.06)';
+  ctx.beginPath();
+  ctx.ellipse(width * 0.5, floorY + 12, width * 0.36, height > width ? 20 : 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Quiet background window silhouette centered high on the back wall
+  const winW = height > width ? 250 : 280;
+  const winH = height > width ? 210 : 170;
+  const winX = width * 0.5 - winW / 2;
+  const winY = floorY - (height > width ? 590 : 400);
+  ctx.fillStyle =
+    contrastTone === 'wrong'
+      ? 'rgba(0, 0, 0, 0.45)'
+      : contrastTone === 'right'
+        ? 'rgba(244, 227, 74, 0.12)'
+        : 'rgba(255, 255, 255, 0.06)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.lineWidth = 3;
+  drawRoundedRectPath(ctx, winX, winY, winW, winH, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(width * 0.5, winY);
+  ctx.lineTo(width * 0.5, winY + winH);
+  ctx.moveTo(winX, winY + winH * 0.5);
+  ctx.lineTo(winX + winW, winY + winH * 0.5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawContrastWash(
+  ctx: CanvasRenderingContext2D,
+  contrastTone: ContrastTone,
+  width: number,
+  height: number,
+): void {
+  if (contrastTone === 'none') return;
+  ctx.save();
+  if (contrastTone === 'wrong') {
+    const grad = ctx.createRadialGradient(width * 0.5, height * 0.56, width * 0.2, width * 0.5, height * 0.56, width * 0.85);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  } else if (contrastTone === 'pause') {
+    const grad = ctx.createRadialGradient(width * 0.5, height * 0.54, width * 0.16, width * 0.5, height * 0.54, width * 0.82);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  } else if (contrastTone === 'right') {
+    const grad = ctx.createRadialGradient(width * 0.5, height * 0.54, width * 0.12, width * 0.5, height * 0.54, width * 0.82);
+    grad.addColorStop(0, 'rgba(244, 227, 74, 0.12)');
+    grad.addColorStop(0.6, 'rgba(244, 227, 74, 0.05)');
+    grad.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
+  ctx.restore();
+}
+
+function drawContrastBadge(
+  ctx: CanvasRenderingContext2D,
+  contrastTone: ContrastTone,
+  width: number,
+  isVertical: boolean,
+): void {
+  if (contrastTone === 'none') return;
+  const r = isVertical ? 32 : 24;
+  const cx = width - (isVertical ? 82 : 68);
+  const cy = isVertical ? 148 : 88;
+  ctx.save();
+  ctx.fillStyle = contrastTone === 'right' ? STAGE_ACCENT : STAGE_BG_COLOR;
+  ctx.strokeStyle = contrastTone === 'right' ? STAGE_ACCENT : '#FFFFFF';
+  ctx.lineWidth = isVertical ? 5 : 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = contrastTone === 'right' ? STAGE_BG_COLOR : '#FFFFFF';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = isVertical ? 7 : 5.5;
+  if (contrastTone === 'wrong') {
+    const s = r * 0.38;
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy - s);
+    ctx.lineTo(cx + s, cy + s);
+    ctx.moveTo(cx + s, cy - s);
+    ctx.lineTo(cx - s, cy + s);
+    ctx.stroke();
+  } else if (contrastTone === 'pause') {
+    const dx = r * 0.22;
+    const h = r * 0.38;
+    ctx.beginPath();
+    ctx.moveTo(cx - dx, cy - h);
+    ctx.lineTo(cx - dx, cy + h);
+    ctx.moveTo(cx + dx, cy - h);
+    ctx.lineTo(cx + dx, cy + h);
+    ctx.stroke();
+  } else if (contrastTone === 'right') {
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.38, cy + r * 0.04);
+    ctx.lineTo(cx - r * 0.1, cy + r * 0.34);
+    ctx.lineTo(cx + r * 0.4, cy - r * 0.28);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBarrierWall(
+  ctx: CanvasRenderingContext2D,
+  barrier: BarrierState,
+  progress: number,
+  width: number,
+  floorY: number,
+  isVertical: boolean,
+  localFrame: number,
+  isOverhead = false,
+): void {
+  if (barrier === 'none') return;
+  const cx = width * 0.5;
+  const wallW = isVertical ? 96 : 86;
+
+  // Clean top-down architectural stone barrier dividing left & right characters in overhead view
+  if (isOverhead) {
+    const cy = isVertical ? 1050 : 590;
+    const stripW = isVertical ? 68 : 60;
+    const stripH = isVertical ? 360 : 280;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+    ctx.fillRect(cx - stripW / 2 + 10, cy - stripH / 2 + 14, stripW, stripH);
+    const blocks = 6;
+    const bh = stripH / blocks;
+    for (let i = 0; i < blocks; i++) {
+      const by = cy - stripH / 2 + i * bh;
+      ctx.fillStyle = i % 2 === 0 ? '#262626' : '#181818';
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 3;
+      drawRoundedRectPath(ctx, cx - stripW / 2 + 2, by + 2, stripW - 4, bh - 4, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - stripW / 2 + 8, by + 7);
+      ctx.lineTo(cx + stripW / 2 - 8, by + 7);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  const brickH = isVertical ? 48 : 38;
+  const rows = 12;
+  const fullH = rows * brickH;
+
+  ctx.save();
+
+  if (barrier === 'gone') {
+    // Low scattered monochrome stone rubble showing clearly the wall broke and is gone
+    const crumbs: Array<[number, number, number, number, number]> = [
+      [-62, -6, 20, 11, -0.25],
+      [-34, -9, 26, 14, 0.18],
+      [-4, -5, 18, 9, -0.1],
+      [26, -10, 28, 13, 0.22],
+      [58, -6, 22, 11, -0.3],
+    ];
+    ctx.fillStyle = '#262626';
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2.5;
+    for (const [dx, dy, bw, bh, rot] of crumbs) {
+      ctx.save();
+      ctx.translate(cx + dx, floorY + dy);
+      ctx.rotate(rot);
+      drawRoundedRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (barrier === 'breaking') {
+    const p = Math.max(0, Math.min(1, progress));
+    const fade = 1 - p * 0.65;
+    for (let row = 0; row < rows; row++) {
+      const yBase = floorY - (row + 0.5) * brickH;
+      const sideCount = row % 2 === 0 ? 2 : 3;
+      for (let col = 0; col < sideCount; col++) {
+        const bw = wallW / sideCount - 4;
+        const bxBase = cx - wallW / 2 + col * (wallW / sideCount) + bw / 2 + 2;
+        const dir = bxBase < cx ? -1 : 1;
+        const spread = (40 + row * 12 + (col % 2) * 28) * p * p;
+        const drop = (p * p * (260 + row * 24)) - (p * (1 - p) * (140 + row * 14));
+        const rot = dir * p * (1.2 + row * 0.18 + col * 0.3);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(bxBase + dir * spread, Math.min(floorY - 8, yBase + drop));
+        ctx.rotate(rot);
+        ctx.fillStyle = row % 2 === 0 ? '#262626' : '#181818';
+        ctx.strokeStyle = STAGE_BG_COLOR;
+        ctx.lineWidth = 2.5;
+        drawRoundedRectPath(ctx, -bw / 2, -brickH / 2 + 2, bw, brickH - 4, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    for (let i = 0; i < 6; i++) {
+      const dp = ((p * 1.15) + i * 0.08) % 1;
+      const dx = (i - 2.5) * 42 * dp;
+      const dy = -12 - dp * 56;
+      ctx.globalAlpha = Math.max(0, (1 - p) * 0.55);
+      ctx.beginPath();
+      ctx.arc(cx + dx, floorY + dy, 16 + dp * 26, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // growing, tall, or cracking solid brick wall
+  const jitterX = barrier === 'cracking' ? Math.sin(localFrame * 1.8) * 2.5 : 0;
+  const visibleRows = barrier === 'growing' ? Math.max(1, Math.ceil(rows * progress)) : rows;
+  const clipH = barrier === 'growing' ? Math.max(brickH * 0.6, fullH * progress) : fullH;
+
+  ctx.save();
+  ctx.translate(jitterX, 0);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillRect(cx - wallW / 2 - 8, floorY - clipH, wallW + 16, clipH);
+
+  ctx.beginPath();
+  ctx.rect(cx - wallW / 2 - 6, floorY - clipH - 6, wallW + 12, clipH + 10);
+  ctx.clip();
+
+  for (let row = 0; row < visibleRows; row++) {
+    const ry = floorY - (row + 1) * brickH;
+    const isStagger = row % 2 === 1;
+    const cols = isStagger ? 3 : 2;
+    const colW = wallW / cols;
+    for (let col = 0; col < cols; col++) {
+      const bx = cx - wallW / 2 + col * colW;
+      ctx.fillStyle = (row + col) % 2 === 0 ? '#262626' : '#181818';
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 3;
+      drawRoundedRectPath(ctx, bx + 1.5, ry + 1.5, colW - 3, brickH - 3, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bx + 6, ry + 5);
+      ctx.lineTo(bx + colW - 6, ry + 5);
+      ctx.stroke();
+    }
+  }
+
+  if (barrier === 'cracking') {
+    const crackDepth = fullH * (0.35 + 0.65 * progress);
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = STAGE_ACCENT;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(cx + 2, floorY - fullH);
+    ctx.lineTo(cx - 18, floorY - fullH + crackDepth * 0.25);
+    ctx.lineTo(cx + 14, floorY - fullH + crackDepth * 0.50);
+    ctx.lineTo(cx - 16, floorY - fullH + crackDepth * 0.78);
+    ctx.lineTo(cx + 6, floorY - fullH + crackDepth);
+    ctx.stroke();
+
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + 14, floorY - fullH + crackDepth * 0.50);
+    ctx.lineTo(cx + 38, floorY - fullH + crackDepth * 0.66);
+    ctx.moveTo(cx - 18, floorY - fullH + crackDepth * 0.25);
+    ctx.lineTo(cx - 42, floorY - fullH + crackDepth * 0.36);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  ctx.restore();
+
+  if (barrier === 'growing' && progress < 0.96) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+    const topY = floorY - clipH;
+    for (let i = 0; i < 4; i++) {
+      const dx = (i - 1.5) * 28;
+      ctx.beginPath();
+      ctx.arc(cx + dx, topY + 6, 10 + (i % 2) * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawFigureFx(
+  ctx: CanvasRenderingContext2D,
+  fx: FigureFx,
+  x: number,
+  y: number,
+  scale: number,
+  facing: 1 | -1,
+  localFrame: number,
+): void {
+  const headX = x + facing * 6 * scale;
+  const headY = y - 260 * scale;
+  ctx.save();
+  if (fx === 'angry_steam') {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const phase = ((localFrame * 0.09 + i * 0.34) % 1);
+        const px = headX + side * (36 + phase * 58) * scale;
+        const py = headY - (6 + phase * 38) * scale;
+        const r = (9 + phase * 18) * scale;
+        ctx.globalAlpha = (1 - phase) * 0.85;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = STAGE_BG_COLOR;
+        ctx.lineWidth = 2 * scale;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  } else if (fx === 'dragon_shout') {
+    // Strictly monochrome: roaring white/yellow shockwave cone + expanding blast arcs + angular sparks
+    const mouthX = headX + facing * 34 * scale;
+    const mouthY = headY + 14 * scale;
+    const pulse = 0.92 + Math.sin(localFrame * 0.7) * 0.14;
+    const len = 165 * scale * pulse;
+    const spread = 62 * scale * pulse;
+
+    const grad = ctx.createLinearGradient(mouthX, mouthY, mouthX + facing * len, mouthY);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    grad.addColorStop(0.45, 'rgba(244, 227, 74, 0.85)');
+    grad.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(mouthX, mouthY - 8 * scale);
+    ctx.lineTo(mouthX + facing * len, mouthY - spread);
+    ctx.lineTo(mouthX + facing * (len * 1.12), mouthY + Math.sin(localFrame * 0.8) * 12 * scale);
+    ctx.lineTo(mouthX + facing * len, mouthY + spread * 0.85);
+    ctx.lineTo(mouthX, mouthY + 10 * scale);
+    ctx.closePath();
+    ctx.fill();
+
+    // Expanding comic shockwave arcs pushing outward
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const p = ((localFrame * 0.1 + i * 0.33) % 1);
+      const r = (24 + p * 145) * scale;
+      ctx.globalAlpha = (1 - p) * 0.95;
+      ctx.strokeStyle = i % 2 === 0 ? STAGE_ACCENT : '#FFFFFF';
+      ctx.lineWidth = (5 - p * 2.5) * scale;
+      ctx.beginPath();
+      if (facing === 1) ctx.arc(mouthX, mouthY, r, -0.52, 0.52);
+      else ctx.arc(mouthX, mouthY, r, Math.PI - 0.52, Math.PI + 0.52);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Sharp yellow angular sparks
+    ctx.fillStyle = STAGE_ACCENT;
+    for (let i = 0; i < 6; i++) {
+      const p = ((localFrame * 0.14 + i * 0.19) % 1);
+      const sx = mouthX + facing * (20 + p * 155) * scale;
+      const sy = mouthY + (Math.sin(i * 2.4 + localFrame * 0.2) * 38 * p) * scale;
+      const sz = (5.5 - p * 2.5) * scale;
+      ctx.globalAlpha = 1 - p;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sz);
+      ctx.lineTo(sx + sz, sy);
+      ctx.lineTo(sx, sy + sz);
+      ctx.lineTo(sx - sz, sy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (fx === 'love_hearts') {
+    for (let i = 0; i < 4; i++) {
+      const p = ((localFrame * 0.045 + i * 0.26) % 1);
+      const hx = headX + (Math.sin(i * 2.1 + p * 4) * 44) * scale;
+      const hy = headY - (34 + p * 85) * scale;
+      const hs = (0.7 + (1 - p) * 0.5) * scale;
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.scale(hs, hs);
+      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.95;
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 7);
+      ctx.bezierCurveTo(-11, -2, -11, -11, 0, -4.5);
+      ctx.bezierCurveTo(11, -11, 11, -2, 0, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (fx === 'shock_burst') {
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 4 * scale;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI) / 4;
+      const r0 = 46 * scale;
+      const r1 = (66 + (Math.sin(localFrame * 0.5) * 6)) * scale;
+      ctx.beginPath();
+      ctx.moveTo(headX + Math.cos(ang) * r0, headY + Math.sin(ang) * r0);
+      ctx.lineTo(headX + Math.cos(ang) * r1, headY + Math.sin(ang) * r1);
+      ctx.stroke();
+    }
+  } else if (fx === 'blush') {
+    // Strictly monochrome diagonal hatch blush ticks
+    ctx.strokeStyle = STAGE_BG_COLOR;
+    ctx.lineWidth = 2.2 * scale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const bx of [headX - 20 * scale, headX + 8 * scale]) {
+      for (let i = 0; i < 3; i++) {
+        ctx.moveTo(bx + i * 4.5 * scale, headY + 13 * scale);
+        ctx.lineTo(bx + (i * 4.5 + 3) * scale, headY + 5 * scale);
+      }
+    }
+    ctx.stroke();
+  } else if (fx === 'sweat_drops') {
+    for (let i = 0; i < 2; i++) {
+      const p = ((localFrame * 0.08 + i * 0.5) % 1);
+      const sx = headX + (i === 0 ? -36 : 36) * scale;
+      const sy = headY - (20 - p * 32) * scale;
+      ctx.globalAlpha = 1 - p * 0.7;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 9 * scale);
+      ctx.quadraticCurveTo(sx - 6 * scale, sy + 2 * scale, sx, sy + 6 * scale);
+      ctx.quadraticCurveTo(sx + 6 * scale, sy + 2 * scale, sx, sy - 9 * scale);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (fx === 'overthink_spiral') {
+    const cx = headX;
+    const cy = headY - 62 * scale;
+    const spin = localFrame * 0.14;
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 3.2 * scale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let t = 0; t <= 36; t++) {
+      const ang = spin + t * 0.42;
+      const r = (4 + t * 0.95) * scale;
+      const px = cx + Math.cos(ang) * r;
+      const py = cy + Math.sin(ang) * r * 0.65;
+      if (t === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  } else if (fx === 'gloom_lines') {
+    // Classic vertical monochrome gloom rain lines above shoulders
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 3 * scale;
+    ctx.lineCap = 'round';
+    for (let i = -2; i <= 2; i++) {
+      const drop = ((localFrame * 2.2 + i * 11) % 36) * scale;
+      const lx = headX + i * 16 * scale;
+      const ly = headY - 76 * scale + drop * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx, ly + 28 * scale);
+      ctx.stroke();
+    }
+  } else if (fx === 'sound_waves') {
+    const ox = headX + facing * 34 * scale;
+    const oy = headY + 12 * scale;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const p = ((localFrame * 0.08 + i * 0.33) % 1);
+      const r = (22 + p * 84) * scale;
+      ctx.globalAlpha = (1 - p) * 0.9;
+      ctx.strokeStyle = i % 2 === 0 ? '#FFFFFF' : STAGE_ACCENT;
+      ctx.lineWidth = 4 * scale;
+      ctx.beginPath();
+      if (facing === 1) ctx.arc(ox, oy, r, -0.65, 0.65);
+      else ctx.arc(ox, oy, r, Math.PI - 0.65, Math.PI + 0.65);
+      ctx.stroke();
+    }
+  } else if (fx === 'sparkles') {
+    for (let i = 0; i < 4; i++) {
+      const p = Math.sin(localFrame * 0.14 + i * 1.6) * 0.5 + 0.5;
+      const ang = i * 1.57 + 0.4;
+      const sx = headX + Math.cos(ang) * 58 * scale;
+      const sy = headY - 12 * scale + Math.sin(ang) * 44 * scale;
+      const sz = (5 + p * 9) * scale;
+      ctx.fillStyle = i % 2 === 0 ? STAGE_ACCENT : '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sz);
+      ctx.lineTo(sx + sz * 0.25, sy - sz * 0.25);
+      ctx.lineTo(sx + sz, sy);
+      ctx.lineTo(sx + sz * 0.25, sy + sz * 0.25);
+      ctx.lineTo(sx, sy + sz);
+      ctx.lineTo(sx - sz * 0.25, sy + sz * 0.25);
+      ctx.lineTo(sx - sz, sy);
+      ctx.lineTo(sx - sz * 0.25, sy - sz * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+export interface RenderStageOptions {
+  silentMode?: boolean;
+}
+
 export function renderStageToCanvas(
   ctx: CanvasRenderingContext2D,
   format: VideoFormat,
   timeline: SceneTimeline,
   frame: number,
+  opts?: RenderStageOptions,
 ): void {
   const data = computeStageFrame(format, timeline, frame);
   const { width, height, floorY } = data;
   const { bgCanvas, overlayCanvas } = getStaticCanvasLayers(width, height, floorY);
 
+  ctx.save();
   ctx.drawImage(bgCanvas, 0, 0);
+  drawContrastWash(ctx, data.contrastTone, width, height);
+
+  // Camera zoom anchored cleanly at focal point (eyes for close_up_eyes, center otherwise)
+  ctx.translate(width / 2 + data.cameraShakeX, height / 2 + data.cameraShakeY);
+  ctx.scale(data.cameraZoom, data.cameraZoom);
+  ctx.translate(-data.cameraFocusX, -data.cameraFocusY);
+
+  drawRoomSetting(ctx, data.roomSetting, width, height, floorY, data.contrastTone);
+
+  drawLightingLayer(
+    ctx,
+    data.lighting,
+    width,
+    height,
+    floorY,
+    data.localFrame,
+    data.figures.map((f) => f.x),
+  );
+
+  if (data.scenicProp && data.camera !== 'overhead') {
+    drawScenicProp(ctx, data.scenicProp);
+  }
 
   for (const fp of data.figures) {
-    const eyeOff = fp.geo.eyeOffsetX !== undefined ? fp.geo.eyeOffsetX : fp.partnerBiasX;
-    drawPictogramFigureToContext(ctx, {
-      pose: fp.fig.pose,
-      geo: fp.geo,
-      emotion: fp.emotion,
-      x: fp.x + fp.slideOffset,
-      y: fp.y,
-      scale: fp.scale,
-      facing: fp.facing,
-      eyeOff,
-      opacity: fp.opacity,
-      isTalking: fp.isTalking,
-      eyesClosed: fp.eyesClosed,
-      localFrame: data.localFrame,
-    });
+    const drawX = fp.x + fp.slideOffset;
+    if (data.camera === 'overhead') {
+      drawOverheadFigure(
+        ctx,
+        drawX,
+        data.isVertical ? 1050 : 590,
+        fp.scale,
+        fp.facing,
+        fp.emotion,
+        data.localFrame,
+        fp.accessory,
+      );
+    } else {
+      const eyeOff = fp.geo.eyeOffsetX !== undefined ? fp.geo.eyeOffsetX : fp.partnerBiasX;
+      drawPictogramFigureToContext(ctx, {
+        pose: fp.fig.pose,
+        geo: fp.geo,
+        emotion: fp.emotion,
+        accessory: fp.accessory,
+        leftHand: fp.leftHand,
+        rightHand: fp.rightHand,
+        x: drawX,
+        y: fp.y,
+        scale: fp.scale,
+        facing: fp.facing,
+        eyeOff,
+        opacity: fp.opacity,
+        isTalking: fp.isTalking,
+        eyesClosed: fp.eyesClosed,
+        localFrame: data.localFrame,
+      });
+    }
+    if (fp.fx) {
+      drawFigureFx(ctx, fp.fx, drawX, data.camera === 'overhead' ? (data.isVertical ? 1050 : 590) + 260 * fp.scale : fp.y, fp.scale, fp.facing, data.localFrame);
+    } else if (fp.emotion === 'angry') {
+      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', drawX, fp.y, fp.scale, fp.facing, data.localFrame);
+    } else if (fp.emotion === 'in_love') {
+      drawFigureFx(ctx, 'love_hearts', drawX, fp.y, fp.scale, fp.facing, data.localFrame);
+    } else if (fp.emotion === 'sad') {
+      drawFigureFx(ctx, 'gloom_lines', drawX, fp.y, fp.scale, fp.facing, data.localFrame);
+    } else if (fp.emotion === 'anxious' || fp.emotion === 'ashamed') {
+      drawFigureFx(ctx, 'sweat_drops', drawX, fp.y, fp.scale, fp.facing, data.localFrame);
+    } else if (fp.emotion === 'overwhelmed') {
+      drawFigureFx(ctx, 'overthink_spiral', drawX, fp.y, fp.scale, fp.facing, data.localFrame);
+    }
+  }
+
+  // Animated causal barrier wall between Figure A and Figure B
+  if (data.barrier !== 'none' && data.camera !== 'close_up_eyes') {
+    drawBarrierWall(
+      ctx,
+      data.barrier,
+      data.barrierProgress,
+      width,
+      floorY,
+      data.isVertical,
+      data.localFrame,
+      data.camera === 'overhead',
+    );
   }
 
   if (data.interactionEffect) {
@@ -1037,52 +2970,80 @@ export function renderStageToCanvas(
     }
   }
 
-  if (data.bubble) {
-    const b = data.bubble;
-    const cx = b.left + b.width / 2;
-    const cy = b.top + b.height / 2;
-    ctx.save();
-    ctx.globalAlpha = b.opacity;
-    ctx.translate(cx, cy);
-    ctx.scale(b.scale, b.scale);
-    ctx.translate(-cx, -cy);
+  if (data.bubbles.length > 0) {
+    for (const b of data.bubbles) {
+      const cx = b.left + b.width / 2;
+      const cy = b.top + b.height / 2;
+      ctx.save();
+      ctx.globalAlpha = b.opacity;
+      ctx.translate(cx, cy);
+      ctx.scale(b.scale, b.scale);
+      ctx.translate(-cx, -cy);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = STAGE_ACCENT;
-    ctx.lineWidth = 6;
-    drawRoundedRectPath(ctx, b.left, b.top, b.width, b.height, 26);
-    ctx.fill();
-    ctx.stroke();
+      const isShout = b.style === 'shout';
+      const isCheck = b.style === 'check';
+      // Strictly yellow, white, and black speech bubbles
+      ctx.fillStyle = isShout ? STAGE_BG_COLOR : isCheck ? STAGE_ACCENT : '#FFFFFF';
+      ctx.strokeStyle = isShout ? STAGE_ACCENT : isCheck ? STAGE_BG_COLOR : STAGE_ACCENT;
+      ctx.lineWidth = isShout ? 7 : 6;
 
-    ctx.beginPath();
-    ctx.moveTo(b.tailBaseLeft, b.top + b.height - 4);
-    ctx.lineTo(b.tailTipX, b.tailTipY);
-    ctx.lineTo(b.tailBaseRight, b.top + b.height - 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(b.tailBaseLeft, b.top + b.height - 4);
-    ctx.lineTo(b.tailTipX, b.tailTipY);
-    ctx.lineTo(b.tailBaseRight, b.top + b.height - 4);
-    ctx.stroke();
+      if (isShout) {
+        const spikes = 14;
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const ang = (i * Math.PI) / spikes;
+          const rx = (b.width * 0.5 + (i % 2 === 0 ? 18 : -4));
+          const ry = (b.height * 0.5 + (i % 2 === 0 ? 16 : -4));
+          const px = cx + Math.cos(ang) * rx;
+          const py = cy + Math.sin(ang) * ry;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        drawRoundedRectPath(ctx, b.left, b.top, b.width, b.height, 26);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(b.tailBaseLeft, b.top + b.height - 4);
+        ctx.lineTo(b.tailTipX, b.tailTipY);
+        ctx.lineTo(b.tailBaseRight, b.top + b.height - 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = isCheck ? STAGE_ACCENT : '#FFFFFF';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(b.tailBaseLeft + 4, b.top + b.height - 3);
+        ctx.lineTo(b.tailBaseRight - 4, b.top + b.height - 3);
+        ctx.stroke();
+      }
 
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(b.tailBaseLeft + 4, b.top + b.height - 3);
-    ctx.lineTo(b.tailBaseRight - 4, b.top + b.height - 3);
-    ctx.stroke();
-
-    ctx.fillStyle = STAGE_BG_COLOR;
-    ctx.font = `700 ${b.fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const padY = (b.height - b.lines.length * b.lineHeight) / 2;
-    b.lines.forEach((ln, idx) => {
-      ctx.fillText(ln, cx, b.top + padY + b.lineHeight * (idx + 0.5));
-    });
-    ctx.restore();
-  } else if (data.prop) {
+      if (isCheck && (b.lines.length === 1 && (b.lines[0] === '✓' || b.lines[0].toLowerCase() === 'ok'))) {
+        ctx.strokeStyle = STAGE_BG_COLOR;
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 26, cy + 2);
+        ctx.lineTo(cx - 6, cy + 22);
+        ctx.lineTo(cx + 28, cy - 20);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = isShout ? '#FFFFFF' : STAGE_BG_COLOR;
+        ctx.font = `800 ${b.fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const padY = (b.height - b.lines.length * b.lineHeight) / 2;
+        b.lines.forEach((ln, idx) => {
+          ctx.fillText(ln, cx, b.top + padY + b.lineHeight * (idx + 0.5));
+        });
+      }
+      ctx.restore();
+    }
+  } else if (data.prop && data.camera !== 'close_up_eyes') {
     drawCanvasProp(ctx, data.prop);
   }
 
@@ -1112,7 +3073,9 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
-  if (data.titleLines.length > 0) {
+  ctx.restore();
+
+  if (!opts?.silentMode && data.titleLines.length > 0) {
     ctx.save();
     ctx.globalAlpha = data.titleAnim.opacity;
     ctx.translate(width / 2, data.titleCenterY);
@@ -1130,6 +3093,8 @@ export function renderStageToCanvas(
     }
     ctx.restore();
   }
+
+  drawContrastBadge(ctx, data.contrastTone, width, data.isVertical);
 
   ctx.drawImage(overlayCanvas, 0, 0);
 }

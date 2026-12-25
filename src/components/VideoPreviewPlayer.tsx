@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import StageScene from '@/scene/StageScene';
 import { buildSceneTimeline, findBeatAtFrame, FPS } from '@/scene/timeline';
 import { Beat, VideoFormat, VideoTempo, WhisperWord } from '@/scene/types';
+import { isKeyCaptionWord } from '@/scene/unspokenStandard';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 
 interface Props {
@@ -11,6 +12,8 @@ interface Props {
   beatDurations?: number[];
   voiceoverUrl?: string | null;
   whisperWords?: WhisperWord[];
+  emptyActionLabel?: string;
+  onEmptyAction?: () => void;
 }
 
 export default function VideoPreviewPlayer({
@@ -20,6 +23,8 @@ export default function VideoPreviewPlayer({
   beatDurations,
   voiceoverUrl,
   whisperWords = [],
+  emptyActionLabel,
+  onEmptyAction,
 }: Props) {
   const timeline = useMemo(
     () => buildSceneTimeline(beats, tempo, beatDurations),
@@ -88,8 +93,8 @@ export default function VideoPreviewPlayer({
   const active = findBeatAtFrame(timeline, frame);
   const currentSec = frame / FPS;
 
-  // Gebruik echte Whisper-tijden indien beschikbaar, anders geschatte 3-woord-groepen binnen de beat
-  const activeSubtitleChunk = useMemo(() => {
+  // Woord-voor-woord captions gesynchroniseerd met Whisper (met sleutelwoorden in geel, binnen Shorts safe area)
+  const activeSubtitleWord = useMemo(() => {
     if (whisperWords.length > 0) {
       let idx = whisperWords.findIndex((w, i) => {
         const nextStart = i + 1 < whisperWords.length ? whisperWords[i + 1].start : w.end + 0.25;
@@ -102,25 +107,19 @@ export default function VideoPreviewPlayer({
         }
       }
       if (idx !== -1) {
-        const groupStart = Math.floor(idx / 3) * 3;
-        return whisperWords.slice(groupStart, groupStart + 3).map((w, j) => ({
-          word: w.word,
-          isActive: groupStart + j === idx,
-        }));
+        const word = whisperWords[idx].word;
+        return { word, isKey: isKeyCaptionWord(word) };
       }
-      return [];
+      return null;
     }
 
-    if (!active?.item.beat.say) return [];
+    if (!active?.item.beat.say) return null;
     const words = active.item.beat.say.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return [];
+    if (words.length === 0) return null;
     const ratio = Math.min(0.999, Math.max(0, active.localFrame / Math.max(1, active.item.durationFrames)));
     const activeIdx = Math.min(words.length - 1, Math.floor(ratio * words.length));
-    const groupStart = Math.floor(activeIdx / 3) * 3;
-    return words.slice(groupStart, groupStart + 3).map((word, j) => ({
-      word,
-      isActive: groupStart + j === activeIdx,
-    }));
+    const word = words[activeIdx];
+    return { word, isKey: isKeyCaptionWord(word) };
   }, [whisperWords, currentSec, active]);
 
   return (
@@ -145,25 +144,36 @@ export default function VideoPreviewPlayer({
         {beats.length > 0 ? (
           <>
             <StageScene format={format} timeline={timeline} frame={frame} className="w-full h-full" />
-            {activeSubtitleChunk.length > 0 && (
+            {activeSubtitleWord && (
               <div
-                className={`pointer-events-none absolute inset-x-3 text-center ${
-                  format === '9:16' ? 'bottom-[25.5%]' : 'bottom-4'
+                className={`pointer-events-none absolute text-center ${
+                  format === '9:16' ? 'left-7 right-10 bottom-[28.5%]' : 'inset-x-6 bottom-5'
                 }`}
               >
-                <span className="inline-block rounded px-2 py-0.5 text-[13px] font-extrabold tracking-wide drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]">
-                  {activeSubtitleChunk.map((w, idx) => (
-                    <span key={idx} className={w.isActive ? 'text-[#F4E34A]' : 'text-white'}>
-                      {w.word}{' '}
-                    </span>
-                  ))}
+                <span
+                  className={`inline-block rounded-lg bg-black/45 px-2.5 py-1 font-extrabold tracking-wide uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.98)] ${
+                    format === '9:16' ? 'text-[17px]' : 'text-[15px]'
+                  } ${activeSubtitleWord.isKey ? 'text-[#F4E34A]' : 'text-white'}`}
+                >
+                  {activeSubtitleWord.word}
                 </span>
               </div>
             )}
           </>
         ) : (
-          <div className="flex h-full items-center justify-center p-6 text-center text-xs text-slate-400">
-            Voeg zinnen toe of klik op “Verdeel in zinnen” om het voorbeeld te zien.
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-slate-300">
+            <p className="leading-relaxed text-slate-400">
+              Plak een script of klik op “Analyseer &amp; verdeel in zinnen” om direct het live voorbeeld te zien.
+            </p>
+            {onEmptyAction && emptyActionLabel && (
+              <button
+                type="button"
+                onClick={onEmptyAction}
+                className="min-h-[38px] rounded-xl bg-[#F4E34A] px-3.5 py-2 text-xs font-semibold text-[#07080c] hover:opacity-90 transition-opacity"
+              >
+                {emptyActionLabel}
+              </button>
+            )}
           </div>
         )}
       </div>

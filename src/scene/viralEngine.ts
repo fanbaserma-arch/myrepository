@@ -1,3 +1,4 @@
+import { resolveMatchingVoice } from './language';
 import { estimateBeatSeconds, splitScriptToBeats } from './timeline';
 import { Beat, VideoFormat, VideoTempo } from './types';
 
@@ -122,10 +123,14 @@ export interface ApprovalMetadata {
   claimSourceDoi?: string;
   factcheckConfirmed?: boolean;
   studioViewedPct?: number | null;
+  manualApvPct?: number | null;
   rejectionReason?: string;
   hookType?: HookType;
   templateVersion?: string;
   wordsPerSecond?: number;
+  researchCitationId?: string;
+  researchCitationText?: string;
+  chosenHookText?: string;
   decisionSummary?: DecisionItem[];
 }
 
@@ -164,22 +169,22 @@ export const DEFAULT_AUTOPILOT_SETTINGS: AutopilotSettings = {
   enabled: false,
   autoPublish: false,
   privacyStatus: 'unlisted',
-  lockedVoice: 'nl-NL-FennaNeural',
-  language: 'nl',
-  niche: 'psychologie & gedrag',
+  lockedVoice: 'en-US-AndrewNeural',
+  language: 'en',
+  niche: 'psychology & behavior',
   topics: [
-    'Waarom stilte mensen onzeker maakt',
-    'Het psychologische effect van 3 seconden wachten',
-    'Waarom mensen direct naar je handen kijken',
-    'De simpele zin die respect afdwingt',
-    'Waarom te veel uitleggen je zwak laat lijken',
+    'Why silence makes people nervous',
+    'The psychological effect of waiting 3 seconds',
+    'Why people immediately watch your hands',
+    'The simple phrase that commands instant respect',
+    'Why over-explaining makes you look weak',
   ],
   shortsPerDay: 1,
   publishHourUtc: 17,
   loopEndings: true,
   minHookScore: 72,
   targetMinSec: 20,
-  targetMaxSec: 38,
+  targetMaxSec: 26,
   musicMode: 'auto:auto',
   lastRunAt: null,
 };
@@ -548,40 +553,120 @@ export function generateViralShortDraft(
   const isEn = settings.language === 'en';
   const targetMin = insights?.hasSufficientData ? insights.bestDurationMinSec : 20;
   const targetMax = insights?.hasSufficientData ? insights.bestDurationMaxSec : 38;
+  const low = cleanTopic.toLowerCase();
+  const isLove = /(love|liefde|date|dating|crush|miss|attract|relatie|text|appje|flirt)/.test(low);
+  const isBoundary = /(boundary|boundaries|grens|grenzen|no\b|nee\b|guilt|manipul|walk away)/.test(low);
+  const isStress = /(overthink|pieker|stress|sleep|slaap|calm|rust|mind|pressure)/.test(low);
 
   const rawTitle = cleanTopic.length <= 42 ? cleanTopic : cleanTopic.slice(0, 41).trim();
   const title = lintShortTitle(rawTitle).title || rawTitle;
 
   const sentences = isEn
-    ? [
-        `Stop explaining too much when ${cleanTopic.toLowerCase()}.`,
-        `Most people think talking more creates trust.`,
-        `In reality, it quietly hands away your control.`,
-        `Look at what happens when you pause for 3 full seconds.`,
-        `The other person leans in and starts filling the silence.`,
-        `Stay calm, hold eye contact, and keep your answer short.`,
-        settings.loopEndings
-          ? `And that's exactly why you should remember this rule...`
-          : `Test this once today and watch the shift.`,
-      ]
-    : [
-        `Stop met te veel uitleggen bij: ${cleanTopic.toLowerCase()}.`,
-        `De meeste mensen denken dat meer praten vertrouwen geeft.`,
-        `Maar in werkelijkheid geef je dan juist je controle weg.`,
-        `Kijk wat er gebeurt als je plots 3 seconden stil bent.`,
-        `De ander leunt voorover en begint de stilte zelf op te vullen.`,
-        `Blijf rustig, houd oogcontact en houd je antwoord kort.`,
-        settings.loopEndings
-          ? `En precies daarom moet je deze regel altijd onthouden...`
-          : `Test dit vandaag één keer en zie direct het verschil.`,
-      ];
+    ? isLove
+      ? [
+          `Why do people lose interest right after you try too hard?`,
+          `Replying in three seconds and dropping every plan erases real tension.`,
+          `Attraction only grows when warm attention meets calm self-respect.`,
+          `Try slowing your rhythm and leaving one moment unfinished.`,
+          `Hold steady eye contact when you meet, then let them step closer.`,
+          `Notice how quickly their curiosity shifts back toward you.`,
+          settings.loopEndings
+            ? `And that explains why this single shift changes how they pursue...`
+            : `Test this shift once today and watch the difference.`,
+        ]
+      : isBoundary
+        ? [
+            `Why does saying yes too fast quietly cost you respect?`,
+            `Every rushed excuse hands someone room to push your boundary again.`,
+            `Boundaries only feel firm when your answer stays calm and brief.`,
+            `Next time, drop the extra apology and state your line once.`,
+            `Pick up your peace, protect your doorway, and step away calmly.`,
+            `People adjust the second they see your standard will not bend.`,
+            settings.loopEndings
+              ? `Remember this exact reaction before you fold again...`
+              : `Try holding one clean line today without explaining why.`,
+          ]
+        : isStress
+          ? [
+              `Why does your brain replay awkward moments louder at midnight?`,
+              `Fighting racing thoughts only feeds the alarm keeping you awake.`,
+              `Your nervous system drops out of panic through one physical reset.`,
+              `Drop your shoulders, take one long slow exhale, and write one step down.`,
+              `Step back mentally and focus only on what moves the next hour.`,
+              `Clarity locks back in once your body feels grounded again.`,
+              settings.loopEndings
+                ? `And that explains why your focus returns the second you...`
+                : `Try this physical reset tonight before overthinking starts.`,
+            ]
+          : [
+              `Stop explaining too much during ${cleanTopic.toLowerCase()}.`,
+              `Most people mistake extra words for genuine confidence.`,
+              `In reality, calm restraint makes every sentence carry weight.`,
+              `Look at what shifts when you hold three quiet seconds first.`,
+              `The other person leans in and starts revealing what actually matters.`,
+              `Stay relaxed, speak slightly slower, and end cleanly.`,
+              settings.loopEndings
+                ? `Which is why everything begins the exact second you pause...`
+                : `Test this once today and watch the shift.`,
+            ]
+    : isLove
+      ? [
+          `Waarom zakt aandacht weg zodra jij altijd meteen beschikbaar bent?`,
+          `Direct reageren en alles afzeggen haalt precies de gezonde spanning weg.`,
+          `Aantrekkingskracht groeit pas waar warmte samengaat met eigenwaarde.`,
+          `Houd je eigen ritme vast en rond fijne momenten op het hoogtepunt af.`,
+          `Doe één kalme stap terug en laat de ander het laatste stukje lopen.`,
+          `Je merkt direct hoe iemands nieuwsgierigheid weer naar jou trekt.`,
+          settings.loopEndings
+            ? `En precies daarom draait de dynamiek om zodra jij...`
+            : `Test dit deze week één keer en let op het verschil.`,
+        ]
+      : isBoundary
+        ? [
+            `Waarom blijf je ja zeggen terwijl alles in jou nee schreeuwt?`,
+            `Allerlei smoesjes verzinnen geeft de ander direct ruimte om te blijven duwen.`,
+            `Een duidelijke grens voelt juist veiliger dan vage twijfel.`,
+            `Zeg één korte zin zonder excuus en houd je toon volledig rustig.`,
+            `Loop desnoods kalm weg in plaats van je energie weg te geven.`,
+            `Mensen passen zich aan zodra ze voelen dat jouw deur echt dicht kan.`,
+            settings.loopEndings
+              ? `Onthoud dat moment precies voordat je weer toegeeft...`
+              : `Oefen vandaag één duidelijke nee zonder verontschuldiging.`,
+          ]
+        : isStress
+          ? [
+              `Waarom speelt je brein juist laat op de avond alles steeds opnieuw af?`,
+              `Tegen piekergedachten vechten zet het innerlijke alarm alleen maar harder aan.`,
+              `Je hoofd zakt pas zodra je lichaam een concreet rustsignaal krijgt.`,
+              `Adem twee tellen langer uit en schrijf één kleine actie voor morgen op.`,
+              `Klap daarna je gedachten dicht en richt je blik op nu.`,
+              `De ruis trekt weg zodra morgen ergens veilig geparkeerd staat.`,
+              settings.loopEndings
+                ? `En precies dat verklaart waarom rust terugkomt zodra je...`
+                : `Probeer deze korte reset vanavond nog één keer.`,
+            ]
+          : [
+              `Stop met te veel uitleggen bij ${cleanTopic.toLowerCase()}.`,
+              `De meeste mensen denken dat meer woorden meteen sterker klinken.`,
+              `Maar rustige beheersing geeft elke zin direct dubbel gewicht.`,
+              `Kijk wat er gebeurt zodra je eerst twee rustige tellen wacht.`,
+              `De ander leunt voorover en vult zelf aan wat er werkelijk speelt.`,
+              `Blijf ontspannen, houd oogcontact en rond helder af.`,
+              settings.loopEndings
+                ? `En precies daarom begint elk sterk gesprek bij...`
+                : `Test dit vandaag één keer en zie direct het verschil.`,
+            ];
 
   const script = sentences.join(' ');
   const beats = splitScriptToBeats(script);
-  // Zorg dat frame 0 altijd een sterke visuele hook + prop heeft
   if (beats[0]) {
-    beats[0].prop = beats[0].prop ?? 'exclamation';
+    beats[0].prop = isLove ? 'heart' : isBoundary ? 'shield' : isStress ? 'moon' : (beats[0].prop ?? 'exclamation');
+    beats[0].lighting = 'spotlight';
     if (!beats[0].title) beats[0].title = isEn ? 'STOP THIS MISTAKE' : 'STOP DEZE FOUT';
+  }
+  const lastBeat = beats[beats.length - 1];
+  if (lastBeat) {
+    lastBeat.lighting = 'halo';
   }
   const tempo: VideoTempo = 'snel';
   const audit = auditShortRetention(title, beats, tempo, targetMin, targetMax);
@@ -592,6 +677,7 @@ export function generateViralShortDraft(
     ? ['shorts', 'psychology', 'communication', 'mindset']
     : ['shorts', 'psychologie', 'gedrag', 'communicatie'];
 
+  const resolved = resolveMatchingVoice(script, settings.lockedVoice, isEn ? 'en' : 'nl');
   return {
     title,
     script,
@@ -599,7 +685,7 @@ export function generateViralShortDraft(
     tags,
     format: '9:16',
     tempo,
-    voice: settings.lockedVoice,
+    voice: resolved.voice,
     musicPath: settings.musicMode || 'auto:auto',
     beats,
     audit,
@@ -607,31 +693,64 @@ export function generateViralShortDraft(
 }
 
 export function buildTitleCandidates(baseTitle: string, script: string, language: 'nl' | 'en' = 'nl'): TitleCandidate[] {
+  const rawBase = baseTitle.replace(/\s+/g, ' ').trim();
+  const isGoalHookTitle = /^how\s+to\s+.+\(\s*without\s+.+\)\s*$/i.test(rawBase);
+  if (isGoalHookTitle) {
+    const cleanLen = rawBase.length;
+    const withoutStripped = rawBase.replace(/\s*\(\s*without.*$/i, '').trim();
+    return [
+      {
+        title: rawBase,
+        score: 20,
+        length: cleanLen,
+        angle: 'Jouw hook-titel (How To / Without)',
+        reason: 'Volgt exact de gekozen formule: How To [4–6 woorden] (Without [max 3 woorden]).',
+      },
+      {
+        title: withoutStripped,
+        score: 17,
+        length: withoutStripped.length,
+        angle: 'Korte versie zonder haakjes',
+        reason: 'Kortere variant voor maximale leesbaarheid op smalle mobiele schermen.',
+      },
+    ];
+  }
+
   const cleanBase = lintShortTitle(baseTitle).title || (language === 'en' ? 'Why silence works' : 'Waarom stilte werkt');
   const firstClause = (script || '').split(/[.!?]/)[0]?.trim() || '';
   const hasSilence = /\b(stilte|stil|silence|pause|3 second)/i.test(`${cleanBase} ${firstClause}`);
   const isEn = language === 'en';
+  const safeSliceWords = (text: string, maxLen: number) => {
+    if (text.length <= maxLen) return text;
+    const cut = text.slice(0, maxLen);
+    const lastSpace = cut.lastIndexOf(' ');
+    return (lastSpace > 8 ? cut.slice(0, lastSpace) : cut).trim();
+  };
 
   const rawPool: Array<{ title: string; angle: string }> = isEn
     ? [
         { title: cleanBase, angle: 'Directe kern' },
         {
-          title: hasSilence ? 'Why 3 Seconds of Silence Wins' : `Never Ignore This Rule: ${cleanBase.slice(0, 20).trim()}`,
-          angle: 'Nieuwsgierigheid + getal',
+          title: hasSilence
+            ? 'Why 3 Seconds of Silence Wins'
+            : `Don't Ignore: ${safeSliceWords(cleanBase, 29)}`,
+          angle: 'Nieuwsgierigheid + contrast',
         },
         {
-          title: `The Secret Behind ${cleanBase.replace(/^(why|stop|never|the)\s+/i, '').slice(0, 26).trim()}`,
+          title: `The Secret Behind ${safeSliceWords(cleanBase.replace(/^(why|stop|never|the)\s+/i, ''), 26)}`,
           angle: 'Geheim / contrast',
         },
       ]
     : [
         { title: cleanBase, angle: 'Directe kern' },
         {
-          title: hasSilence ? 'Waarom 3 seconden stilte werkt' : `Maak nooit deze fout: ${cleanBase.slice(0, 21).trim()}`,
+          title: hasSilence
+            ? 'Waarom 3 seconden stilte werkt'
+            : `Maak nooit deze fout: ${safeSliceWords(cleanBase, 21)}`,
           angle: 'Nieuwsgierigheid + contrast',
         },
         {
-          title: `Het geheim van ${cleanBase.replace(/^(waarom|stop|nooit|de|het)\s+/i, '').slice(0, 27).trim()}`,
+          title: `Het geheim van ${safeSliceWords(cleanBase.replace(/^(waarom|stop|nooit|de|het)\s+/i, ''), 27)}`,
           angle: 'Geheim / hook-woord',
         },
       ];

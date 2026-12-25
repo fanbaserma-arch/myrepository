@@ -35,7 +35,11 @@ SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 YT_CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "")
 YT_CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "")
 YT_REFRESH_TOKEN = os.environ.get("YOUTUBE_REFRESH_TOKEN", "")
+WHATSAPP_PHONE = os.environ.get("WHATSAPP_PHONE", "").strip()
+WHATSAPP_CALLMEBOT_APIKEY = os.environ.get("WHATSAPP_CALLMEBOT_APIKEY", "").strip()
+WHATSAPP_WEBHOOK_URL = os.environ.get("WHATSAPP_WEBHOOK_URL", "").strip()
 DRY_RUN = os.environ.get("AUTOPILOT_DRY_RUN", "").lower() in ("1", "true", "yes")
+AUTOPILOT_MODE = (os.environ.get("AUTOPILOT_MODE", "auto") or "auto").strip().lower()
 
 
 def _sb_headers(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
@@ -75,7 +79,7 @@ def refresh_youtube_access_token() -> Optional[str]:
     return r.json().get("access_token")
 
 
-def fetch_youtube_channel_shorts(access_token: str, max_results: int = 20) -> List[Dict[str, Any]]:
+def fetch_youtube_channel_shorts(access_token: str, max_results: int = 50) -> List[Dict[str, Any]]:
     headers = {"Authorization": f"Bearer {access_token}"}
     ch_r = requests.get(
         "https://www.googleapis.com/youtube/v3/channels",
@@ -91,7 +95,7 @@ def fetch_youtube_channel_shorts(access_token: str, max_results: int = 20) -> Li
 
     pl_r = requests.get(
         "https://www.googleapis.com/youtube/v3/playlistItems",
-        params={"part": "contentDetails", "playlistId": uploads_id, "maxResults": max_results},
+        params={"part": "contentDetails", "playlistId": uploads_id, "maxResults": min(50, max(1, max_results))},
         headers=headers,
         timeout=30,
     )
@@ -102,70 +106,110 @@ def fetch_youtube_channel_shorts(access_token: str, max_results: int = 20) -> Li
 
     v_r = requests.get(
         "https://www.googleapis.com/youtube/v3/videos",
-        params={"part": "snippet,contentDetails,statistics", "id": ",".join(vid_ids)},
+        params={"part": "snippet,contentDetails,statistics", "id": ",".join(vid_ids[:50])},
         headers=headers,
         timeout=30,
     )
     v_r.raise_for_status()
     raw_videos = v_r.json().get("items") or []
 
-    # YouTube Analytics retentie (engagedViews, shares, subscribersLost, APV & kijkduur) ophalen
+    # YouTube Analytics retentie (365 dagen) — sort + maxResults zijn verplicht bij dimensions=video
     apv_map: Dict[str, Dict[str, Any]] = {}
     end_d = datetime.now(timezone.utc).date()
-    start_d = end_d - timedelta(days=90)
-    an_r = requests.get(
+    start_d = end_d - timedelta(days=365)
+
+    base_an = requests.get(
         "https://youtubeanalytics.googleapis.com/v2/reports",
         params={
             "ids": "channel==MINE",
             "startDate": start_d.isoformat(),
             "endDate": end_d.isoformat(),
-            "metrics": "views,engagedViews,shares,subscribersLost,averageViewDuration,averageViewPercentage,subscribersGained",
+            "metrics": "views,averageViewDuration,averageViewPercentage,subscribersGained",
             "dimensions": "video",
-            "filters": f"video=={','.join(vid_ids)}",
+            "sort": "-views",
+            "maxResults": 200,
         },
         headers=headers,
         timeout=30,
     )
-    if an_r.status_code == 200:
-        for row in (an_r.json().get("rows") or []):
-            if len(row) >= 8:
+    if base_an.status_code == 200:
+        for row in (base_an.json().get("rows") or []):
+            if len(row) >= 5:
                 apv_map[str(row[0])] = {
                     "views": float(row[1] or 0),
-                    "engaged_views": float(row[2] or 0),
-                    "shares": float(row[3] or 0),
-                    "subscribers_lost": float(row[4] or 0),
-                    "avg_view_duration_sec": float(row[5] or 0),
-                    "avg_view_percentage": float(row[6] or 0),
-                    "subscribers_gained": float(row[7] or 0),
+                    "avg_view_duration_sec": float(row[2] or 0),
+                    "avg_view_percentage": float(row[3] or 0),
+                    "subscribers_gained": float(row[4] or 0),
                 }
     else:
-        # Fallback als engagedViews/shares/subscribersLost nog niet beschikbaar zijn voor kanaal/scope
-        an_fb = requests.get(
+        print(
+            f"[Autopilot] YouTube Analytics (basis APV) gaf HTTP {base_an.status_code}: {base_an.text[:220]}",
+            flush=True,
+        )
+
+    # Optionele Shorts-metrics (engagedViews, shares, subscribersLost) los ophalen zodat basis-APV niet faalt
+    if apv_map or base_an.status_code == 200:
+        ext_an = requests.get(
             "https://youtubeanalytics.googleapis.com/v2/reports",
             params={
                 "ids": "channel==MINE",
                 "startDate": start_d.isoformat(),
                 "endDate": end_d.isoformat(),
-                "metrics": "views,averageViewDuration,averageViewPercentage,subscribersGained",
+                "metrics": "engagedViews,shares,subscribersLost",
                 "dimensions": "video",
-                "filters": f"video=={','.join(vid_ids)}",
+                "sort": "-engagedViews",
+                "maxResults": 200,
             },
             headers=headers,
             timeout=30,
         )
-        if an_fb.status_code == 200:
-            for row in (an_fb.json().get("rows") or []):
-                if len(row) >= 5:
-                    apv_map[str(row[0])] = {
-                        "views": float(row[1] or 0),
-                        "avg_view_duration_sec": float(row[2] or 0),
-                        "avg_view_percentage": float(row[3] or 0),
-                        "subscribers_gained": float(row[4] or 0),
+        if ext_an.status_code == 200:
+            for row in (ext_an.json().get("rows") or []):
+                if len(row) >= 4:
+                    vid_key = str(row[0])
+                    if vid_key in apv_map:
+                        apv_map[vid_key]["engaged_views"] = float(row[1] or 0)
+                        apv_map[vid_key]["shares"] = float(row[2] or 0)
+                        apv_map[vid_key]["subscribers_lost"] = float(row[3] or 0)
+
+    # Per-video fallback (zonder dimensions=video) voor eventuele Shorts buiten top 200
+    if base_an.status_code == 200:
+        for vid in [v for v in vid_ids if v not in apv_map][:20]:
+            one_r = requests.get(
+                "https://youtubeanalytics.googleapis.com/v2/reports",
+                params={
+                    "ids": "channel==MINE",
+                    "startDate": start_d.isoformat(),
+                    "endDate": end_d.isoformat(),
+                    "metrics": "views,averageViewDuration,averageViewPercentage,subscribersGained",
+                    "filters": f"video=={vid}",
+                },
+                headers=headers,
+                timeout=20,
+            )
+            if one_r.status_code == 200:
+                rows = one_r.json().get("rows") or []
+                if rows and len(rows[0]) >= 4:
+                    r0 = rows[0]
+                    apv_map[vid] = {
+                        "views": float(r0[0] or 0),
+                        "avg_view_duration_sec": float(r0[1] or 0),
+                        "avg_view_percentage": float(r0[2] or 0),
+                        "subscribers_gained": float(r0[3] or 0),
                     }
 
-    # Haal per-video retentiecurve op (elapsedVideoTimeRatio)
+    # Haal per-video retentiecurve op (elapsedVideoTimeRatio) voor de top 15 Shorts
     retention_map: Dict[str, List[Dict[str, float]]] = {}
-    for vid in vid_ids[:10]:
+    ranked_for_curve = sorted(
+        raw_videos,
+        key=lambda v: int((v.get("statistics") or {}).get("viewCount") or 0),
+        reverse=True,
+    )
+    for v in ranked_for_curve[:15]:
+        vid = str(v["id"])
+        dur_s = _parse_iso_duration(v.get("contentDetails", {}).get("duration", ""))
+        if dur_s <= 0 or dur_s > 180:
+            continue
         try:
             rc_r = requests.get(
                 "https://youtubeanalytics.googleapis.com/v2/reports",
@@ -191,8 +235,15 @@ def fetch_youtube_channel_shorts(access_token: str, max_results: int = 20) -> Li
                         })
                 if pts:
                     retention_map[vid] = pts
-        except Exception:
+        except Exception as exc:
+            print(f"[Autopilot] Retentiecurve overgeslagen voor {vid}: {exc}", flush=True)
             continue
+
+    apv_hits = sum(1 for vid in vid_ids if vid in apv_map and apv_map[vid].get("avg_view_percentage") is not None)
+    print(
+        f"[Autopilot] YouTube Analytics dekking: {apv_hits}/{len(vid_ids)} met APV, {len(retention_map)} met retentiecurve.",
+        flush=True,
+    )
 
     out: List[Dict[str, Any]] = []
     for v in raw_videos:
@@ -228,6 +279,55 @@ def _normalize_privacy_status(privacy_status: Optional[str]) -> str:
     return clean if clean in ("private", "unlisted", "public") else "private"
 
 
+def send_whatsapp_notification(message: str) -> bool:
+    """Stuurt een WhatsApp-melding zodra een Short klaarstaat (alleen via server-side secrets)."""
+    text = str(message or "").strip()
+    if not text:
+        return False
+    try:
+        if WHATSAPP_WEBHOOK_URL:
+            r = requests.post(WHATSAPP_WEBHOOK_URL, json={"message": text, "text": text}, timeout=20)
+            if r.status_code < 400:
+                print("[Autopilot] WhatsApp-webhook melding verzonden.", flush=True)
+                return True
+            print(f"[Autopilot] WhatsApp-webhook waarschuwing ({r.status_code}).", flush=True)
+            return False
+        if WHATSAPP_PHONE and WHATSAPP_CALLMEBOT_APIKEY:
+            r = requests.get(
+                "https://api.callmebot.com/whatsapp.php",
+                params={
+                    "phone": WHATSAPP_PHONE,
+                    "text": text,
+                    "apikey": WHATSAPP_CALLMEBOT_APIKEY,
+                },
+                timeout=20,
+            )
+            if r.status_code < 400:
+                print("[Autopilot] WhatsApp-melding verzonden via CallMeBot.", flush=True)
+                return True
+            print(f"[Autopilot] CallMeBot waarschuwing ({r.status_code}): {r.text[:160]}", flush=True)
+            return False
+    except Exception as exc:
+        print(f"[Autopilot] WhatsApp-melding overgeslagen: {exc}", flush=True)
+    return False
+
+
+def _future_publish_at_iso(sched_raw: Optional[str], now_utc: Optional[datetime] = None) -> Optional[str]:
+    if not sched_raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(sched_raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ref = now_utc or datetime.now(timezone.utc)
+        # YouTube publishAt vereist een tijdstip in de toekomst
+        if dt > ref + timedelta(minutes=2):
+            return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return None
+    return None
+
+
 def upload_short_to_youtube(
     access_token: str,
     mp4_path: Path,
@@ -236,8 +336,18 @@ def upload_short_to_youtube(
     description: str,
     tags: List[str],
     privacy_status: str = "private",
+    publish_at_iso: Optional[str] = None,
 ) -> str:
-    clean_privacy = _normalize_privacy_status(privacy_status)
+    future_iso = _future_publish_at_iso(publish_at_iso)
+    # Voor geplande YouTube-publicatie moet privacyStatus altijd "private" zijn + publishAt in UTC
+    clean_privacy = "private" if future_iso else _normalize_privacy_status(privacy_status)
+    status_obj: Dict[str, Any] = {
+        "privacyStatus": clean_privacy,
+        "selfDeclaredMadeForKids": False,
+    }
+    if future_iso:
+        status_obj["publishAt"] = future_iso
+
     meta = {
         "snippet": {
             "title": title[:95],
@@ -245,10 +355,7 @@ def upload_short_to_youtube(
             "tags": tags[:15],
             "categoryId": "27",
         },
-        "status": {
-            "privacyStatus": clean_privacy,
-            "selfDeclaredMadeForKids": False,
-        },
+        "status": status_obj,
     }
 
     init_r = requests.post(
@@ -296,10 +403,13 @@ def upload_short_to_youtube(
     return video_id
 
 
-def _load_autopilot_settings() -> List[Dict[str, Any]]:
+def _load_autopilot_settings(include_disabled: bool = False) -> List[Dict[str, Any]]:
+    params: Dict[str, str] = {"select": "*"}
+    if not include_disabled:
+        params["enabled"] = "eq.true"
     r = requests.get(
         f"{SUPABASE_URL}/rest/v1/autopilot_settings",
-        params={"select": "*", "enabled": "eq.true"},
+        params=params,
         headers=_sb_headers(),
         timeout=30,
     )
@@ -313,24 +423,58 @@ def _load_autopilot_settings() -> List[Dict[str, Any]]:
 def _upsert_analytics_snapshots(user_id: str, rows: List[Dict[str, Any]]) -> None:
     if not rows:
         return
-    allowed_cols = (
+    base_cols = (
         "video_id", "title", "published_at", "duration_sec", "views",
         "likes", "comments", "avg_view_duration_sec", "avg_view_percentage", "subscribers_gained",
     )
+    extended_cols = base_cols + ("engaged_views", "shares", "subscribers_lost", "retention_curve")
     now_iso = datetime.now(timezone.utc).isoformat()
-    payload = [
-        {**{k: r.get(k) for k in allowed_cols}, "user_id": user_id, "fetched_at": now_iso}
+    ext_payload = [
+        {**{k: r.get(k) for k in extended_cols}, "user_id": user_id, "fetched_at": now_iso}
         for r in rows
     ]
     r = requests.post(
         f"{SUPABASE_URL}/rest/v1/youtube_analytics_snapshots",
         params={"on_conflict": "user_id,video_id"},
         headers=_sb_headers({"Prefer": "resolution=merge-duplicates"}),
-        json=payload,
+        json=ext_payload,
         timeout=30,
     )
+    if r.status_code < 400:
+        return
+
+    # Fallback als de extra kolommen (engaged_views, shares, subscribers_lost, retention_curve) nog niet in Supabase staan
+    print(
+        f"[Autopilot] Uitgebreide analytics-kolommen nog niet beschikbaar ({r.status_code}); sla basiskolommen inclusief APV op.",
+        flush=True,
+    )
+    base_payload = [
+        {**{k: r.get(k) for k in base_cols}, "user_id": user_id, "fetched_at": now_iso}
+        for r in rows
+    ]
+    r_fb = requests.post(
+        f"{SUPABASE_URL}/rest/v1/youtube_analytics_snapshots",
+        params={"on_conflict": "user_id,video_id"},
+        headers=_sb_headers({"Prefer": "resolution=merge-duplicates"}),
+        json=base_payload,
+        timeout=30,
+    )
+    if r_fb.status_code >= 400:
+        print(f"[Autopilot] Opslaan YouTube-statistieken waarschuwing ({r_fb.status_code}): {r_fb.text[:200]}", flush=True)
+
+
+def _mark_analysis_completed(user_id: str, now_iso: str) -> None:
+    """Werkt optioneel last_analysis_at bij en wist analysis_requested_at indien de kolommen bestaan."""
+    r = requests.patch(
+        f"{SUPABASE_URL}/rest/v1/autopilot_settings",
+        params={"user_id": f"eq.{user_id}"},
+        headers=_sb_headers(),
+        json={"last_analysis_at": now_iso, "analysis_requested_at": None},
+        timeout=20,
+    )
     if r.status_code >= 400:
-        print(f"[Autopilot] Opslaan YouTube-statistieken waarschuwing ({r.status_code}): {r.text[:200]}", flush=True)
+        # Niet fataal als oudere Supabase-tabellen deze kolommen nog niet hebben
+        return
 
 
 def _fetch_recent_video_titles(user_id: str) -> List[str]:
@@ -403,12 +547,16 @@ def _publish_due_approved_shorts(user_id: str, yt_token: str) -> None:
     for row in (r.json() or []):
         rp = row.get("render_progress") or {}
         approval = rp.get("approval") if isinstance(rp, dict) else None
-        if not isinstance(approval, dict) or not _is_approval_due(approval):
+        if not isinstance(approval, dict) or not approval.get("approved"):
             continue
         final_path = row.get("final_video_path")
         if not final_path:
             continue
         vid = str(row["id"])
+        scheduled_iso = _future_publish_at_iso(approval.get("scheduledPublishAtUtc"))
+        # Upload direct als de video een geplande tijd in de toekomst heeft (YouTube zet hem dan zelf live)
+        if not scheduled_iso and not _is_approval_due(approval):
+            continue
         dl = requests.get(
             f"{SUPABASE_URL}/storage/v1/object/videos/{str(final_path).lstrip('/')}",
             headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
@@ -437,8 +585,12 @@ def _publish_due_approved_shorts(user_id: str, yt_token: str) -> None:
                 description=str(approval.get("approvedDescription") or ""),
                 tags=list(approval.get("approvedTags") or ["shorts"]),
                 privacy_status=_normalize_privacy_status(approval.get("approvedPrivacy")),
+                publish_at_iso=scheduled_iso,
             )
-            print(f"[Autopilot] Goedgekeurde Short gepost: https://youtube.com/shorts/{yt_id}", flush=True)
+            if scheduled_iso:
+                print(f"[Autopilot] Goedgekeurde Short ingepland op YouTube ({scheduled_iso}): https://youtube.com/shorts/{yt_id}", flush=True)
+            else:
+                print(f"[Autopilot] Goedgekeurde Short gepost: https://youtube.com/shorts/{yt_id}", flush=True)
             requests.patch(
                 f"{SUPABASE_URL}/rest/v1/explainer_videos",
                 params={"id": f"eq.{vid}"},
@@ -457,9 +609,19 @@ def run_autopilot() -> int:
         print("[Autopilot] SUPABASE_URL of SUPABASE_SERVICE_KEY ontbreekt in secrets.", flush=True)
         return 0
 
-    settings_rows = _load_autopilot_settings()
+    analyze_only = AUTOPILOT_MODE == "analyze"
+    # Laad ook uitgeschakelde profielen zodat een aangevraagde analyse (Run analyse) altijd draait
+    settings_rows = _load_autopilot_settings(include_disabled=True)
     if not settings_rows:
-        print("[Autopilot] Geen actieve autopilot-instellingen gevonden.", flush=True)
+        print("[Autopilot] Geen autopilot-instellingen gevonden.", flush=True)
+        return 0
+
+    active_rows = [
+        s for s in settings_rows
+        if analyze_only or bool(s.get("enabled")) or bool(s.get("analysis_requested_at"))
+    ]
+    if not active_rows:
+        print("[Autopilot] Geen actieve autopilot-instellingen of openstaande analyse-verzoeken gevonden.", flush=True)
         return 0
 
     yt_token = refresh_youtube_access_token()
@@ -470,14 +632,24 @@ def run_autopilot() -> int:
             print(f"[Autopilot] {len(yt_metrics)} YouTube Shorts-statistieken opgehaald.", flush=True)
         except Exception as exc:
             print(f"[Autopilot] Fout bij ophalen YouTube Analytics: {exc}", flush=True)
+    else:
+        print("[Autopilot] Geen geldige YouTube access token beschikbaar; controleer YouTube secrets.", flush=True)
 
     insights = viral_engine.analyze_channel_performance(yt_metrics)
     print(f"[Autopilot] Kanaal-inzichten: {json.dumps(insights, ensure_ascii=False)}", flush=True)
+    now_iso = datetime.now(timezone.utc).isoformat()
 
-    for setting in settings_rows:
+    for setting in active_rows:
         user_id = str(setting["user_id"])
         if yt_metrics:
             _upsert_analytics_snapshots(user_id, yt_metrics)
+            _mark_analysis_completed(user_id, now_iso)
+        elif analyze_only or bool(setting.get("analysis_requested_at")):
+            _mark_analysis_completed(user_id, now_iso)
+
+        if analyze_only or not bool(setting.get("enabled")):
+            print(f"[Autopilot] Alleen YouTube Studio-analyse bijgewerkt voor gebruiker {user_id}.", flush=True)
+            continue
 
         if yt_token and not DRY_RUN:
             try:
@@ -490,7 +662,17 @@ def run_autopilot() -> int:
             continue
 
         used_titles = _fetch_recent_video_titles(user_id)
-        topic = viral_engine.choose_next_topic(setting.get("topics") or [], used_titles, insights)
+        topic_pick = viral_engine.select_smart_topic_with_reason(
+            setting.get("topics") or [],
+            used_titles,
+            insights,
+            yt_metrics=yt_metrics,
+        )
+        topic = str(topic_pick["topic"])
+        print(
+            f"[Autopilot] Thema-keuze ({topic_pick['strategy']} · {topic_pick['theme']}): {topic} — {topic_pick['reason']}",
+            flush=True,
+        )
         phase = str(insights.get("phase") or "baseline")
         if phase == "baseline":
             hook_type = viral_engine.HOOK_TYPES[len(used_titles) % len(viral_engine.HOOK_TYPES)]
@@ -498,21 +680,22 @@ def run_autopilot() -> int:
             hook_type = viral_engine.pick_hook_type_bandit(insights.get("hook_arms") or {})
         payload = viral_engine.build_viral_short_payload(
             topic=topic,
-            locked_voice=str(setting.get("locked_voice") or "nl-NL-FennaNeural"),
-            language=str(setting.get("language") or "nl"),
+            locked_voice=str(setting.get("locked_voice") or "en-US-AndrewNeural"),
+            language=str(setting.get("language") or "en"),
             loop_endings=bool(setting.get("loop_endings", True)),
             music_mode=str(setting.get("music_mode") or "auto:auto"),
             insights=insights,
             hook_type=hook_type,
         )
         audit = payload["audit"]
+        qc = payload.get("quality_check") or {}
         min_score = int(setting.get("min_hook_score") or 70)
         print(
-            f"[Autopilot] Gegenereerd: '{payload['title']}' | Score: {audit['total_score']}/100 ({audit['grade']}) | Blokkers: {audit['blockers']}",
+            f"[Autopilot] Gegenereerd: '{payload['title']}' | Score: {audit['total_score']}/100 ({audit['grade']}) | Quality blocked: {qc.get('blocked')} | Blokkers: {qc.get('blockers') or audit['blockers']}",
             flush=True,
         )
-        if audit["blockers"] or audit["total_score"] < min_score:
-            print(f"[Autopilot] Short overgeslagen omdat score {audit['total_score']} < {min_score} of blokkers actief zijn.", flush=True)
+        if qc.get("blocked") or audit["blockers"] or audit["total_score"] < min_score:
+            print(f"[Autopilot] Short overgeslagen omdat quality check/score niet gehaald is.", flush=True)
             continue
 
         if DRY_RUN:
@@ -568,6 +751,15 @@ def run_autopilot() -> int:
                 "render_progress": {
                     "hook_score": audit["total_score"],
                     "hook_type": payload["hook_type"],
+                    "hook_candidates": payload.get("hook_candidates") or [],
+                    "exact_sentence": payload.get("exact_sentence"),
+                    "research_citation": payload.get("research_citation"),
+                    "flagged_no_research": bool(payload.get("flagged_no_research")),
+                    "quality_check": qc,
+                    "learning_loop": insights.get("learning_loop"),
+                    "psychology_theme": payload.get("theme") or topic_pick["theme"],
+                    "selection_strategy": topic_pick["strategy"],
+                    "selection_reason": topic_pick["reason"],
                     "template_version": payload["template_version"],
                     "words_per_second": payload["words_per_second"],
                     "analysis_phase": phase,
@@ -609,6 +801,10 @@ def run_autopilot() -> int:
                         json={"final_video_path": obj_path},
                         timeout=30,
                     )
+                send_whatsapp_notification(
+                    f"Nieuwe Short klaar om goed te keuren: {payload['title']} "
+                    f"(score {audit['total_score']}/100). Open je AI-seriestudio om goed/af te keuren en de NL-tijd te kiezen."
+                )
 
             requests.patch(
                 f"{SUPABASE_URL}/rest/v1/autopilot_settings",

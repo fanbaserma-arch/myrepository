@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { createStudioClient, loadSupabaseConfig, SupabaseConfig } from '@/lib/supabase';
-import { formatBytesNl, formatDateTimeNl } from '@/lib/storage';
 import {
   EXPLAINER_VIDEOS_SETUP_SQL,
   isMissingTableError,
@@ -11,8 +10,24 @@ import {
   upsertLocalVideo,
 } from '@/lib/localVideos';
 import { buildSceneTimeline, sanitizeBeats, splitScriptToBeats } from '@/scene/timeline';
-import { ExplainerVideoRow, videoStatusLabel } from '@/scene/types';
-import { ViralShortDraft } from '@/scene/viralEngine';
+import { ExplainerVideoRow, RenderProgress } from '@/scene/types';
+import { buildUnspokenStandardPackage } from '@/scene/unspokenStandard';
+import {
+  buildViewLookup,
+  filterAndSortVideos,
+  getVideoDurationSec,
+  splitVideosAndDrafts,
+  VideoFormatFilter,
+  VideoSortMode,
+  YoutubeViewSnapshot,
+} from '@/scene/videoList';
+import { HookType, RetentionCurvePoint, ViralShortDraft, YoutubeShortMetric } from '@/scene/viralEngine';
+import { mergeYoutubeMetrics } from '@/scene/youtubeCsvImport';
+import {
+  OAUTH_PLAYGROUND_REDIRECT_URI,
+  YOUTUBE_OAUTH_SCOPES,
+} from '@/scene/youtubeCsvImport';
+import youtubeAnalysisEdgeCode from '../supabase/functions/youtube-analysis/index.ts?raw';
 import AutopilotDashboard from '@/components/AutopilotDashboard';
 import LoginScreen from '@/components/LoginScreen';
 import VideoEditor from '@/components/VideoEditor';
@@ -24,7 +39,7 @@ import {
   Clapperboard,
   Copy,
   Database,
-  FileDown,
+  FileText,
   Film,
   Folder,
   FolderOpen,
@@ -32,10 +47,55 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Rocket,
   Send,
   Sun,
   Terminal,
 } from 'lucide-react';
+
+function readLocalYtMetrics(userId: string): YoutubeShortMetric[] {
+  try {
+    const raw = localStorage.getItem(`seriestudio_yt_snapshots_${userId || 'local'}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as YoutubeShortMetric[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapSupabaseSnapshotRows(rows: Record<string, unknown>[]): YoutubeShortMetric[] {
+  return rows.map((r) => {
+    const ht = r.hook_type;
+    const hookType: HookType | undefined =
+      ht === 'claim_contrast' || ht === 'question_curiosity' || ht === 'story_situation'
+        ? ht
+        : undefined;
+    return {
+      videoId: String(r.video_id ?? ''),
+      title: String(r.title ?? ''),
+      publishedAt: String(r.published_at ?? ''),
+      durationSec: Number(r.duration_sec ?? 0),
+      views: Number(r.views ?? 0),
+      engagedViews: r.engaged_views != null ? Number(r.engaged_views) : undefined,
+      likes: Number(r.likes ?? 0),
+      comments: Number(r.comments ?? 0),
+      shares: r.shares != null ? Number(r.shares) : undefined,
+      subscribersLost: r.subscribers_lost != null ? Number(r.subscribers_lost) : undefined,
+      studioViewedPct: r.studio_viewed_pct != null ? Number(r.studio_viewed_pct) : undefined,
+      hookType,
+      retentionCurve: Array.isArray(r.retention_curve)
+        ? (r.retention_curve as RetentionCurvePoint[])
+        : undefined,
+      avgViewDurationSec:
+        r.avg_view_duration_sec != null ? Number(r.avg_view_duration_sec) : undefined,
+      avgViewPercentage:
+        r.avg_view_percentage != null ? Number(r.avg_view_percentage) : undefined,
+      subscribersGained:
+        r.subscribers_gained != null ? Number(r.subscribers_gained) : undefined,
+    };
+  });
+}
 
 export default function App() {
   const [config, setConfig] = useState<SupabaseConfig>(loadSupabaseConfig);
@@ -57,14 +117,25 @@ export default function App() {
   });
 
   const [videos, setVideos] = useState<ExplainerVideoRow[]>([]);
+  const [ytMetrics, setYtMetrics] = useState<YoutubeShortMetric[]>([]);
   const [localOnlyIds, setLocalOnlyIds] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | 'new' | 'autopilot' | 'setup' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | 'new' | 'concepts' | 'autopilot' | 'setup' | null>(null);
+  const [sortMode, setSortMode] = useState<VideoSortMode>('recent');
+  const [formatFilter, setFormatFilter] = useState<VideoFormatFilter>('all');
   const [loading, setLoading] = useState(false);
   const [dataWarning, setDataWarning] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showColabHelp, setShowColabHelp] = useState(false);
   const [copiedColab, setCopiedColab] = useState(false);
+  const [copiedEdgeCode, setCopiedEdgeCode] = useState(false);
+  const [showEdgeCode, setShowEdgeCode] = useState(false);
+  const [copiedScopes, setCopiedScopes] = useState(false);
+  const [copiedRedirect, setCopiedRedirect] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [selectedId]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -82,17 +153,32 @@ export default function App() {
       return;
     }
     let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (mounted) {
-        setSession(data.session ?? null);
-        setAuthReady(true);
-      }
-    });
+    const timeoutId = window.setTimeout(() => {
+      if (mounted) setAuthReady(true);
+    }, 5000);
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) {
+          setSession(data.session ?? null);
+          setAuthReady(true);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setSession(null);
+          setAuthReady(true);
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+      });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (mounted) setSession(nextSession ?? null);
     });
     return () => {
       mounted = false;
+      window.clearTimeout(timeoutId);
       sub.subscription.unsubscribe();
     };
   }, [supabase]);
@@ -101,42 +187,70 @@ export default function App() {
   const localOnly = localGuestMode || !supabase || !session?.user || dbMode === 'local_missing_table';
 
   const refreshVideos = useCallback(async () => {
+    const localSnaps = readLocalYtMetrics(activeOwnerId);
     if (localGuestMode || !supabase || !session?.user) {
       const locals = loadLocalVideos('local_guest');
       setVideos(locals);
+      setYtMetrics(localSnaps);
       setLocalOnlyIds(new Set(locals.map((r) => r.id)));
       setDataWarning(null);
       return;
     }
     setLoading(true);
     setDataWarning(null);
-    const { data, error } = await supabase
-      .from('explainer_videos')
-      .select('*')
-      .order('updated_at', { ascending: false });
+    try {
+      const [vidRes, snapRes] = await Promise.all([
+        supabase
+          .from('explainer_videos')
+          .select('*')
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('youtube_analytics_snapshots')
+          .select('*')
+          .eq('user_id', session.user.id)
+          .order('views', { ascending: false })
+          .limit(200),
+      ]);
 
-    if (error) {
+      if (snapRes.error || !Array.isArray(snapRes.data)) {
+        setYtMetrics(localSnaps);
+      } else {
+        const mapped = mapSupabaseSnapshotRows(snapRes.data as Record<string, unknown>[]);
+        setYtMetrics(mergeYoutubeMetrics(localSnaps, mapped));
+      }
+
+      if (vidRes.error) {
+        const locals = loadAllLocalVideos(session.user.id);
+        setLocalOnlyIds(new Set(locals.map((r) => r.id)));
+        if (isMissingTableError(vidRes.error.message)) {
+          // Geen databasefout tonen: schakel automatisch naar lokale opslag zodat scripts & live voorbeeld direct werken
+          setDbMode('local_missing_table');
+          setVideos(locals);
+        } else {
+          // Tijdelijk verbindingsprobleem: toon opgeslagen lokale concepten zonder harde crash
+          setDataWarning(`Cloud-synchronisatie tijdelijk onbereikbaar (${vidRes.error.message}). Lokale concepten blijven beschikbaar.`);
+          setVideos(locals);
+        }
+      } else {
+        setDbMode('cloud');
+        const cloudRows = (vidRes.data as ExplainerVideoRow[]) ?? [];
+        const cloudIds = new Set(cloudRows.map((r) => r.id));
+        const unsyncedLocal = loadAllLocalVideos(session.user.id).filter((r) => !cloudIds.has(r.id));
+        setLocalOnlyIds(new Set(unsyncedLocal.map((r) => r.id)));
+        setVideos([...cloudRows, ...unsyncedLocal]);
+      }
+    } catch (err) {
       const locals = loadAllLocalVideos(session.user.id);
       setLocalOnlyIds(new Set(locals.map((r) => r.id)));
-      if (isMissingTableError(error.message)) {
-        // Geen databasefout tonen: schakel automatisch naar lokale opslag zodat scripts & live voorbeeld direct werken
-        setDbMode('local_missing_table');
-        setVideos(locals);
-      } else {
-        // Tijdelijk verbindingsprobleem: toon opgeslagen lokale concepten zonder harde crash
-        setDataWarning(`Cloud-synchronisatie tijdelijk onbereikbaar (${error.message}). Lokale concepten blijven beschikbaar.`);
-        setVideos(locals);
-      }
-    } else {
-      setDbMode('cloud');
-      const cloudRows = (data as ExplainerVideoRow[]) ?? [];
-      const cloudIds = new Set(cloudRows.map((r) => r.id));
-      const unsyncedLocal = loadAllLocalVideos(session.user.id).filter((r) => !cloudIds.has(r.id));
-      setLocalOnlyIds(new Set(unsyncedLocal.map((r) => r.id)));
-      setVideos([...cloudRows, ...unsyncedLocal]);
+      setVideos(locals);
+      setYtMetrics(localSnaps);
+      setDataWarning(
+        `Cloud-synchronisatie mislukt (${err instanceof Error ? err.message : 'netwerkfout'}). Lokale concepten blijven beschikbaar.`,
+      );
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, [localGuestMode, supabase, session?.user]);
+  }, [activeOwnerId, localGuestMode, supabase, session?.user]);
 
   useEffect(() => {
     if (session?.user || localGuestMode) {
@@ -229,49 +343,23 @@ finally:
     }
   }
 
-  function handleExportColabJsonForVideo(v: ExplainerVideoRow, e: React.MouseEvent) {
-    e.stopPropagation();
-    setActionError(null);
-    let workingBeats = Array.isArray(v.beats) && v.beats.length > 0 ? v.beats : [];
-    if (workingBeats.length === 0 && v.script?.trim()) {
-      workingBeats = splitScriptToBeats(v.script);
+  async function handleCopyText(text: string, setter: (v: boolean) => void) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setter(true);
+      window.setTimeout(() => setter(false), 2200);
+    } catch {
+      setActionError('Kopiëren mislukt. Selecteer en kopieer de tekst handmatig.');
     }
-    const cleanBeats = sanitizeBeats(workingBeats);
-    if (cleanBeats.length === 0 || cleanBeats.some((b) => !b.say.trim())) {
-      setActionError(`Concept '${v.title || 'Naamloze video'}' heeft nog geen geldig script om te exporteren.`);
-      return;
-    }
-    const payload = {
-      title: v.title || 'Naamloze video',
-      script: v.script || '',
-      format: v.format === '16:9' ? '16:9' : '9:16',
-      target_seconds: v.target_seconds || 60,
-      tempo: v.tempo || 'normaal',
-      voice: v.voice || 'nl-NL-FennaNeural',
-      music_path: v.music_path ?? 'auto:auto',
-      beats: cleanBeats,
-    };
-
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const safeName = (v.title || 'uitlegvideo').replace(/[^a-z0-9_-]/gi, '_');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeName}_colab.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    setActionMessage(`Projectbestand '${safeName}_colab.json' gedownload.`);
   }
 
   async function handleQueueVideoFromList(v: ExplainerVideoRow, e: React.MouseEvent) {
     e.stopPropagation();
     setActionError(null);
     setActionMessage(null);
-    if (!supabase || !session?.user || localOnly || dbMode === 'local_missing_table') {
+    if (!supabase || !session?.user || localOnly) {
       setActionError(
-        'De cloud-wachtrij vereist een actieve Supabase-verbinding met de tabel explainer_videos. Klik op "Opnieuw checken" of gebruik "Colab JSON".',
+        'De cloud-wachtrij vereist een actieve Supabase-verbinding met de tabel explainer_videos. Klik op "Opnieuw checken".',
       );
       return;
     }
@@ -280,9 +368,9 @@ finally:
     if (workingBeats.length === 0 && v.script?.trim()) {
       workingBeats = splitScriptToBeats(v.script);
     }
-    const cleanBeats = sanitizeBeats(workingBeats);
-    if (cleanBeats.length === 0 || cleanBeats.some((b) => !b.say.trim())) {
-      setActionError(`‘${v.title || 'Naamloze video'}’ mist een uitgesproken tekst per beat. Open het concept om dit te controleren.`);
+    const cleanBeats = sanitizeBeats(workingBeats).filter((b) => b.say.trim().length > 0);
+    if (cleanBeats.length === 0) {
+      setActionError(`‘${v.title || 'Naamloze video'}’ heeft nog geen scripttekst om in te spreken.`);
       return;
     }
 
@@ -348,6 +436,37 @@ finally:
     setLoading(false);
   }
 
+  const { publishedOrActive, drafts } = useMemo(() => splitVideosAndDrafts(videos), [videos]);
+  const ytSnapshots: YoutubeViewSnapshot[] = useMemo(
+    () =>
+      ytMetrics.map((m) => ({
+        videoId: m.videoId,
+        video_id: m.videoId,
+        title: m.title,
+        views: m.views,
+      })),
+    [ytMetrics],
+  );
+  const viewLookup = useMemo(() => buildViewLookup(ytSnapshots), [ytSnapshots]);
+  const visibleVideos = useMemo(
+    () =>
+      filterAndSortVideos(publishedOrActive, {
+        format: formatFilter,
+        sort: sortMode,
+        viewLookup,
+      }),
+    [publishedOrActive, formatFilter, sortMode, viewLookup],
+  );
+
+  const activeVideo =
+    selectedId &&
+    selectedId !== 'new' &&
+    selectedId !== 'concepts' &&
+    selectedId !== 'autopilot' &&
+    selectedId !== 'setup'
+      ? videos.find((v) => v.id === selectedId) ?? null
+      : null;
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center text-sm text-slate-500">
@@ -370,29 +489,45 @@ finally:
     );
   }
 
-  const activeVideo =
-    selectedId && selectedId !== 'new'
-      ? videos.find((v) => v.id === selectedId) ?? null
-      : null;
-
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-6xl mx-auto h-full px-4 flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() => setSelectedId(null)}
-            className="flex items-center gap-2 font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-          >
-            <Clapperboard className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
-            <span>AI-seriestudio</span>
-          </button>
-
-          <nav aria-label="Hoofdnavigatie" className="flex items-center gap-4 sm:gap-6 overflow-x-auto">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 md:h-14 flex flex-col md:flex-row md:items-center md:justify-between md:gap-8">
+          <div className="h-12 md:h-auto flex items-center justify-between gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className={`min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className="flex items-center gap-2 font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            >
+              <Clapperboard className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
+              <span>AI-seriestudio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (localGuestMode) {
+                  setLocalGuestMode(false);
+                  setSelectedId(null);
+                } else if (supabase) {
+                  supabase.auth.signOut();
+                }
+              }}
+              className="md:hidden min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>{localGuestMode ? 'Inloggen' : 'Uitloggen'}</span>
+            </button>
+          </div>
+
+          <nav
+            aria-label="Hoofdnavigatie"
+            className="flex items-center justify-between md:justify-center gap-2 sm:gap-5 md:gap-6 border-t border-slate-100 dark:border-slate-800/80 md:border-t-0 overflow-x-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedId(null)}
+              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === null
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -402,8 +537,19 @@ finally:
             </button>
             <button
               type="button"
+              onClick={() => setSelectedId('concepts')}
+              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                selectedId === 'concepts'
+                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Concepten
+            </button>
+            <button
+              type="button"
               onClick={() => setSelectedId('new')}
-              className={`min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === 'new'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -414,7 +560,7 @@ finally:
             <button
               type="button"
               onClick={() => setSelectedId('autopilot')}
-              className={`min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === 'autopilot'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -425,16 +571,16 @@ finally:
             <button
               type="button"
               onClick={() => setSelectedId('setup')}
-              className={`min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1 ${
                 selectedId === 'setup'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {selectedId === 'setup' ? (
-                <FolderOpen className="h-4 w-4 shrink-0" />
+                <FolderOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
               ) : (
-                <Folder className="h-4 w-4 shrink-0" />
+                <Folder className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
               )}
               <span>Setup</span>
             </button>
@@ -450,32 +596,29 @@ finally:
                 supabase.auth.signOut();
               }
             }}
-            className="min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="hidden md:inline-flex min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{localGuestMode ? 'Inloggen' : 'Uitloggen'}</span>
+            <span>{localGuestMode ? 'Inloggen' : 'Uitloggen'}</span>
           </button>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 pb-12 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {selectedId !== null ? (
+          {selectedId === null ? (
+            <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Video’s</h1>
+          ) : selectedId === 'concepts' ? (
+            <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Concepten</h1>
+          ) : (
             <button
               type="button"
-              onClick={() => setSelectedId(null)}
+              onClick={() => setSelectedId(activeVideo?.status === 'draft' ? 'concepts' : null)}
               className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <ArrowLeft className="h-4 w-4" />
-              Terug naar video’s
+              {activeVideo?.status === 'draft' ? 'Terug naar concepten' : 'Terug naar video’s'}
             </button>
-          ) : (
-            <div>
-              <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Uitlegvideo’s</h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Schrijf of upload een script, laat het systeem poses en muziek kiezen en bekijk direct het voorbeeld.
-              </p>
-            </div>
           )}
 
           <div className="flex items-center gap-2">
@@ -496,7 +639,7 @@ finally:
             >
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-            {selectedId === null && (
+            {(selectedId === null || selectedId === 'concepts') && (
               <button
                 type="button"
                 onClick={() => setSelectedId('new')}
@@ -598,11 +741,87 @@ finally:
         )}
 
         {selectedId === null ? (
-          videos.length === 0 ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span>Sortering</span>
+                <select
+                  aria-label="Sortering"
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as VideoSortMode)}
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-medium text-slate-900 dark:text-white"
+                >
+                  <option value="recent">Recent</option>
+                  <option value="viral">Meest viraal (views uit YT Studio)</option>
+                </select>
+              </label>
+
+              <div role="group" aria-label="Formaat filter" className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1">
+                {(['all', '9:16', '16:9'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setFormatFilter(fmt)}
+                    className={`min-h-[30px] rounded-lg px-3 text-xs font-semibold transition-colors ${
+                      formatFilter === fmt
+                        ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {fmt === 'all' ? 'Alle' : fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {visibleVideos.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
+                <Film className="h-8 w-8 mx-auto text-slate-400" />
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {publishedOrActive.length === 0
+                    ? 'Nog geen video’s. Concepten vind je onder het tabblad Concepten.'
+                    : 'Geen video’s voor dit formaat.'}
+                </p>
+                {publishedOrActive.length === 0 && drafts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId('concepts')}
+                    className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Bekijk concepten
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-5 py-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60">
+                  <span>Titel</span>
+                  <span className="text-right">Lengte</span>
+                </div>
+                {visibleVideos.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setSelectedId(v.id)}
+                    className="w-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                  >
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      {v.title || 'Naamloze video'}
+                    </span>
+                    <span className="text-sm font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {getVideoDurationSec(v)}s
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : selectedId === 'concepts' ? (
+          drafts.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
-              <Film className="h-8 w-8 mx-auto text-slate-400" />
+              <FileText className="h-8 w-8 mx-auto text-slate-400" />
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Nog geen uitlegvideo’s. Start met een nieuw script en laat het systeem zelf de animaties, lengte en muziek kiezen.
+                Nog geen concepten. Start met een nieuw script om een concept op te slaan.
               </p>
               <button
                 type="button"
@@ -610,85 +829,43 @@ finally:
                 className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] text-sm font-semibold px-4 py-2 inline-flex items-center gap-2"
               >
                 <Plus className="h-4 w-4" />
-                Eerste video maken
+                Nieuw concept
               </button>
             </div>
           ) : (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
-              {videos.map((v) => {
-                const st = videoStatusLabel(v.status);
-                const beatCount = Array.isArray(v.beats) ? v.beats.length : 0;
-                const isUnsyncedLocal = localOnlyIds.has(v.id);
-                const isQueuedOrBusy = ['queued', 'voicing', 'rendering', 'checking'].includes(v.status);
-                return (
-                  <div
-                    key={v.id}
-                    onClick={() => setSelectedId(v.id)}
-                    className="w-full text-left px-5 py-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors flex flex-wrap items-center justify-between gap-4 cursor-pointer"
-                  >
-                    <div className="min-w-0 space-y-1 flex-1">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {v.title || 'Naamloze video'}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        <span className={`font-medium ${st.tone}`}>{st.text}</span>
-                        {isUnsyncedLocal && !localOnly && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-amber-700 dark:text-amber-400 font-medium">Lokaal concept</span>
-                          </>
-                        )}
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{v.format}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{v.target_seconds}s</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{beatCount} beats</span>
-                        {v.file_size_bytes && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">{formatBytesNl(v.file_size_bytes)}</span>
-                          </>
-                        )}
-                        <span aria-hidden="true">·</span>
-                        <span>{formatDateTimeNl(v.updated_at)}</span>
-                      </div>
-                      {v.status === 'failed' && v.error_message && (
-                        <p className="text-xs text-red-600 dark:text-red-400 truncate">
-                          {v.error_message}
-                        </p>
-                      )}
-                    </div>
+              {drafts.map((v) => (
+                <div
+                  key={v.id}
+                  onClick={() => setSelectedId(v.id)}
+                  className="w-full text-left px-5 py-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors flex flex-wrap items-center justify-between gap-4 cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1 flex-1">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      {v.title || 'Naamloze video'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      {v.format} · {getVideoDurationSec(v)}s
+                    </p>
+                  </div>
 
-                    <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {!localOnly && (
                       <button
                         type="button"
-                        onClick={(e) => handleExportColabJsonForVideo(v, e)}
-                        title="Exporteer projectbestand (.json) voor Google Colab"
-                        className="min-h-[36px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200"
+                        disabled={loading}
+                        onClick={(e) => handleQueueVideoFromList(v, e)}
+                        className="min-h-[36px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
                       >
-                        <FileDown className="h-3.5 w-3.5" />
-                        <span>Colab JSON</span>
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Zet in wachtrij</span>
                       </button>
+                    )}
 
-                      {!localOnly && dbMode !== 'local_missing_table' && (
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={(e) => handleQueueVideoFromList(v, e)}
-                          title={isQueuedOrBusy ? 'Zet opnieuw bovenaan in de wachtrij' : 'Zet in de wachtrij voor Google Colab'}
-                          className="min-h-[36px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          <span>{isQueuedOrBusy ? 'Herstart wachtrij' : 'Zet in wachtrij'}</span>
-                        </button>
-                      )}
-
-                      <ChevronRight className="h-4 w-4 text-slate-400 ml-1" />
-                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400 ml-1" />
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           )
         ) : selectedId === 'setup' ? (
@@ -788,6 +965,96 @@ finally:
                 </pre>
               )}
             </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Database className="h-4 w-4 text-slate-500 shrink-0" />
+                  Directe analyse via Supabase (Edge Function)
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Hiermee werkt <strong>Run analyse</strong> binnen 2 seconden zonder GitHub Actions. Maak in Supabase een Edge Function met de naam <code className="font-mono font-semibold">youtube-analysis</code> en voeg deze 3 secrets toe:
+                </p>
+                <ul className="space-y-1 text-xs font-mono text-slate-600 dark:text-slate-300">
+                  <li>• YOUTUBE_CLIENT_ID</li>
+                  <li>• YOUTUBE_CLIENT_SECRET</li>
+                  <li>• YOUTUBE_REFRESH_TOKEN</li>
+                </ul>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(youtubeAnalysisEdgeCode, setCopiedEdgeCode)}
+                    className="min-h-[38px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    {copiedEdgeCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedEdgeCode ? 'Code gekopieerd' : 'Kopieer Edge Function'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEdgeCode((v) => !v)}
+                    className="min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium"
+                  >
+                    {showEdgeCode ? 'Verberg code' : 'Bekijk code'}
+                  </button>
+                </div>
+                {showEdgeCode && (
+                  <pre className="rounded-xl bg-slate-950 text-slate-100 p-3 text-[11px] overflow-x-auto max-h-56 font-mono">
+                    {youtubeAnalysisEdgeCode}
+                  </pre>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Rocket className="h-4 w-4 text-slate-500 shrink-0" />
+                  YouTube koppeling (GitHub Secrets)
+                </h2>
+                <ul className="space-y-1 text-xs font-mono text-slate-600 dark:text-slate-300">
+                  <li>• SUPABASE_URL</li>
+                  <li>• SUPABASE_SERVICE_KEY</li>
+                  <li>• YOUTUBE_CLIENT_ID</li>
+                  <li>• YOUTUBE_CLIENT_SECRET</li>
+                  <li>• YOUTUBE_REFRESH_TOKEN</li>
+                </ul>
+                <div className="space-y-2.5 pt-2.5 border-t border-slate-200 dark:border-slate-800 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-slate-800 dark:text-slate-100">Redirect-URL:</p>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyText(OAUTH_PLAYGROUND_REDIRECT_URI, setCopiedRedirect)}
+                        className="text-[11px] font-semibold text-slate-700 dark:text-[#F4E34A] inline-flex items-center gap-1 hover:underline"
+                      >
+                        {copiedRedirect ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedRedirect ? 'Gekopieerd' : 'Kopieer'}
+                      </button>
+                    </div>
+                    <code className="block rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 font-mono text-[11px] overflow-x-auto whitespace-nowrap">
+                      {OAUTH_PLAYGROUND_REDIRECT_URI}
+                    </code>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-slate-800 dark:text-slate-100">3 YouTube-rechten:</p>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyText(YOUTUBE_OAUTH_SCOPES.join('\n'), setCopiedScopes)}
+                        className="text-[11px] font-semibold text-slate-700 dark:text-[#F4E34A] inline-flex items-center gap-1 hover:underline"
+                      >
+                        {copiedScopes ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedScopes ? 'Gekopieerd' : 'Kopieer alle 3'}
+                      </button>
+                    </div>
+                    <div className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 font-mono text-[11px] space-y-1 break-all">
+                      {YOUTUBE_OAUTH_SCOPES.map((scope) => (
+                        <p key={scope}>{scope}</p>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         ) : selectedId === 'autopilot' ? (
           <AutopilotDashboard
@@ -797,8 +1064,43 @@ finally:
             videos={videos}
             onRefreshVideos={refreshVideos}
             onOpenEditor={(id) => setSelectedId(id)}
+            onOpenSetup={() => setSelectedId('setup')}
             onCreateShortFromDraft={async (draft: ViralShortDraft) => {
-              const targetSec = Math.max(18, Math.min(58, Math.ceil(draft.audit.estimatedSeconds + 1)));
+              const targetSec = Math.max(20, Math.min(26, Math.ceil(draft.audit.estimatedSeconds + 0.5)));
+              const richDraft = draft as ViralShortDraft & {
+                theme?: string;
+                hookCandidates?: RenderProgress['hook_candidates'];
+                researchCitation?: RenderProgress['research_citation'];
+                qualityCheck?: { flaggedNoSource?: boolean } & Record<string, unknown>;
+                exactSentence?: string;
+              };
+              const fallbackPkg = richDraft.hookCandidates
+                ? null
+                : buildUnspokenStandardPackage({
+                    topicOrTitle: draft.title,
+                    lockedVoice: draft.voice,
+                    language: draft.voice.startsWith('en-') ? 'en' : 'nl',
+                  });
+              const renderProgress: RenderProgress = {
+                hook_type:
+                  richDraft.hookCandidates?.[0]?.hookType ??
+                  fallbackPkg?.hookType ??
+                  'question_curiosity',
+                psychology_theme: richDraft.theme ?? fallbackPkg?.theme,
+                smart_topic: draft.title,
+                exact_sentence: richDraft.exactSentence ?? fallbackPkg?.exactSentence,
+                hook_candidates: richDraft.hookCandidates ?? fallbackPkg?.hookCandidates,
+                research_citation:
+                  richDraft.researchCitation !== undefined
+                    ? richDraft.researchCitation
+                    : fallbackPkg?.researchCitation ?? null,
+                flagged_no_research:
+                  richDraft.qualityCheck?.flaggedNoSource ??
+                  fallbackPkg?.qualityCheck.flaggedNoSource ??
+                  false,
+                quality_check: (richDraft.qualityCheck ?? fallbackPkg?.qualityCheck) as unknown as Record<string, unknown>,
+              };
+
               if (!localOnly && supabase && session?.user && dbMode === 'cloud') {
                 const { data: created, error: insErr } = await supabase
                   .from('explainer_videos')
@@ -812,6 +1114,7 @@ finally:
                     voice: draft.voice,
                     music_path: draft.musicPath,
                     beats: draft.beats,
+                    render_progress: renderProgress,
                     status: 'draft',
                     last_completed_step: 'draft',
                   })
@@ -831,6 +1134,7 @@ finally:
                   voice: draft.voice,
                   musicPath: draft.musicPath,
                   beats: draft.beats,
+                  renderProgress,
                 });
                 await refreshVideos();
                 setSelectedId(row.id);
@@ -843,6 +1147,8 @@ finally:
             userId={activeOwnerId}
             localOnly={localOnly}
             video={activeVideo}
+            snapshots={ytMetrics}
+            existingVideos={videos}
             onSaved={async (id) => {
               await refreshVideos();
               setSelectedId(id);

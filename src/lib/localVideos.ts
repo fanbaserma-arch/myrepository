@@ -1,4 +1,4 @@
-import { Beat, ExplainerVideoRow, VideoFormat, VideoTempo } from '@/scene/types';
+import { Beat, ExplainerVideoRow, RenderProgress, VideoFormat, VideoTempo } from '@/scene/types';
 
 export const EXPLAINER_VIDEOS_SETUP_SQL = `-- Plak dit éénmalig in Supabase -> SQL Editor -> Run
 CREATE TABLE IF NOT EXISTS explainer_videos (
@@ -87,9 +87,9 @@ CREATE TABLE IF NOT EXISTS autopilot_settings (
   enabled boolean NOT NULL DEFAULT false,
   auto_publish boolean NOT NULL DEFAULT false,
   privacy_status text NOT NULL DEFAULT 'unlisted' CHECK (privacy_status IN ('private', 'unlisted', 'public')),
-  locked_voice text NOT NULL DEFAULT 'nl-NL-FennaNeural',
-  language text NOT NULL DEFAULT 'nl' CHECK (language IN ('nl', 'en')),
-  niche text NOT NULL DEFAULT 'psychologie & gedrag',
+  locked_voice text NOT NULL DEFAULT 'en-US-AndrewNeural',
+  language text NOT NULL DEFAULT 'en' CHECK (language IN ('nl', 'en')),
+  niche text NOT NULL DEFAULT 'psychology & behavior',
   topics jsonb NOT NULL DEFAULT '[]'::jsonb,
   shorts_per_day integer NOT NULL DEFAULT 1 CHECK (shorts_per_day BETWEEN 1 AND 4),
   publish_hour_utc integer NOT NULL DEFAULT 17 CHECK (publish_hour_utc BETWEEN 0 AND 23),
@@ -99,8 +99,13 @@ CREATE TABLE IF NOT EXISTS autopilot_settings (
   target_max_sec integer NOT NULL DEFAULT 38,
   music_mode text NOT NULL DEFAULT 'auto:auto',
   last_run_at timestamptz,
+  analysis_requested_at timestamptz,
+  last_analysis_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE autopilot_settings ADD COLUMN IF NOT EXISTS analysis_requested_at timestamptz;
+ALTER TABLE autopilot_settings ADD COLUMN IF NOT EXISTS last_analysis_at timestamptz;
 
 ALTER TABLE autopilot_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON autopilot_settings FROM anon;
@@ -118,14 +123,25 @@ CREATE TABLE IF NOT EXISTS youtube_analytics_snapshots (
   published_at timestamptz,
   duration_sec integer NOT NULL DEFAULT 0,
   views bigint NOT NULL DEFAULT 0,
+  engaged_views bigint,
   likes bigint NOT NULL DEFAULT 0,
   comments bigint NOT NULL DEFAULT 0,
+  shares bigint,
+  subscribers_lost integer,
+  studio_viewed_pct numeric(6,2),
+  retention_curve jsonb,
   avg_view_duration_sec numeric(10,2),
   avg_view_percentage numeric(6,2),
   subscribers_gained integer NOT NULL DEFAULT 0,
   fetched_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, video_id)
 );
+
+ALTER TABLE youtube_analytics_snapshots ADD COLUMN IF NOT EXISTS engaged_views bigint;
+ALTER TABLE youtube_analytics_snapshots ADD COLUMN IF NOT EXISTS shares bigint;
+ALTER TABLE youtube_analytics_snapshots ADD COLUMN IF NOT EXISTS subscribers_lost integer;
+ALTER TABLE youtube_analytics_snapshots ADD COLUMN IF NOT EXISTS studio_viewed_pct numeric(6,2);
+ALTER TABLE youtube_analytics_snapshots ADD COLUMN IF NOT EXISTS retention_curve jsonb;
 
 ALTER TABLE youtube_analytics_snapshots ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON youtube_analytics_snapshots FROM anon;
@@ -185,6 +201,7 @@ export interface LocalVideoDraftInput {
   voice: string;
   musicPath: string | null;
   beats: Beat[];
+  renderProgress?: RenderProgress;
 }
 
 export function upsertLocalVideo(input: LocalVideoDraftInput): ExplainerVideoRow {
@@ -208,7 +225,7 @@ export function upsertLocalVideo(input: LocalVideoDraftInput): ExplainerVideoRow
     voiceover_path: existing?.voiceover_path ?? null,
     voiceover_duration: existing?.voiceover_duration ?? null,
     whisper_words: existing?.whisper_words ?? [],
-    render_progress: existing?.render_progress ?? {},
+    render_progress: input.renderProgress ?? existing?.render_progress ?? {},
     rendered_video_path: existing?.rendered_video_path ?? null,
     final_video_path: existing?.final_video_path ?? null,
     file_size_bytes: existing?.file_size_bytes ?? null,

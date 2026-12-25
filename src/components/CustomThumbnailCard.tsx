@@ -4,19 +4,24 @@ import {
   inferThumbnailDefaults,
   renderCustomThumbnail,
   sanitizeThumbnailFilename,
+  shortenThumbnailTitle,
+  THUMBNAIL_ACCENTS,
   THUMBNAIL_VARIANTS,
   ThumbnailVariant,
 } from '@/scene/thumbnailGenerator';
 import {
+  ALLOWED_EMOTIONS,
   ALLOWED_POSES,
   ALLOWED_PROPS,
+  BeatEmotion,
   BeatProp,
+  EMOTION_LABELS,
   POSE_LABELS,
   PoseName,
   PROP_LABELS,
   VideoFormat,
 } from '@/scene/types';
-import { Download, Image as ImageIcon, RotateCcw } from 'lucide-react';
+import { Download, Image as ImageIcon, RotateCcw, Shuffle } from 'lucide-react';
 
 interface Props {
   title: string;
@@ -31,12 +36,15 @@ export default function CustomThumbnailCard({
   format,
   compact = false,
 }: Props) {
+  const shortenedTitle = useMemo(() => shortenThumbnailTitle(title), [title]);
   const inferred = useMemo(() => inferThumbnailDefaults(title, script), [title, script]);
 
   const [customTitle, setCustomTitle] = useState<string | null>(null);
   const [variant, setVariant] = useState<ThumbnailVariant>(inferred.variant);
   const [prop, setProp] = useState<BeatProp>(inferred.prop);
   const [pose, setPose] = useState<PoseName>(inferred.pose);
+  const [emotion, setEmotion] = useState<BeatEmotion>(inferred.emotion);
+  const [accentColor, setAccentColor] = useState<string>('#F4E34A');
   const [userTouchedStyle, setUserTouchedStyle] = useState(false);
   const [downloadedNotice, setDownloadedNotice] = useState(false);
 
@@ -49,10 +57,11 @@ export default function CustomThumbnailCard({
       setVariant(inferred.variant);
       setProp(inferred.prop);
       setPose(inferred.pose);
+      setEmotion(inferred.emotion);
     }
   }, [inferred, userTouchedStyle]);
 
-  const effectiveTitle = (customTitle !== null ? customTitle : title).trim() || 'Nieuwe uitlegvideo';
+  const effectiveTitle = (customTitle !== null ? customTitle : shortenedTitle || title).trim() || 'Nieuwe uitlegvideo';
   const dims = useMemo(() => getThumbnailDimensions(format), [format]);
   const filename = useMemo(
     () => sanitizeThumbnailFilename(effectiveTitle, format),
@@ -75,6 +84,8 @@ export default function CustomThumbnailCard({
         variant,
         prop,
         pose,
+        emotion,
+        accentColor,
         scriptHint: script,
       });
     };
@@ -91,7 +102,7 @@ export default function CustomThumbnailCard({
       };
     }
     return undefined;
-  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, script]);
+  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, accentColor, script]);
 
   function handleDownloadPng() {
     const canvas = canvasRef.current;
@@ -117,6 +128,23 @@ export default function CustomThumbnailCard({
     setVariant(inferred.variant);
     setProp(inferred.prop);
     setPose(inferred.pose);
+    setEmotion(inferred.emotion);
+    setAccentColor('#F4E34A');
+  }
+
+  function handleRandomCombo() {
+    setUserTouchedStyle(true);
+    const v = THUMBNAIL_VARIANTS[Math.floor(Math.random() * THUMBNAIL_VARIANTS.length)];
+    const nonEmptyProps = ALLOWED_PROPS.filter((p) => p !== 'none');
+    const p = nonEmptyProps[Math.floor(Math.random() * nonEmptyProps.length)];
+    const po = ALLOWED_POSES[Math.floor(Math.random() * ALLOWED_POSES.length)];
+    const em = ALLOWED_EMOTIONS[Math.floor(Math.random() * ALLOWED_EMOTIONS.length)];
+    const ac = THUMBNAIL_ACCENTS[Math.floor(Math.random() * THUMBNAIL_ACCENTS.length)];
+    setVariant(v.id);
+    setProp(p);
+    setPose(po);
+    setEmotion(em);
+    setAccentColor(ac.hex);
   }
 
   return (
@@ -132,7 +160,7 @@ export default function CustomThumbnailCard({
           </span>
         </div>
         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Los beeld in exact hetzelfde formaat als de video (hoeft niet in de video voor te komen).
+          Automatisch ingekort voor leesbaarheid (los van de volledige YouTube-titel).
         </p>
       </div>
 
@@ -166,7 +194,7 @@ export default function CustomThumbnailCard({
                 htmlFor={titleInputId}
                 className="text-[11px] font-semibold text-slate-700 dark:text-slate-200"
               >
-                Titel op thumbnail
+                Korte tekst op thumbnail
               </label>
               {(customTitle !== null || userTouchedStyle) && (
                 <button
@@ -182,18 +210,32 @@ export default function CustomThumbnailCard({
             <input
               id={titleInputId}
               type="text"
-              value={customTitle !== null ? customTitle : title}
+              value={customTitle !== null ? customTitle : shortenedTitle || title}
               onChange={(e) => setCustomTitle(e.target.value)}
-              placeholder="Typ de titel voor op de thumbnail"
+              placeholder="Typ de korte titel voor op de thumbnail"
               className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-medium text-slate-900 dark:text-white"
             />
           </div>
 
           <div className="space-y-1">
-            <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-              Stijl
-            </span>
-            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Thumbnail-stijl">
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Stijl ({THUMBNAIL_VARIANTS.length})
+              </span>
+              <button
+                type="button"
+                onClick={handleRandomCombo}
+                className="text-[11px] font-semibold text-slate-600 dark:text-[#F4E34A] hover:underline inline-flex items-center gap-1"
+              >
+                <Shuffle className="h-3 w-3" />
+                Verrassend ontwerp
+              </button>
+            </div>
+            <div
+              className={`grid gap-1.5 ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-5'}`}
+              role="group"
+              aria-label="Thumbnail-stijl"
+            >
               {THUMBNAIL_VARIANTS.map((v) => {
                 const active = variant === v.id;
                 return (
@@ -206,7 +248,7 @@ export default function CustomThumbnailCard({
                       setVariant(v.id);
                     }}
                     title={v.description}
-                    className={`min-h-[36px] rounded-xl border px-2 text-xs font-semibold transition-colors ${
+                    className={`min-h-[34px] rounded-xl border px-1.5 text-[11px] font-semibold transition-colors truncate ${
                       active
                         ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
                         : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:border-slate-400'
@@ -222,7 +264,7 @@ export default function CustomThumbnailCard({
           <div className="grid grid-cols-2 gap-2.5">
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                Symbool
+                Symbool ({ALLOWED_PROPS.length - 1})
               </span>
               <select
                 value={prop}
@@ -242,7 +284,7 @@ export default function CustomThumbnailCard({
 
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                Pose
+                Pose ({ALLOWED_POSES.length})
               </span>
               <select
                 value={pose}
@@ -259,6 +301,54 @@ export default function CustomThumbnailCard({
                 ))}
               </select>
             </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Emotie
+              </span>
+              <select
+                value={emotion}
+                onChange={(e) => {
+                  setUserTouchedStyle(true);
+                  setEmotion(e.target.value as BeatEmotion);
+                }}
+                className="w-full min-h-[36px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs text-slate-900 dark:text-white"
+              >
+                {ALLOWED_EMOTIONS.map((em) => (
+                  <option key={em} value={em}>
+                    {EMOTION_LABELS[em]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Accentkleur
+              </span>
+              <div className="flex items-center gap-1.5 min-h-[36px]">
+                {THUMBNAIL_ACCENTS.map((ac) => {
+                  const selected = accentColor.toLowerCase() === ac.hex.toLowerCase();
+                  return (
+                    <button
+                      key={ac.hex}
+                      type="button"
+                      title={ac.label}
+                      aria-label={ac.label}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setUserTouchedStyle(true);
+                        setAccentColor(ac.hex);
+                      }}
+                      className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                        selected ? 'scale-110 border-slate-900 dark:border-white' : 'border-slate-300 dark:border-slate-600 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: ac.hex }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <button

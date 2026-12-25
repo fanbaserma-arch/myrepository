@@ -5,6 +5,7 @@ import '@fontsource/plus-jakarta-sans/800.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import ErrorBoundary from './components/ErrorBoundary.tsx';
 import RenderStage from './components/RenderStage.tsx';
 import './index.css';
 
@@ -14,6 +15,8 @@ const isRenderMode =
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isRenderMode ? <RenderStage /> : <App />}
+    <ErrorBoundary>
+      {isRenderMode ? <RenderStage /> : <App />}
+    </ErrorBoundary>
   </StrictMode>
 );

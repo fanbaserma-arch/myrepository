@@ -1,17 +1,36 @@
-import { drawCanvasProp, drawPictogramFigureToContext, drawRoundedRectPath } from './canvasRenderer';
+import { drawCanvasProp, drawFigureFx, drawPictogramFigureToContext, drawRoundedRectPath, drawScenicProp, hexToRgba } from './canvasRenderer';
 import { defaultEmotionForPose, getPoseGeometry, poseShouldMirrorOnRight } from './poses';
 import { GRAIN_DOTS, STAGE_ACCENT, STAGE_BG_COLOR } from './stageLayout';
 import { BeatEmotion, BeatProp, PoseName, VideoFormat } from './types';
 
-export type ThumbnailVariant = 'spotlight' | 'duel' | 'poster' | 'cinema' | 'editorial' | 'halo';
+export type ThumbnailVariant =
+  | 'spotlight'
+  | 'duel'
+  | 'poster'
+  | 'cinema'
+  | 'editorial'
+  | 'halo'
+  | 'stairs'
+  | 'split_vs'
+  | 'noir'
+  | 'frame';
 
 export const THUMBNAIL_VARIANTS: Array<{ id: ThumbnailVariant; label: string; description: string }> = [
   { id: 'spotlight', label: 'Spotlight', description: 'Groot figuur in gele lichtbundel met krachtige kop' },
   { id: 'duel', label: 'Contrast', description: 'Twee figuren met gele pijl voor spanning of keuze' },
   { id: 'poster', label: 'Poster', description: 'Extra grote titel met dramatische close-up onderaan' },
   { id: 'cinema', label: 'Cinema', description: 'Filmische letterbox-balken met gouden horizon-gloed' },
-  { id: 'editorial', label: 'Editorial', description: 'Magazine-indeling met verticale accentbalk, ideaal voor lange titels' },
+  { id: 'editorial', label: 'Editorial', description: 'Magazine-indeling met verticale accentbalk' },
   { id: 'halo', label: 'Halo', description: 'Stralend rond tegenlicht achter figuur en symbool' },
+  { id: 'stairs', label: 'Trap', description: 'Opklimmende treden met groei- of doorbraakgevoel' },
+  { id: 'split_vs', label: 'Split VS', description: 'Sterk twee-kolommen contrast met VS-lijn in het midden' },
+  { id: 'noir', label: 'Noir', description: 'Dramatische diagonale lichtbundel in donkere sfeer' },
+  { id: 'frame', label: 'Kader', description: 'Strakke dubbele bioscooprand met scherp focuspunt' },
+];
+
+export const THUMBNAIL_ACCENTS: Array<{ hex: string; label: string }> = [
+  { hex: '#F4E34A', label: 'Geel (standaard)' },
+  { hex: '#FFFFFF', label: 'Wit (hoog contrast)' },
 ];
 
 export interface ThumbnailRenderOptions {
@@ -21,6 +40,7 @@ export interface ThumbnailRenderOptions {
   prop?: BeatProp;
   pose?: PoseName;
   emotion?: BeatEmotion;
+  accentColor?: string;
   scriptHint?: string;
 }
 
@@ -65,6 +85,65 @@ export function sanitizeThumbnailFilename(title: string, format: VideoFormat): s
   return `${base || 'video'}_thumbnail_${dim}.png`;
 }
 
+function toThumbnailTitleCase(text: string): string {
+  return text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      // Preserve leading punctuation like "(" or quotes
+      const m = /^([^A-Za-z0-9À-ÿ]*)(.*)$/.exec(word);
+      const prefix = m ? m[1] : '';
+      const rest = m ? m[2] : word;
+      if (!rest) return word;
+      // Preserve ALL-CAPS acronyms/emphasis words (>=2 letters)
+      if (rest.length >= 2 && rest === rest.toUpperCase() && /[A-Z]/.test(rest)) {
+        return word;
+      }
+      return `${prefix}${rest[0].toUpperCase()}${rest.slice(1)}`;
+    })
+    .join(' ');
+}
+
+/**
+ * Tightens a full YouTube title into a punchier thumbnail headline so it stays
+ * big and readable at mobile sizes without repeating filler words.
+ * Example: "Never Ignore This Rule: How to Make People Like you"
+ *       -> "Don't Ignore: How To Make People Like You"
+ */
+export function shortenThumbnailTitle(rawTitle: string): string {
+  let clean = rawTitle.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+
+  const prefixRewrites: Array<[RegExp, string]> = [
+    [/^never\s+ignore\s+(?:this|the)\s+(?:rule|sign|trick|secret|tip)\s*:\s*/i, "Don't Ignore: "],
+    [/^never\s+make\s+this\s+mistake\s*:\s*/i, 'Avoid This: '],
+    [/^stop\s+making\s+this\s+mistake\s*:\s*/i, 'Stop This: '],
+    [/^don'?t\s+ignore\s+this\s+(?:rule|sign|trick)\s*:\s*/i, "Don't Ignore: "],
+    [/^the\s+real\s+secret\s+(?:to|behind)\s+/i, 'Secret: '],
+    [/^here(?:'s|\s+is)\s+(?:the\s+)?(?:real\s+)?(?:reason|secret)\s+(?:why\s+)?/i, 'Why '],
+    [/^maak\s+nooit\s+deze\s+fout\s*:\s*/i, 'Stop Deze Fout: '],
+    [/^negeer\s+deze\s+regel\s+nooit\s*:\s*/i, 'Negeer Niet: '],
+  ];
+
+  for (const [pattern, replacement] of prefixRewrites) {
+    if (pattern.test(clean)) {
+      clean = clean.replace(pattern, replacement);
+      break;
+    }
+  }
+
+  // If the title is still very long and ends in a parenthetical "(Without ...)", tighten trailing spaces
+  clean = clean.replace(/\s*:\s*/g, ': ').replace(/\s+/g, ' ').trim();
+  if (clean.length > 52) {
+    const parenIdx = clean.indexOf(' (');
+    if (parenIdx >= 18) {
+      clean = clean.slice(0, parenIdx).trim();
+    }
+  }
+
+  return toThumbnailTitleCase(clean);
+}
+
 /**
  * Infers a fitting standalone thumbnail style, pose, emotion, and yellow icon
  * directly from title and script text (independent of any video beat).
@@ -78,11 +157,15 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
 
   if (/(knuffel|kus|zoen|hug|kiss|romant)/.test(text)) {
     variant = 'halo';
-  } else if (/(ruzie|bekvecht|vecht|vuist|klap|argue|fight|punch)/.test(text)) {
+  } else if (/(trap|groei|niveau|stairs|climb|level up)/.test(text)) {
+    variant = 'stairs';
+  } else if (/(vs|tegenover|verschil|conflict|bekvecht|ruzie|argue|fight|punch|stoot)/.test(text)) {
+    variant = 'split_vs';
+  } else if (/(deur|door|nacht|geheim|stilte|silence|night|shadow)/.test(text)) {
+    variant = 'noir';
+  } else if (/(hij|zij|partner|relatie|vriend|afstand|negeren|manipul)/.test(text)) {
     variant = 'duel';
-  } else if (/(hij|zij|partner|relatie|vriend|afstand|negeren|vs|tegenover|verschil|conflict|manipul)/.test(text)) {
-    variant = 'duel';
-  } else if (/(geheim|waarheid|nooit|stop|fout|echte reden|let op|pas op|schok)/.test(text)) {
+  } else if (/(waarheid|nooit|stop|fout|echte reden|let op|pas op|schok)/.test(text)) {
     variant = 'poster';
   } else if (title.trim().split(/\s+/).length >= 9) {
     variant = 'editorial';
@@ -94,18 +177,93 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
   } else if (/(kus|zoen|kiss)/.test(text)) {
     prop = 'heart';
     pose = 'kiss';
-  } else if (/(vuist|slaan|klap|gevecht|fight|punch|brawl)/.test(text)) {
+  } else if (/(stoot.*gezicht|walk.*punch|punch.*face)/.test(text)) {
+    prop = 'fist';
+    pose = 'walk_and_punch';
+  } else if (/(deur.*dicht|slam.*door)/.test(text)) {
+    prop = 'door';
+    pose = 'door_slam';
+  } else if (/(deur.*open|open.*door|deur)/.test(text)) {
+    prop = 'door';
+    pose = 'open_door';
+  } else if (/(trap|stairs|climb|upstairs)/.test(text)) {
+    prop = 'stairs';
+    pose = 'climb_stairs';
+  } else if (/(sleutel|unlock|key)/.test(text)) {
+    prop = 'key';
+    pose = 'open_door';
+  } else if (/(magneet|magnet|charisma)/.test(text)) {
+    prop = 'magnet';
+    pose = 'lean_in';
+  } else if (/(masker|mask|fake|pretend)/.test(text)) {
+    prop = 'mask';
+    pose = 'think';
+  } else if (/(zandloper|hourglass|patience)/.test(text)) {
+    prop = 'hourglass';
+    pose = 'check_watch';
+  } else if (/(spiegel|mirror)/.test(text)) {
+    prop = 'mirror';
+    pose = 'think';
+  } else if (/(kompas|compass|direction)/.test(text)) {
+    prop = 'compass';
+    pose = 'point';
+  } else if (/(\bmicrofoon\b|\bmic\b|\bvoice\b|\bstem\b)/.test(text)) {
+    prop = 'mic';
+    pose = 'talk';
+  } else if (/(trofee|trophy|winner|kampioen)/.test(text)) {
+    prop = 'trophy';
+    pose = 'celebrate';
+  } else if (/(ketting|chain|stuck|trapped)/.test(text)) {
+    prop = 'chain';
+    pose = 'sit_think';
+  } else if (/(maan|moon|nacht|night|sleep)/.test(text)) {
+    prop = 'moon';
+    pose = 'sit_think';
+  } else if (/(telefoon|phone|text|bericht)/.test(text)) {
+    prop = 'phone';
+    pose = 'check_watch';
+  } else if (/(fluister|whisper)/.test(text)) {
+    prop = 'speech';
+    pose = 'whisper';
+  } else if (/(applaus|clap)/.test(text)) {
+    prop = 'star';
+    pose = 'clap';
+  } else if (/(saluut|salute|honor)/.test(text)) {
+    prop = 'crown';
+    pose = 'salute';
+  } else if (/(onverantwoord|afval|troep|weggooien|slordig|litter|trash|irresponsible)/.test(text)) {
+    prop = 'warning';
+    pose = 'litter_trash';
+  } else if (/(geen controle|zelfcontrole|impuls|no self[- ]?control|out of control|slaan|sla|vuist|klap|gevecht|fight|punch|brawl)/.test(text)) {
     prop = 'fist';
     pose = 'punch';
-  } else if (/(ruzie|bekvecht|schreeuw|argue|yell|shout)/.test(text)) {
-    prop = 'flame';
-    pose = 'argue';
+  } else if (/(manipul|touwtjes|schuldgevoel|guilt[- ]?trip|controler)/.test(text)) {
+    prop = 'chain';
+    pose = 'pull_strings';
+  } else if (/(opschep|ego|arrogant|hoogmoed|brag|superior)/.test(text)) {
+    prop = 'crown';
+    pose = 'brag_tall';
+  } else if (/(roddel|achter.*rug|gossip|betray)/.test(text)) {
+    prop = 'speech';
+    pose = 'gossip_whisper';
+  } else if (/(boos|woede|furie|ruzie|bekvecht|schreeuw|angry|furious|rage|argue|yell|shout)/.test(text)) {
+    prop = 'warning';
+    pose = 'shout';
+  } else if (/(verdriet|eenzaam|somber|sad|lonely|depress)/.test(text)) {
+    prop = 'moon';
+    pose = 'slump_sad';
+  } else if (/(verliefd|in love|crush|hartjes)/.test(text)) {
+    prop = 'heart';
+    pose = 'lean_in';
   } else if (/(breuk|hartzeer|gebroken|afwijz|broken heart|breakup)/.test(text)) {
     prop = 'broken_heart';
     pose = 'facepalm';
   } else if (/(kroon|respect|status|leider|koning|crown|leader)/.test(text)) {
     prop = 'crown';
     pose = 'arms_crossed';
+  } else if (/(liefde|hart|gevoel|aantrekk|relatie|attract|romantic|chase|chemistry|dating|love|crush)/.test(text)) {
+    prop = 'heart';
+    pose = 'lean_in';
   } else if (/(geld|waarde|verdien|rijk|money|price|value|rich)/.test(text)) {
     prop = 'money';
     pose = 'explain';
@@ -136,9 +294,6 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
   } else if (/(geheim|idee|inzicht|truc|slim|secret|tip|ontdek|hack)/.test(text)) {
     prop = 'lightbulb';
     pose = 'explain';
-  } else if (/(liefde|hart|gevoel|aantrekk|relatie|vertrouw|love|crush)/.test(text)) {
-    prop = 'heart';
-    pose = 'lean_in';
   } else if (/(grens|bescherm|nee zeggen|shield|toxic|narcis)/.test(text)) {
     prop = 'shield';
     pose = 'shield_pose';
@@ -350,11 +505,12 @@ function drawPropBadge(
   propScale: number,
   ringRadius: number,
   isVertical: boolean,
+  accentColor: string = STAGE_ACCENT,
 ): void {
   if (prop === 'none') return;
   ctx.save();
-  ctx.fillStyle = 'rgba(244, 227, 74, 0.13)';
-  ctx.strokeStyle = 'rgba(244, 227, 74, 0.46)';
+  ctx.fillStyle = hexToRgba(accentColor, 0.13);
+  ctx.strokeStyle = hexToRgba(accentColor, 0.46);
   ctx.lineWidth = isVertical ? 5 : 4;
   ctx.beginPath();
   ctx.arc(propX, propY, ringRadius, 0, Math.PI * 2);
@@ -368,7 +524,7 @@ function drawPropBadge(
     y: propY,
     scale: propScale,
     opacity: 1,
-  });
+  }, accentColor);
 }
 
 /**
@@ -386,6 +542,8 @@ export function renderCustomThumbnail(
   const prop = options.prop ?? inferred.prop;
   const pose = options.pose ?? inferred.pose;
   const emotion = options.emotion ?? defaultEmotionForPose(pose);
+  const rawAccent = (options.accentColor || STAGE_ACCENT).toUpperCase();
+  const accent = rawAccent === '#FFFFFF' ? '#FFFFFF' : STAGE_ACCENT;
   const wrapped = wrapThumbnailTitle(options.title, options.format, variant);
 
   ctx.save();
@@ -403,7 +561,7 @@ export function renderCustomThumbnail(
     ctx.closePath();
     const splitGrad = ctx.createLinearGradient(width * 0.45, 0, width, height);
     splitGrad.addColorStop(0, 'rgba(244, 227, 74, 0.14)');
-    splitGrad.addColorStop(0.55, 'rgba(217, 155, 38, 0.08)');
+    splitGrad.addColorStop(0.55, 'rgba(244, 227, 74, 0.06)');
     splitGrad.addColorStop(1, 'rgba(7, 8, 12, 0.0)');
     ctx.fillStyle = splitGrad;
     ctx.fill();
@@ -421,7 +579,7 @@ export function renderCustomThumbnail(
     ctx.scale(width * 0.68, height * 0.48);
     const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     halo.addColorStop(0, 'rgba(244, 227, 74, 0.28)');
-    halo.addColorStop(0.5, 'rgba(217, 155, 38, 0.08)');
+    halo.addColorStop(0.5, 'rgba(244, 227, 74, 0.08)');
     halo.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = halo;
     ctx.fillRect(-1.5, -1.5, 3, 3);
@@ -448,13 +606,12 @@ export function renderCustomThumbnail(
     }
     ctx.restore();
   } else if (variant === 'cinema') {
-    // Horizon golden glow + subtle atmospheric bands
     ctx.save();
     const horY = isVertical ? height * 0.82 : height * 0.84;
     const horGrad = ctx.createLinearGradient(0, horY - height * 0.48, 0, height);
     horGrad.addColorStop(0, 'rgba(7, 8, 12, 0)');
     horGrad.addColorStop(0.75, 'rgba(244, 227, 74, 0.16)');
-    horGrad.addColorStop(1, 'rgba(217, 155, 38, 0.05)');
+    horGrad.addColorStop(1, 'rgba(244, 227, 74, 0.05)');
     ctx.fillStyle = horGrad;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
@@ -500,6 +657,67 @@ export function renderCustomThumbnail(
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
+  } else if (variant === 'stairs') {
+    // Rising geometric stair steps backdrop
+    ctx.save();
+    ctx.fillStyle = hexToRgba(accent, 0.12);
+    ctx.strokeStyle = hexToRgba(accent, 0.55);
+    ctx.lineWidth = isVertical ? 6 : 5;
+    const stepCount = 5;
+    const startY = height * 0.92;
+    const stepW = width / stepCount;
+    const stepH = isVertical ? 96 : 64;
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let i = 0; i < stepCount; i++) {
+      const sx = i * stepW;
+      const sy = startY - i * stepH;
+      ctx.lineTo(sx, sy);
+      ctx.lineTo(sx + stepW, sy);
+    }
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else if (variant === 'split_vs') {
+    ctx.save();
+    ctx.fillStyle = hexToRgba(accent, 0.16);
+    ctx.fillRect(width * 0.5, 0, width * 0.5, height);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = isVertical ? 7 : 6;
+    ctx.beginPath();
+    ctx.moveTo(width * 0.5, 0);
+    ctx.lineTo(width * 0.5, height);
+    ctx.stroke();
+    ctx.restore();
+  } else if (variant === 'noir') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(width * 0.08, 0);
+    ctx.lineTo(width * 0.36, 0);
+    ctx.lineTo(width * 0.98, height);
+    ctx.lineTo(width * 0.38, height);
+    ctx.closePath();
+    const beam = ctx.createLinearGradient(0, 0, width, height);
+    beam.addColorStop(0, hexToRgba(accent, 0.24));
+    beam.addColorStop(0.65, hexToRgba(accent, 0.1));
+    beam.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    ctx.fillStyle = beam;
+    ctx.fill();
+    ctx.restore();
+  } else if (variant === 'frame') {
+    ctx.save();
+    const m = isVertical ? 36 : 30;
+    ctx.strokeStyle = hexToRgba(accent, 0.72);
+    ctx.lineWidth = isVertical ? 8 : 6;
+    drawRoundedRectPath(ctx, m, m, width - m * 2, height - m * 2, 24);
+    ctx.stroke();
+    ctx.strokeStyle = hexToRgba(accent, 0.28);
+    ctx.lineWidth = 2;
+    drawRoundedRectPath(ctx, m + 16, m + 16, width - (m + 16) * 2, height - (m + 16) * 2, 16);
+    ctx.stroke();
+    ctx.restore();
   } else {
     // Spotlight variant
     ctx.save();
@@ -510,9 +728,9 @@ export function renderCustomThumbnail(
     ctx.lineTo(width * 0.04, height);
     ctx.closePath();
     const beam = ctx.createLinearGradient(0, 0, 0, height);
-    beam.addColorStop(0, 'rgba(244, 227, 74, 0.09)');
-    beam.addColorStop(0.55, 'rgba(244, 227, 74, 0.16)');
-    beam.addColorStop(1, 'rgba(217, 155, 38, 0.04)');
+    beam.addColorStop(0, hexToRgba(accent, 0.09));
+    beam.addColorStop(0.55, hexToRgba(accent, 0.16));
+    beam.addColorStop(1, hexToRgba(accent, 0.04));
     ctx.fillStyle = beam;
     ctx.fill();
     ctx.restore();
@@ -556,9 +774,9 @@ export function renderCustomThumbnail(
   }
 
   // Characters & props per style
-  if (variant === 'duel') {
+  if (variant === 'duel' || variant === 'split_vs') {
     const isCloseCouple = pose === 'hug' || pose === 'kiss';
-    const isPunchPose = pose === 'punch';
+    const isPunchPose = pose === 'punch' || pose === 'walk_and_punch';
     const leftX = isCloseCouple
       ? width * 0.5 - (isVertical ? 100 : 88)
       : isPunchPose
@@ -671,19 +889,69 @@ export function renderCustomThumbnail(
     }
     drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 2.5);
   } else {
-    // Spotlight
-    const figX = isVertical ? width * 0.44 : width * 0.34;
-    const figScale = isVertical ? 2.15 : 1.75;
-    drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 3.5);
-    drawPropBadge(
-      ctx,
-      prop,
-      isVertical ? width * 0.78 : width * 0.73,
-      isVertical ? floorY - 560 : floorY - 395,
-      isVertical ? 2.65 : 2.45,
-      isVertical ? 138 : 128,
-      isVertical,
-    );
+    // Spotlight / stairs / noir / frame — upgrade angry/shout, litter_trash, brag_tall into rich situational scenes!
+    const isAngryGroup = emotion === 'angry' || pose === 'shout';
+    const isLitter = pose === 'litter_trash';
+    const isBrag = pose === 'brag_tall';
+    if (isAngryGroup) {
+      drawScenicProp(ctx, {
+        kind: 'table_group',
+        x: isVertical ? width * 0.67 : width * 0.64,
+        y: floorY,
+        scale: isVertical ? 1.18 : 1.12,
+        facing: 1,
+        progress: 1,
+        localFrame: 22,
+      });
+      const giantX = isVertical ? width * 0.25 : width * 0.28;
+      const giantScale = isVertical ? 2.48 : 2.1;
+      drawStaticFigure(ctx, 'shout', 'angry', giantX, floorY, giantScale, 1, 6, 22);
+      drawFigureFx(ctx, 'dragon_shout', giantX, floorY, giantScale, 1, 22);
+    } else if (isLitter) {
+      drawScenicProp(ctx, {
+        kind: 'trash_bin',
+        x: isVertical ? width * 0.72 : width * 0.66,
+        y: floorY,
+        scale: isVertical ? 1.3 : 1.18,
+        facing: 1,
+        progress: 1,
+        localFrame: 24,
+      });
+      const figX = isVertical ? width * 0.30 : width * 0.34;
+      const figScale = isVertical ? 2.1 : 1.72;
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 5, 22);
+    } else {
+      const figX = isVertical ? width * 0.44 : width * 0.34;
+      const figY = isBrag
+        ? floorY - (isVertical ? 112 : 94)
+        : variant === 'stairs'
+          ? floorY - (isVertical ? 140 : 100)
+          : floorY;
+      const figScale = isVertical ? 2.15 : 1.75;
+      if (isBrag) {
+        drawScenicProp(ctx, { kind: 'pedestal', x: figX, y: floorY, scale: isVertical ? 1.18 : 1.0, facing: 1, progress: 1 });
+      }
+      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 3.5);
+      if (emotion === 'in_love') {
+        drawFigureFx(ctx, 'love_hearts', figX, figY, figScale, 1, 22);
+      } else if (emotion === 'sad') {
+        drawFigureFx(ctx, 'gloom_lines', figX, figY, figScale, 1, 22);
+      } else if (emotion === 'overwhelmed') {
+        drawFigureFx(ctx, 'overthink_spiral', figX, figY, figScale, 1, 22);
+      } else if (emotion === 'anxious' || emotion === 'ashamed') {
+        drawFigureFx(ctx, 'sweat_drops', figX, figY, figScale, 1, 22);
+      }
+      drawPropBadge(
+        ctx,
+        prop,
+        isVertical ? width * 0.78 : width * 0.73,
+        isVertical ? floorY - 560 : floorY - 395,
+        isVertical ? 2.65 : 2.45,
+        isVertical ? 138 : 128,
+        isVertical,
+        accent,
+      );
+    }
   }
 
   // Subtle dark gradient at the top so the headline always hits max contrast
@@ -740,8 +1008,8 @@ export function renderCustomThumbnail(
         const boxY = y - boxH / 2;
 
         ctx.save();
-        ctx.fillStyle = STAGE_ACCENT;
-        ctx.shadowColor = 'rgba(244, 227, 74, 0.28)';
+        ctx.fillStyle = accent;
+        ctx.shadowColor = hexToRgba(accent, 0.32);
         ctx.shadowBlur = 22;
         drawRoundedRectPath(ctx, boxX, boxY, boxW, boxH, isVertical ? 18 : 16);
         ctx.fill();
@@ -766,7 +1034,7 @@ export function renderCustomThumbnail(
   // Cinema letterbox bars rendered last so they frame the shot sharply
   if (variant === 'cinema') {
     const barH = isVertical ? height * 0.07 : height * 0.085;
-    ctx.fillStyle = '#030406';
+    ctx.fillStyle = STAGE_BG_COLOR;
     ctx.fillRect(0, 0, width, barH);
     ctx.fillRect(0, height - barH, width, barH);
     ctx.fillStyle = 'rgba(244, 227, 74, 0.45)';

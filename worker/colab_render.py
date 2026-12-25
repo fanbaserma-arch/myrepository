@@ -35,9 +35,15 @@ def render_project_to_mp4(
 
     fmt = "16:9" if project.get("format") == "16:9" else "9:16"
     tempo = str(project.get("tempo") or "normaal")
-    voice = str(project.get("voice") or "nl-NL-FennaNeural").strip() or "nl-NL-FennaNeural"
     music_spec = project.get("music_path")
     script_text = str(project.get("script") or " ".join(b["say"] for b in beats))
+    voice, detected_lang, switched = worker.ensure_voice_matches_script_language(
+        script_text,
+        str(project.get("voice") or "").strip() or None,
+        fallback_lang="en",
+    )
+    if switched:
+        print(f"[Colab] Taalcheck ({detected_lang}): stem automatisch gewisseld naar {voice}.", flush=True)
     profiles = [worker.compute_beat_voice_profile(b, tempo) for b in beats]
 
     if render_frames.RENDER_ENGINE == "chrome" and not dist_dir.exists():
@@ -102,8 +108,14 @@ def render_project_to_mp4(
         ])
         vo_dur = worker.ffprobe_info(vo_wav)["duration"]
 
-        print(f"[Colab 2/4] Woordtijden bepalen met faster-whisper ({vo_dur:.1f}s)...", flush=True)
-        whisper_words = worker.run_whisper_timestamps(vo_wav, voice)
+        print(f"[Colab 2/4] Woordtijden bepalen met faster-whisper ({vo_dur:.1f}s, {detected_lang})...", flush=True)
+        whisper_words = worker.run_whisper_timestamps(
+            vo_wav,
+            voice,
+            script_text=script_text,
+            beats=beats,
+            beat_durations=beat_durations,
+        )
 
         print(f"[Colab 3/4] Beelden renderen op {fmt} 30fps...", flush=True)
         chunks_plan = worker.compute_frame_chunks(beat_durations)

@@ -19,8 +19,30 @@ export const ALLOWED_POSES = [
   'shield_pose',
   'argue',
   'punch',
+  'walk_and_punch',
   'hug',
   'kiss',
+  'door_slam',
+  'open_door',
+  'climb_stairs',
+  'sit_think',
+  'whisper',
+  'clap',
+  'salute',
+  'check_watch',
+  'fall_shock',
+  'turn_away',
+  'stop_hand',
+  'shout',
+  'uncross',
+  'litter_trash',
+  'scroll_phone',
+  'cower_small',
+  'pull_strings',
+  'wear_mask',
+  'slump_sad',
+  'brag_tall',
+  'gossip_whisper',
 ] as const;
 
 export const ALLOWED_EMOTIONS = [
@@ -30,6 +52,48 @@ export const ALLOWED_EMOTIONS = [
   'tense',
   'shocked',
   'happy',
+  'angry',
+  'in_love',
+  'relaxed',
+  'sad',
+  'ashamed',
+  'anxious',
+  'arrogant',
+  'disgusted',
+  'overwhelmed',
+] as const;
+
+export const ALLOWED_CAMERAS = [
+  'normal',
+  'overhead',
+  'close_up_eyes',
+  'wide',
+  'low_angle',
+] as const;
+
+export const ALLOWED_FIGURE_FX = [
+  'none',
+  'angry_steam',
+  'dragon_shout',
+  'love_hearts',
+  'shock_burst',
+  'blush',
+  'sweat_drops',
+  'overthink_spiral',
+  'gloom_lines',
+  'sound_waves',
+  'sparkles',
+] as const;
+
+export const ALLOWED_SCENIC_ACTIONS = [
+  'none',
+  'table_group',
+  'trash_bin',
+  'phone_glow',
+  'puppet_strings',
+  'pedestal',
+  'gossip_arcs',
+  'clock_giant',
 ] as const;
 
 export const ALLOWED_PROPS = [
@@ -55,11 +119,45 @@ export const ALLOWED_PROPS = [
   'star',
   'scale',
   'fist',
+  'door',
+  'stairs',
+  'key',
+  'magnet',
+  'mask',
+  'hourglass',
+  'mirror',
+  'compass',
+  'mic',
+  'trophy',
+  'chain',
+  'moon',
+  'phone',
+  'check',
+] as const;
+
+export const ALLOWED_LIGHTINGS = [
+  'default',
+  'spotlight',
+  'dual_spot',
+  'halo',
+  'dramatic',
+  'warm_glow',
 ] as const;
 
 export type PoseName = (typeof ALLOWED_POSES)[number];
 export type BeatEmotion = (typeof ALLOWED_EMOTIONS)[number];
 export type BeatProp = (typeof ALLOWED_PROPS)[number];
+export type SceneLighting = (typeof ALLOWED_LIGHTINGS)[number];
+export type BeatCamera = (typeof ALLOWED_CAMERAS)[number];
+export type FigureFx = (typeof ALLOWED_FIGURE_FX)[number];
+export type ScenicAction = (typeof ALLOWED_SCENIC_ACTIONS)[number];
+export type SpeechBubbleStyle = 'normal' | 'shout' | 'question' | 'check';
+export type CharacterAccessory = 'yellow_scarf' | 'plain';
+export type BarrierState = 'none' | 'growing' | 'tall' | 'cracking' | 'breaking' | 'gone';
+export type ContrastTone = 'none' | 'wrong' | 'pause' | 'right';
+export type RoomSetting = 'none' | 'conversation_room';
+export type StoryStage = 'problem' | 'reaction' | 'turning_point' | 'new_behaviour' | 'result';
+export type HandShape = 'neutral' | 'fist' | 'open' | 'point';
 export type FigureWho = 'a' | 'b';
 export type FigureAt = 'left' | 'center' | 'right';
 export type VideoFormat = '9:16' | '16:9';
@@ -88,6 +186,18 @@ export interface BeatFigure {
   pose: PoseName;
   at: FigureAt;
   emotion?: BeatEmotion;
+  /** Persistent visual identity marker so characters stay recognizable across every shot */
+  accessory?: CharacterAccessory;
+  /** Emotional size multiplier (0.45 = tiny/overwhelmed, 1.0 = normal, 1.45 = dominant) */
+  scale?: number;
+  /** Expressive human-like effect (steam, dragon shout, love hearts, etc.) */
+  fx?: FigureFx;
+}
+
+export interface BeatSpeechBubble {
+  who: FigureWho;
+  text: string;
+  style?: SpeechBubbleStyle;
 }
 
 export interface BeatArrow {
@@ -100,7 +210,26 @@ export interface Beat {
   figures: BeatFigure[];
   arrow?: BeatArrow;
   prop?: BeatProp;
+  lighting?: SceneLighting;
   title: string;
+  /** Optional camera angle/perspective for dramatic storytelling */
+  camera?: BeatCamera;
+  /** Which character the camera focuses on for close-up / overhead shots */
+  cameraFocus?: FigureWho | 'center';
+  /** Multiple or custom short speech bubbles (e.g. clashing shout bubbles, ?, check mark) */
+  speechBubbles?: BeatSpeechBubble[];
+  /** Physical barrier wall growing/cracking/breaking between the two characters */
+  barrier?: BarrierState;
+  /** Contrast mood marking wrong way vs turning point vs right way in the same room */
+  contrastTone?: ContrastTone;
+  /** Consistent background room silhouette across scenes */
+  roomSetting?: RoomSetting;
+  /** Exaggerated situational backdrop/props making the action clear without sound */
+  scenicAction?: ScenicAction;
+  /** Arc role for silent-story structure verification */
+  storyStage?: StoryStage;
+  /** Purely visual description (no voice-over allowed) used for silent self-check */
+  silentVisual?: string;
 }
 
 export interface WhisperWord {
@@ -120,6 +249,33 @@ export interface RenderProgress {
   chunks?: RenderChunkEntry[];
   completed_chunks?: number;
   total_chunks?: number;
+  youtube_video_id?: string;
+  hook_type?: 'claim_contrast' | 'question_curiosity' | 'story_situation';
+  psychology_theme?: string;
+  smart_topic?: string;
+  exact_sentence?: string;
+  hook_candidates?: Array<{
+    hook: string;
+    hookType: 'claim_contrast' | 'question_curiosity' | 'story_situation';
+    angle: string;
+    wordCount: number;
+    score: number;
+    maxScore: number;
+    reason: string;
+    beatTitle: string;
+  }>;
+  research_citation?: {
+    id: string;
+    theme: string;
+    authors: string;
+    year: number;
+    title: string;
+    publication: string;
+    principle: string;
+  } | null;
+  flagged_no_research?: boolean;
+  quality_check?: Record<string, unknown>;
+  approval?: Record<string, unknown>;
 }
 
 export interface ExplainerVideoRow {
@@ -185,8 +341,30 @@ export const POSE_LABELS: Record<PoseName, string> = {
   shield_pose: 'Grens aangeven (afweren)',
   argue: 'Bekvechten / ruzie',
   punch: 'Uithalen / vuist',
+  walk_and_punch: 'Lopen & stoot in gezicht',
   hug: 'Knuffel geven',
   kiss: 'Kus geven',
+  door_slam: 'Deur dichtgooien',
+  open_door: 'Deur openen / binnenlaten',
+  climb_stairs: 'Trap oplopen',
+  sit_think: 'Zittend nadenken',
+  whisper: 'Fluisteren / geheim',
+  clap: 'Klappen / applaus',
+  salute: 'Respect / saluut',
+  check_watch: 'Op horloge kijken',
+  fall_shock: 'Achteruit deinzen / schok',
+  turn_away: 'Wegdraaien (koud / defensief)',
+  stop_hand: 'Hand opsteken (stop jezelf)',
+  shout: 'Schreeuwen (boos / schokgolf)',
+  uncross: 'Armen openen (ontspannen)',
+  litter_trash: 'Afval op straat gooien',
+  scroll_phone: 'Negeert via telefoon',
+  cower_small: 'Ineenkrimpen (geïntimideerd)',
+  pull_strings: 'Aan touwtjes trekken (manipulatie)',
+  wear_mask: 'Masker voor gezicht (schijn)',
+  slump_sad: 'Ineengezakt / verdrietig',
+  brag_tall: 'Opscheppen / hoogmoedig',
+  gossip_whisper: 'Achter rug om roddelen',
 };
 
 export const EMOTION_LABELS: Record<BeatEmotion, string> = {
@@ -196,6 +374,57 @@ export const EMOTION_LABELS: Record<BeatEmotion, string> = {
   tense: 'Gespannen / serieus',
   shocked: 'Verrast / schok',
   happy: 'Blij / opgelucht',
+  angry: 'Boos / furieus',
+  in_love: 'Verliefd (hartjesogen)',
+  relaxed: 'Ontspannen / kalm',
+  sad: 'Verdrietig / somber',
+  ashamed: 'Beschaamd / schuldig',
+  anxious: 'Angstig / onzeker',
+  arrogant: 'Arrogant / neerkijkend',
+  disgusted: 'Afkeer / walgend',
+  overwhelmed: 'Overweldigd / duizelig',
+};
+
+export const CAMERA_LABELS: Record<BeatCamera, string> = {
+  normal: 'Normaal (vooraanzicht)',
+  overhead: 'Van boven (klein op vloer)',
+  close_up_eyes: 'Close-up op ogen',
+  wide: 'Wijd (klein in grote ruimte)',
+  low_angle: 'Laag standpunt (imposant)',
+};
+
+export const FX_LABELS: Record<FigureFx, string> = {
+  none: 'Geen effect',
+  angry_steam: 'Stoom uit hoofd',
+  dragon_shout: 'Schokgolf-schreeuw',
+  love_hearts: 'Zwevende hartjes (geel)',
+  shock_burst: 'Schok-flits',
+  blush: 'Blozen (arcering)',
+  sweat_drops: 'Zweetdruppels',
+  overthink_spiral: 'Pieker-spiraal',
+  gloom_lines: 'Sombere regenstrepen',
+  sound_waves: 'Geluidsgolven / gebrul',
+  sparkles: 'Glinsters (succes)',
+};
+
+export const SCENIC_ACTION_LABELS: Record<ScenicAction, string> = {
+  none: 'Automatisch / geen',
+  table_group: 'Groep mensen aan tafel',
+  trash_bin: 'Prullenbak & afval',
+  phone_glow: 'Oplichtend telefoonscherm',
+  puppet_strings: 'Marionettentouwtjes',
+  pedestal: 'Voetstuk / podium',
+  gossip_arcs: 'Fluistergolven achter rug',
+  clock_giant: 'Grote tikkende klok',
+};
+
+export const LIGHTING_LABELS: Record<SceneLighting, string> = {
+  default: 'Standaard gloed',
+  spotlight: 'Spotlight (lichtbundel)',
+  dual_spot: 'Dubbele spotlight',
+  halo: 'Stralende halo',
+  dramatic: 'Dramatisch contrast',
+  warm_glow: 'Warme sfeer',
 };
 
 export const PROP_LABELS: Record<BeatProp, string> = {
@@ -217,10 +446,24 @@ export const PROP_LABELS: Record<BeatProp, string> = {
   lock: 'Geheim / gesloten (slot)',
   target: 'Doel / precisie (doelwit)',
   money: 'Waarde / geld (€)',
-  warning: 'Rode vlag / gevaar (driehoek)',
+  warning: 'Waarschuwing / gevaar (driehoek)',
   star: 'Talent / uitblinken (ster)',
   scale: 'Balans / keuze (weegschaal)',
   fist: 'Strijd / kracht (vuist)',
+  door: 'Deur (grens / vertrek)',
+  stairs: 'Trap (groei / niveau)',
+  key: 'Sleutel (oplossing)',
+  magnet: 'Magneet (aantrekkingskracht)',
+  mask: 'Masker (schijn / nep)',
+  hourglass: 'Zandloper (geduld)',
+  mirror: 'Spiegel (zelfreflectie)',
+  compass: 'Kompas (richting)',
+  mic: 'Microfoon (stem / spreken)',
+  trophy: 'Trofee (overwinning)',
+  chain: 'Ketting (gewoonte / vast)',
+  moon: 'Maan (nacht / piekeren)',
+  phone: 'Telefoon (bericht / stilte)',
+  check: 'Vinkje (bewezen / klaar)',
 };
 
 export function videoStatusLabel(status: VideoStatus): { text: string; tone: string } {

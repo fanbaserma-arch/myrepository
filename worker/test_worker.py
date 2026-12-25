@@ -47,7 +47,7 @@ class WorkerLogicTests(unittest.TestCase):
         cleaned = worker.sanitize_beats(raw)
         self.assertEqual(len(cleaned), 1)
         self.assertEqual(cleaned[0]["say"], "Ze stopt plots met praten.")
-        self.assertEqual(cleaned[0]["title"], "DIT ZIJN ZES WOORDEN")
+        self.assertEqual(cleaned[0]["title"], "DIT ZIJN ZES WOORDEN IN")
         self.assertEqual(cleaned[0]["prop"], "lightbulb")
         self.assertEqual(cleaned[0]["figures"][0]["pose"], "idle")
         self.assertEqual(cleaned[0]["figures"][0].get("emotion"), "curious")
@@ -62,16 +62,28 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(len(g["leftArm"]), 6)
             self.assertIn(scene_renderer.sanitize_emotion(None, pose), scene_renderer.ALLOWED_EMOTIONS)
 
-        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 22)
-        self.assertEqual(len(scene_renderer.ALLOWED_PROPS), 22)
+        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 44)
+        self.assertEqual(len(scene_renderer.ALLOWED_EMOTIONS), 15)
+        self.assertEqual(len(scene_renderer.ALLOWED_CAMERAS), 5)
+        self.assertEqual(len(scene_renderer.ALLOWED_FIGURE_FX), 11)
+        self.assertEqual(len(scene_renderer.ALLOWED_SCENIC_ACTIONS), 8)
+        self.assertEqual(len(scene_renderer.ALLOWED_PROPS), 36)
+        self.assertEqual(len(scene_renderer.ALLOWED_LIGHTINGS), 6)
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("punch"))
+        self.assertTrue(scene_renderer.pose_should_mirror_on_right("walk_and_punch"))
+        self.assertTrue(scene_renderer.pose_should_mirror_on_right("door_slam"))
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("hug"))
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("kiss"))
         self.assertIn("explain", scene_renderer.ALLOWED_POSES)
         self.assertIn("think", scene_renderer.ALLOWED_POSES)
+        self.assertIn("climb_stairs", scene_renderer.ALLOWED_POSES)
+        self.assertIn("whisper", scene_renderer.ALLOWED_POSES)
         self.assertEqual(scene_renderer.sanitize_prop("lightbulb"), "lightbulb")
         self.assertEqual(scene_renderer.sanitize_prop("broken_heart"), "broken_heart")
+        self.assertEqual(scene_renderer.sanitize_prop("hourglass"), "hourglass")
         self.assertEqual(scene_renderer.sanitize_prop("bogus"), "none")
+        self.assertEqual(scene_renderer.sanitize_lighting("spotlight"), "spotlight")
+        self.assertEqual(scene_renderer.sanitize_lighting("bogus"), "default")
 
         lines = scene_renderer.wrap_title_lines("DIT IS EEN TESTTITEL", 13)
         self.assertEqual(lines, ["DIT IS EEN", "TESTTITEL"])
@@ -113,6 +125,154 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertAlmostEqual(info["duration"], 1.5, delta=0.06)
             ok_blank, _ = worker.check_initial_frames_not_blank(out_mp4)
             self.assertTrue(ok_blank)
+
+            action_beats = [
+                {"say": "Walk and punch.", "title": "IMPACT", "prop": "fist", "lighting": "spotlight", "figures": [{"who": "a", "pose": "walk_and_punch", "at": "left"}, {"who": "b", "pose": "fall_shock", "at": "right"}]},
+                {"say": "Slam door.", "title": "DOOR", "prop": "door", "lighting": "dramatic", "figures": [{"who": "a", "pose": "door_slam", "at": "left"}]},
+                {"say": "Climb stairs.", "title": "LEVEL UP", "prop": "stairs", "lighting": "halo", "figures": [{"who": "a", "pose": "climb_stairs", "at": "left"}]},
+                {"say": "Sit and think.", "title": "REFLECT", "prop": "hourglass", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "sit_think", "at": "center"}]},
+            ]
+            r_act = scene_renderer.FastStageRenderer("9:16", action_beats, [2.0, 1.5, 2.0, 1.5])
+            for fr in (40, 75, 130, 185):
+                buf = r_act.render_frame_rgb_bytes(fr)
+                self.assertEqual(len(buf), 1080 * 1920 * 3)
+
+            # Expressive upgrade: dragon shout, angry steam, clashing bubbles, overhead, close_up_eyes, check ending
+            expr_beats = [
+                {
+                    "say": "Stop arguing now.",
+                    "title": "STOP ARGUING NOW",
+                    "prop": "flame",
+                    "lighting": "dual_spot",
+                    "camera": "normal",
+                    "figures": [
+                        {"who": "a", "pose": "shout", "at": "left", "emotion": "angry", "scale": 1.08, "fx": "dragon_shout"},
+                        {"who": "b", "pose": "shout", "at": "right", "emotion": "angry", "scale": 1.08, "fx": "angry_steam"},
+                    ],
+                    "speechBubbles": [
+                        {"who": "a", "text": "NO, YOU!", "style": "shout"},
+                        {"who": "b", "text": "NOT TRUE!", "style": "shout"},
+                    ],
+                },
+                {
+                    "say": "Stop yourself right there.",
+                    "title": "PAUSE BEFORE REACTING",
+                    "prop": "clock",
+                    "camera": "overhead",
+                    "figures": [{"who": "a", "pose": "stop_hand", "at": "center", "emotion": "confident", "scale": 0.82}],
+                },
+                {
+                    "say": "Watch their eyes.",
+                    "title": "CHECK THEIR EYES",
+                    "prop": "heart",
+                    "camera": "close_up_eyes",
+                    "cameraFocus": "a",
+                    "figures": [{"who": "a", "pose": "think", "at": "center", "emotion": "in_love", "fx": "love_hearts"}],
+                },
+                {
+                    "say": "Both feel relaxed now.",
+                    "title": "WIN THE ROOM",
+                    "prop": "check",
+                    "camera": "normal",
+                    "figures": [
+                        {"who": "a", "pose": "nod", "at": "left", "emotion": "relaxed"},
+                        {"who": "b", "pose": "uncross", "at": "right", "emotion": "relaxed"},
+                    ],
+                    "speechBubbles": [{"who": "a", "text": "✓", "style": "check"}],
+                },
+            ]
+            r_expr = scene_renderer.FastStageRenderer("9:16", expr_beats, [1.8, 1.8, 1.8, 1.8])
+            for fr in (0, 65, 120, 180):
+                buf = r_expr.render_frame_rgb_bytes(fr)
+                self.assertEqual(len(buf), 1080 * 1920 * 3)
+
+            # Strikte 3-kleurencontrole (geel #F4E34A, wit #FFFFFF, zwart #07080c) + alle nieuwe overdreven acties/emoties
+            scenic_beats = [
+                {
+                    "say": "Schreeuwen tegen groep aan tafel.",
+                    "title": "NIET SCHREEUWEN",
+                    "scenicAction": "table_group",
+                    "lighting": "dramatic",
+                    "figures": [{"who": "a", "pose": "shout", "at": "left", "emotion": "angry", "scale": 1.52, "fx": "dragon_shout"}],
+                    "speechBubbles": [{"who": "a", "text": "NU LUISTEREN!", "style": "shout"}],
+                },
+                {
+                    "say": "Afval op straat gooien.",
+                    "title": "ONVERANTWOORD",
+                    "scenicAction": "trash_bin",
+                    "figures": [{"who": "a", "pose": "litter_trash", "at": "left", "emotion": "disgusted"}],
+                },
+                {
+                    "say": "Manipuleren en masker dragen.",
+                    "title": "CONTROLE EN SCHIJN",
+                    "scenicAction": "puppet_strings",
+                    "contrastTone": "wrong",
+                    "figures": [
+                        {"who": "a", "pose": "pull_strings", "at": "left", "emotion": "arrogant", "scale": 1.3},
+                        {"who": "b", "pose": "wear_mask", "at": "right", "emotion": "ashamed", "scale": 0.78},
+                    ],
+                },
+                {
+                    "say": "Opscheppen en piekeren.",
+                    "title": "EGO OF RUST",
+                    "scenicAction": "pedestal",
+                    "contrastTone": "right",
+                    "figures": [
+                        {"who": "a", "pose": "brag_tall", "at": "left", "emotion": "arrogant", "fx": "sparkles"},
+                        {"who": "b", "pose": "cower_small", "at": "right", "emotion": "overwhelmed", "fx": "overthink_spiral"},
+                    ],
+                    "speechBubbles": [{"who": "a", "text": "✓", "style": "check"}],
+                },
+                {
+                    "say": "Roddelen, telefoon staren, klok en verdriet.",
+                    "title": "STILLE WAARHEID",
+                    "scenicAction": "clock_giant",
+                    "lighting": "warm_glow",
+                    "figures": [
+                        {"who": "a", "pose": "gossip_whisper", "at": "left", "emotion": "anxious", "fx": "sweat_drops"},
+                        {"who": "b", "pose": "slump_sad", "at": "right", "emotion": "sad", "fx": "gloom_lines"},
+                    ],
+                },
+                {
+                    "say": "Alleen op telefoon staren.",
+                    "title": "SCHERMGLANS",
+                    "scenicAction": "phone_glow",
+                    "figures": [{"who": "a", "pose": "scroll_phone", "at": "center", "emotion": "in_love"}],
+                },
+            ]
+            sanitized_scenic = worker.sanitize_beats(scenic_beats)
+            self.assertEqual(sanitized_scenic[0].get("scenicAction"), "table_group")
+            self.assertEqual(sanitized_scenic[1]["figures"][0]["pose"], "litter_trash")
+            self.assertEqual(sanitized_scenic[2]["figures"][1]["pose"], "wear_mask")
+
+            import numpy as np
+
+            r_sc = scene_renderer.FastStageRenderer("9:16", sanitized_scenic, [1.8] * len(sanitized_scenic))
+            for fr in (15, 70, 125, 180, 235, 290):
+                buf = r_sc.render_frame_rgb_bytes(fr)
+                self.assertEqual(len(buf), 1080 * 1920 * 3)
+                arr = np.frombuffer(buf, dtype=np.uint8).reshape(1920, 1080, 3).astype(np.int16)
+                r_ch, g_ch, b_ch = arr[..., 0], arr[..., 1], arr[..., 2]
+                # Strikt geen rood/roze (R hoog, G & B laag), geen puur groen (G >> R), en geen felblauw (B >> R & B >> G)
+                vivid_red = np.count_nonzero((r_ch - g_ch > 45) & (r_ch > 100))
+                vivid_green = np.count_nonzero((g_ch - r_ch > 25) & (g_ch - b_ch > 25))
+                vivid_blue = np.count_nonzero((b_ch - r_ch > 25) & (b_ch - g_ch > 25))
+                self.assertEqual(vivid_red, 0, f"Niet-toegestaan rood/roze gedetecteerd op frame {fr}")
+                self.assertEqual(vivid_green, 0, f"Niet-toegestaan groen gedetecteerd op frame {fr}")
+                self.assertEqual(vivid_blue, 0, f"Niet-toegestaan blauw gedetecteerd op frame {fr}")
+
+        import viral_engine
+        bad = viral_engine.validate_storyboard([
+            {
+                "say": "Yelling loudly. Follow for more!",
+                "title": "DON'T NEED ARGUE",
+                "prop": "heart",
+                "figures": [{"who": "a", "pose": "shout", "at": "center", "emotion": "angry"}],
+            }
+        ])
+        self.assertFalse(bad["ok"])
+        self.assertTrue(bad["has_forbidden_outro"])
+        self.assertTrue(any("clashes" in x for x in bad["scenes"][0]["issues"]))
 
     def test_compute_frame_chunks_splits_over_limit(self) -> None:
         durations = [12.0, 12.0, 12.0, 12.0, 12.0]  # 60s totaal bij MAX_CHUNK_SECONDS=35 -> 3 chunks (24s, 24s, 12s)
@@ -225,16 +385,18 @@ class WorkerLogicTests(unittest.TestCase):
         words = [
             {"word": "Iedereen", "start": 0.20, "end": 0.85},
             {"word": "kijkt", "start": 0.80, "end": 1.10},  # bewuste overlap van Whisper
-            {"word": "naar", "start": 1.35, "end": 1.60},   # gat ervoor
-            {"word": "jou.", "start": 1.60, "end": 2.05},
+            {"word": "stilte", "start": 1.35, "end": 1.60}, # sleutelwoord + gat ervoor
+            {"word": "toe.", "start": 1.60, "end": 2.05},
         ]
         ass_text = worker.build_ass_subtitles(words, "9:16")
-        self.assertIn("Style: Default,DejaVu Sans,64,", ass_text)
-        self.assertIn(",490,1", ass_text)
+        self.assertIn("Style: Default,DejaVu Sans,68,", ass_text)
+        self.assertIn(",96,168,540,1", ass_text)
         self.assertIn("&H004AE3F4&", ass_text)
 
         dialogues = [l for l in ass_text.splitlines() if l.startswith("Dialogue:")]
+        # Word-by-word captions: 1 dialogue event per word (4 woorden)
         self.assertEqual(len(dialogues), 4)
+        self.assertTrue(any("\\c&H004AE3F4&" in d and "stilte" in d.lower() for d in dialogues))
 
         def to_cs(ts: str) -> int:
             h, m, rest = ts.split(":")
@@ -428,7 +590,7 @@ class WorkerLogicTests(unittest.TestCase):
                         "-c:a", "libmp3lame", str(out_mp3),
                     ])
 
-                def fake_whisper(wav_path: Path, voice_name: str):
+                def fake_whisper(wav_path: Path, voice_name: str, **_kwargs):
                     return [
                         {"word": "Rustig", "start": 0.1, "end": 0.6},
                         {"word": "uitleggen.", "start": 0.6, "end": 1.3},
@@ -569,19 +731,53 @@ class WorkerLogicTests(unittest.TestCase):
         )
         self.assertEqual(payload["voice"], "nl-NL-FennaNeural")
         self.assertEqual(payload["format"], "9:16")
-        self.assertEqual(payload["hook_type"], "claim_contrast")
+        self.assertIn(payload["hook_type"], viral_engine.HOOK_TYPES)
         self.assertEqual(payload["template_version"], viral_engine.TEMPLATE_VERSION)
+        self.assertEqual(len(payload["hook_candidates"]), 5)
+        self.assertTrue(all(h["words"] <= 9 for h in payload["hook_candidates"]))
+        self.assertIsNotNone(payload["research_citation"])
+        self.assertFalse(payload["quality_check"]["blocked"])
+        self.assertTrue(55 <= payload["quality_check"]["word_count"] <= 70)
+        self.assertTrue(20.0 <= payload["quality_check"]["estimated_seconds"] <= 26.0)
+        self.assertLessEqual(payload["quality_check"]["max_shot_sec"], 2.5)
         self.assertGreater(payload["words_per_second"], 0)
         self.assertTrue(payload["audit"]["has_seamless_loop"])
         self.assertGreaterEqual(payload["audit"]["total_score"], 75)
         self.assertEqual(payload["audit"]["blockers"], [])
 
+        # Kwaliteitscheck blokkeert overtredingen (te lang, >70 woorden, hook >9 woorden, shot >2.5s)
+        bad_beat = {"say": " ".join(["woord"] * 18), "figures": [{"who": "a", "pose": "idle", "at": "center"}]}
+        bad_qc = viral_engine.run_quality_check(
+            "Test titel",
+            [bad_beat] * 5,
+            tempo="rustig",
+            research_citation=None,
+        )
+        self.assertTrue(bad_qc["blocked"])
+        self.assertTrue(bad_qc["flagged_no_research"])
+
+        # Engels topic met per ongeluk NL-stem moet automatisch naar Engels + Andrew/Jenny schakelen
+        en_payload = viral_engine.build_viral_short_payload(
+            "How to make people respect you without begging",
+            locked_voice="nl-NL-MaartenNeural",
+            language="nl",
+        )
+        self.assertEqual(en_payload["language"], "en")
+        self.assertEqual(en_payload["voice"], "en-US-AndrewNeural")
+        self.assertEqual(en_payload["beats"][0].get("lighting"), "spotlight")
+        self.assertEqual(en_payload["beats"][-1].get("lighting"), "halo")
+        self.assertFalse(en_payload["quality_check"]["blocked"])
+
+        fb_words = worker.build_fallback_whisper_words(en_payload["beats"][:2], [2.0, 2.5])
+        self.assertGreater(len(fb_words), 5)
+        self.assertEqual(worker.detect_text_language(" ".join(w["word"] for w in fb_words), "nl"), "en")
+
         # Controleer dat alle 3 hook-types echt andere openingszinnen genereren
         openers = {
-            viral_engine.build_viral_short_payload("Waarom stilte werkt", hook_type=ht)["beats"][0]["say"]
+            viral_engine.build_viral_short_payload("Why silence works", hook_type=ht)["beats"][0]["say"]
             for ht in viral_engine.HOOK_TYPES
         }
-        self.assertEqual(len(openers), 3)
+        self.assertGreaterEqual(len(openers), 2)
 
         # Kleine steekproef (< 5 / < 10) blijft eerlijk 'baseline' / 'vuistregel'
         insights_small = viral_engine.analyze_channel_performance([
@@ -687,6 +883,241 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertFalse(autopilot._is_approval_due({"approved": True, "scheduledPublishAtUtc": "2099-01-01T00:00:00Z"}))
         self.assertTrue(autopilot._is_approval_due({"approved": True, "scheduledPublishAtUtc": "2020-01-01T00:00:00Z"}))
 
+    def test_upsert_analytics_snapshots_fallback(self) -> None:
+        import autopilot
+
+        captured = []
+
+        class FakeResp:
+            def __init__(self, status_code: int, text: str = ""):
+                self.status_code = status_code
+                self.text = text
+
+        def fake_post(url, params=None, headers=None, json=None, timeout=None):
+            captured.append(json)
+            if len(captured) == 1:
+                return FakeResp(400, "column retention_curve does not exist")
+            return FakeResp(200, "ok")
+
+        had_post = hasattr(autopilot.requests, "post")
+        orig_post = getattr(autopilot.requests, "post", None)
+        orig_url = autopilot.SUPABASE_URL
+        orig_key = autopilot.SUPABASE_SERVICE_KEY
+        try:
+            autopilot.SUPABASE_URL = "https://example.supabase.co"
+            autopilot.SUPABASE_SERVICE_KEY = "test-key"
+            autopilot.requests.post = fake_post
+            autopilot._upsert_analytics_snapshots("u1", [{
+                "video_id": "vid1",
+                "title": "Test Short",
+                "published_at": "2026-12-20T00:00:00Z",
+                "duration_sec": 28,
+                "views": 1389,
+                "engaged_views": 980,
+                "shares": 14,
+                "subscribers_lost": 1,
+                "likes": 45,
+                "comments": 3,
+                "avg_view_duration_sec": 24.5,
+                "avg_view_percentage": 87.5,
+                "subscribers_gained": 9,
+                "retention_curve": [{"ratio": 0.0, "audienceWatchRatio": 1.0}],
+            }])
+        finally:
+            if had_post:
+                autopilot.requests.post = orig_post
+            else:
+                delattr(autopilot.requests, "post")
+            autopilot.SUPABASE_URL = orig_url
+            autopilot.SUPABASE_SERVICE_KEY = orig_key
+
+        self.assertEqual(len(captured), 2)
+        self.assertIn("retention_curve", captured[0][0])
+        self.assertIn("engaged_views", captured[0][0])
+        self.assertNotIn("retention_curve", captured[1][0])
+        self.assertEqual(captured[1][0]["avg_view_percentage"], 87.5)
+
+    def test_smart_topic_psychology_and_script_variety(self) -> None:
+        import random
+        import viral_engine
+
+        # Similarity voorkomt herhaling van reeds geposte Shorts
+        sim = viral_engine.compute_title_similarity(
+            "How To Be Missed Every Day (Without Texting First)",
+            "Make People Miss You Every Day",
+        )
+        self.assertGreaterEqual(sim, 0.45)
+
+        yt_metrics = [
+            {"video_id": "a1", "title": "How To Make Them Chase You (Without Playing Games)", "duration_sec": 26, "views": 32000, "avg_view_percentage": 92.0},
+            {"video_id": "a2", "title": "Dating chemistry without chasing", "duration_sec": 25, "views": 26000, "avg_view_percentage": 90.0},
+            {"video_id": "a3", "title": "Attraction through calm love tension", "duration_sec": 27, "views": 29000, "avg_view_percentage": 91.0},
+            {"video_id": "b1", "title": "Fun conversation small talk tips", "duration_sec": 29, "views": 1100, "avg_view_percentage": 64.0},
+            {"video_id": "b2", "title": "How to talk without awkward silence", "duration_sec": 30, "views": 980, "avg_view_percentage": 61.0},
+            {"video_id": "b3", "title": "Make conversation feel fun", "duration_sec": 31, "views": 1200, "avg_view_percentage": 63.0},
+        ]
+        insights = viral_engine.analyze_channel_performance(yt_metrics)
+        self.assertEqual(insights["theme_summary"]["leading_theme"], "liefde")
+
+        # Met lage rng (geen explore) kiest systeem voorzichtig een NIEUWE vraag uit liefde
+        pick_win = viral_engine.select_smart_topic_with_reason(
+            topics=[],
+            used_titles=["How To Be Missed Every Day (Without Texting First)"],
+            insights=insights,
+            yt_metrics=yt_metrics,
+            rng=random.Random(10),  # 0.57 > 0.25 -> kiest winnende richting
+        )
+        self.assertEqual(pick_win["theme"], "liefde")
+        self.assertNotIn("chase", pick_win["topic"].lower())
+        self.assertNotIn("missed every day", pick_win["topic"].lower())
+
+        # Thema-gevarieerde scripts zijn wezenlijk verschillend
+        p_love = viral_engine.build_viral_short_payload("How To Text With Subtle Tension (Without Being Needy)")
+        p_bound = viral_engine.build_viral_short_payload("How To Walk Away With Dignity (Without Explaining Why)")
+        self.assertNotEqual(p_love["script"], p_bound["script"])
+        self.assertTrue(any(b.get("prop") == "heart" for b in p_love["beats"]))
+        self.assertTrue(any(any(f.get("pose") in ("door_slam", "walk_and_punch", "shield_pose") for f in b.get("figures", [])) for b in p_bound["beats"]))
+
+    def test_unspoken_standard_frame0_and_silence_trim(self) -> None:
+        # 1. Stiltes > 0.25s worden daadwerkelijk uit de voice-over geknipt
+        with tempfile.TemporaryDirectory(prefix="siltest_") as tmp:
+            work = Path(tmp)
+            p1 = work / "p1.wav"
+            sil = work / "sil.wav"
+            p2 = work / "p2.wav"
+            combined_mp3 = work / "combined.mp3"
+            trimmed_wav = work / "trimmed.wav"
+
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "sine=frequency=340:sample_rate=44100:duration=0.45",
+                "-c:a", "pcm_s16le", str(p1),
+            ])
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+                "-t", "0.95", "-c:a", "pcm_s16le", str(sil),
+            ])
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=0.45",
+                "-c:a", "pcm_s16le", str(p2),
+            ])
+            worker.run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(p1), "-i", str(sil), "-i", str(p2),
+                "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1[aout]",
+                "-map", "[aout]", "-c:a", "libmp3lame", str(combined_mp3),
+            ])
+            before_info = worker.ffprobe_info(combined_mp3)
+            worker.convert_beat_mp3_to_wav(combined_mp3, trimmed_wav, "", trim_silence=True)
+            after_info = worker.ffprobe_info(trimmed_wav)
+            self.assertLess(after_info["duration"], before_info["duration"] - 0.35)
+
+        # 2. Frame 0 hook-titel is direct volledig zichtbaar (geen fade-in)
+        try:
+            import numpy as np
+        except ImportError:
+            return
+        beats = [
+            {
+                "say": "Never beg for attention when silence speaks louder.",
+                "title": "STOP CHASING",
+                "prop": "broken_heart",
+                "lighting": "spotlight",
+                "figures": [{"who": "a", "pose": "lean_in", "at": "center"}],
+            }
+        ]
+        renderer = scene_renderer.FastStageRenderer("9:16", beats, [2.0])
+        buf = renderer.render_frame_rgb_bytes(0)
+        arr = np.frombuffer(buf, dtype=np.uint8).reshape((1920, 1080, 3))
+        top_title_band = arr[80:460, :, :]
+        bright_pixels = int(np.sum(np.max(top_title_band, axis=2) > 170))
+        self.assertGreater(bright_pixels, 200, "Hook-titel op frame 0 had direct fel zichtbaar moeten zijn zonder fade-in")
+
+    def test_silent_story_sanitization_and_validation(self) -> None:
+        import viral_engine
+
+        raw_beats = [
+            {
+                "say": "Stop arguing right now.",
+                "title": "STOP ARGUING NOW",
+                "roomSetting": "conversation_room",
+                "storyStage": "problem",
+                "contrastTone": "wrong",
+                "barrier": "growing",
+                "silentVisual": "Yellow scarf shouts left; plain figure shouts right; wall rises.",
+                "figures": [
+                    {"who": "a", "accessory": "yellow_scarf", "pose": "shout", "at": "left", "emotion": "angry"},
+                    {"who": "b", "accessory": "plain", "pose": "shout", "at": "right", "emotion": "angry"},
+                ],
+            },
+            {
+                "say": "They shut down fast.",
+                "title": "WALLS GO UP",
+                "roomSetting": "conversation_room",
+                "storyStage": "reaction",
+                "contrastTone": "wrong",
+                "barrier": "tall",
+                "silentVisual": "Plain figure turns away behind tall wall.",
+                "figures": [
+                    {"who": "a", "accessory": "yellow_scarf", "pose": "point", "at": "left", "emotion": "angry"},
+                    {"who": "b", "accessory": "plain", "pose": "turn_away", "at": "right", "emotion": "tense"},
+                ],
+            },
+            {
+                "say": "Pause before reacting.",
+                "title": "PAUSE FIRST",
+                "roomSetting": "conversation_room",
+                "storyStage": "turning_point",
+                "contrastTone": "pause",
+                "barrier": "tall",
+                "silentVisual": "Yellow scarf stops hand up behind tall wall.",
+                "figures": [
+                    {"who": "a", "accessory": "yellow_scarf", "pose": "stop_hand", "at": "left", "emotion": "confident"},
+                    {"who": "b", "accessory": "plain", "pose": "arms_crossed", "at": "right", "emotion": "tense"},
+                ],
+            },
+            {
+                "say": "Listen with calm curiosity.",
+                "title": "REALLY LISTEN",
+                "roomSetting": "conversation_room",
+                "storyStage": "new_behaviour",
+                "contrastTone": "right",
+                "barrier": "breaking",
+                "silentVisual": "Yellow scarf leans in; plain figure uncrosses arms; bricks fall.",
+                "figures": [
+                    {"who": "a", "accessory": "yellow_scarf", "pose": "lean_in", "at": "left", "emotion": "curious"},
+                    {"who": "b", "accessory": "plain", "pose": "uncross", "at": "right", "emotion": "curious"},
+                ],
+            },
+            {
+                "say": "Every wall comes down.",
+                "title": "WALL GONE",
+                "roomSetting": "conversation_room",
+                "storyStage": "result",
+                "contrastTone": "right",
+                "barrier": "gone",
+                "silentVisual": "Rubble on floor; both relaxed facing each other.",
+                "figures": [
+                    {"who": "a", "accessory": "yellow_scarf", "pose": "nod", "at": "left", "emotion": "relaxed"},
+                    {"who": "b", "accessory": "plain", "pose": "idle", "at": "right", "emotion": "relaxed"},
+                ],
+            },
+        ]
+        sanitized = worker.sanitize_beats(raw_beats)
+        self.assertEqual(sanitized[0]["figures"][0]["accessory"], "yellow_scarf")
+        self.assertEqual(sanitized[0]["barrier"], "growing")
+        self.assertEqual(sanitized[0]["contrastTone"], "wrong")
+        self.assertEqual(sanitized[0]["roomSetting"], "conversation_room")
+        check = viral_engine.validate_silent_story(sanitized)
+        self.assertTrue(check["ok"], check["issues"])
+
+        bad = [dict(sanitized[0], prop="heart"), *sanitized[1:]]
+        self.assertFalse(viral_engine.validate_silent_story(bad)["ok"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+

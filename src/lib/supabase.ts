@@ -70,13 +70,27 @@ export function saveSupabaseConfig(cfg: SupabaseConfig): string | null {
   return null;
 }
 
+let cachedClientKey = '';
+let cachedClient: SupabaseClient | null = null;
+
 export function createStudioClient(cfg: SupabaseConfig): SupabaseClient | null {
   if (!cfg.url || !cfg.anonKey || isServiceRoleKey(cfg.anonKey)) return null;
-  return createClient(cfg.url, cfg.anonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: false,
-    },
-  });
+  const cacheKey = `${cfg.url}|${cfg.anonKey}`;
+  if (cachedClient && cachedClientKey === cacheKey) {
+    return cachedClient;
+  }
+  try {
+    cachedClient = createClient(cfg.url, cfg.anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+      },
+    });
+    cachedClientKey = cacheKey;
+    return cachedClient;
+  } catch (err) {
+    console.warn('Supabase client init failed:', err);
+    return null;
+  }
 }

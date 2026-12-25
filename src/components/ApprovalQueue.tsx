@@ -1,9 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
+import { upsertLocalVideo } from '@/lib/localVideos';
 import { createSignedVideoUrl } from '@/lib/storage';
 import { detectMusicMood, moodDisplayLabel } from '@/scene/music';
+import { classifyPsychologyTheme } from '@/scene/psychologyEngine';
 import { sanitizeBeats, splitScriptToBeats } from '@/scene/timeline';
-import { Beat, ExplainerVideoRow, VideoTempo } from '@/scene/types';
+import { Beat, ExplainerVideoRow, RenderProgress, VideoTempo } from '@/scene/types';
+import {
+  buildUnspokenStandardPackage,
+  findVerifiedResearchSource,
+  generateFiveHooks,
+  HookCandidate,
+  ResearchCitation,
+  runQualityCheckChecklist,
+} from '@/scene/unspokenStandard';
 import {
   ApprovalMetadata,
   auditShortRetention,
@@ -24,24 +34,37 @@ import ThumbnailSelector, { ThumbnailCandidate } from './ThumbnailSelector';
 import VideoPreviewPlayer from './VideoPreviewPlayer';
 import {
   AlertTriangle,
+  BookOpen,
   CalendarClock,
   Check,
   CheckCircle2,
   ClipboardCheck,
   HelpCircle,
   Play,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
   ThumbsDown,
   Type,
 } from 'lucide-react';
 
 interface Props {
   supabase: SupabaseClient | null;
+  userId?: string;
   localOnly: boolean;
   videos: ExplainerVideoRow[];
   insights: ChannelInsights;
   availableTopics: string[];
   onRefreshVideos: () => Promise<void>;
   onOpenEditor: (id: string) => void;
+  onRecordManualMetrics?: (metric: {
+    videoId?: string;
+    title: string;
+    durationSec: number;
+    stayedToWatchPct: number | null;
+    avgViewPercentage: number | null;
+    hookType?: HookType;
+  }) => Promise<void>;
 }
 
 const EVIDENCE_BADGE_MAP: Record<EvidenceLevel, { label: string; cls: string }> = {
@@ -90,12 +113,14 @@ function readExistingHookType(video: ExplainerVideoRow): HookType | undefined {
 
 export default function ApprovalQueue({
   supabase,
+  userId = 'local_guest',
   localOnly,
   videos,
   insights,
   availableTopics,
   onRefreshVideos,
   onOpenEditor,
+  onRecordManualMetrics,
 }: Props) {
   const reviewable = useMemo(
     () =>
@@ -139,10 +164,12 @@ export default function ApprovalQueue({
   const scheduleCandidates = useMemo(() => buildDutchScheduleCandidates(), []);
 
   const [finalVideoUrl, setFinalVideoUrl] = useState<string | null>(null);
+  const [finalVideoFailed, setFinalVideoFailed] = useState(false);
   const [chosenTitle, setChosenTitle] = useState('');
   const [chosenDescription, setChosenDescription] = useState('');
   const [chosenPrivacy, setChosenPrivacy] = useState<'private' | 'unlisted' | 'public'>('private');
   const [dutchTimeInput, setDutchTimeInput] = useState('');
+  const [customTimeMode, setCustomTimeMode] = useState(false);
   const [pinnedComment, setPinnedComment] = useState('');
   const [madeForKids, setMadeForKids] = useState(false);
   const [voiceChecked, setVoiceChecked] = useState(true);
@@ -150,12 +177,62 @@ export default function ApprovalQueue({
   const [claimSourceDoi, setClaimSourceDoi] = useState('');
   const [factcheckConfirmed, setFactcheckConfirmed] = useState(false);
   const [studioViewedPctInput, setStudioViewedPctInput] = useState('');
+  const [manualApvPctInput, setManualApvPctInput] = useState('');
+  const [chosenHookOverride, setChosenHookOverride] = useState<HookCandidate | null>(null);
+  const [regenSeed, setRegenSeed] = useState(0);
   const [rejectionReason, setRejectionReason] = useState('');
   const [selectedThumb, setSelectedThumb] = useState<ThumbnailCandidate | null>(null);
   const [allThumbs, setAllThumbs] = useState<ThumbnailCandidate[]>([]);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const hookCandidates: HookCandidate[] = useMemo(() => {
+    if (!activeVideo) return [];
+    const rp = activeVideo.render_progress as RenderProgress | undefined;
+    if (Array.isArray(rp?.hook_candidates) && rp.hook_candidates.length > 0) {
+      return rp.hook_candidates as HookCandidate[];
+    }
+    return generateFiveHooks({
+      topic: activeVideo.title || 'Calm respect under pressure',
+      theme: classifyPsychologyTheme(`${activeVideo.title} ${activeVideo.script}`),
+      language,
+      preferredHookType: readExistingHookType(activeVideo),
+    });
+  }, [activeVideo, language]);
+
+  const matchedCitation: ResearchCitation | null = useMemo(() => {
+    if (!activeVideo) return null;
+    const rp = activeVideo.render_progress as RenderProgress | undefined;
+    if (rp?.research_citation && typeof rp.research_citation === 'object') {
+      return rp.research_citation as ResearchCitation;
+    }
+    return findVerifiedResearchSource(`${chosenTitle || activeVideo.title} ${activeVideo.script}`);
+  }, [activeVideo, chosenTitle]);
+
+  const activeBeatsForPreview = useMemo(() => {
+    if (!chosenHookOverride || beats.length === 0) return beats;
+    const copy = [...beats];
+    copy[0] = {
+      ...copy[0],
+      say: chosenHookOverride.hook,
+      title: chosenHookOverride.beatTitle,
+    };
+    return copy;
+  }, [beats, chosenHookOverride]);
+
+  const qualityCheck = useMemo(() => {
+    if (!activeVideo) return null;
+    return runQualityCheckChecklist({
+      beats: activeBeatsForPreview,
+      tempo,
+      script: activeBeatsForPreview.map((b) => b.say).join(' '),
+      beatDurations: Array.isArray(activeVideo.beat_durations) ? activeVideo.beat_durations : undefined,
+      titleOrTopic: chosenTitle || activeVideo.title,
+      claimSourceText: claimSourceDoi,
+      researchCitation: matchedCitation,
+    });
+  }, [activeVideo, activeBeatsForPreview, tempo, chosenTitle, claimSourceDoi, matchedCitation]);
 
   useEffect(() => {
     if (!activeVideo) return;
@@ -177,11 +254,19 @@ export default function ApprovalQueue({
     setMadeForKids(Boolean(existing?.madeForKids));
     setVoiceChecked(true);
     setSubtitleChecked(true);
-    setClaimSourceDoi(existing?.claimSourceDoi ?? '');
-    setFactcheckConfirmed(Boolean(existing?.factcheckConfirmed));
+    const rp = activeVideo.render_progress as RenderProgress | undefined;
+    const citeLabel = rp?.research_citation
+      ? `${rp.research_citation.authors} (${rp.research_citation.year}) — ${rp.research_citation.title}`
+      : '';
+    setClaimSourceDoi(existing?.claimSourceDoi ?? citeLabel);
+    setFactcheckConfirmed(Boolean(existing?.factcheckConfirmed ?? Boolean(rp?.research_citation)));
     setStudioViewedPctInput(
       typeof existing?.studioViewedPct === 'number' ? String(existing.studioViewedPct) : '',
     );
+    setManualApvPctInput(
+      typeof existing?.manualApvPct === 'number' ? String(existing.manualApvPct) : '',
+    );
+    setChosenHookOverride(null);
     setRejectionReason(existing?.rejectionReason ?? '');
     setSelectedThumb(null);
     setAllThumbs([]);
@@ -189,6 +274,7 @@ export default function ApprovalQueue({
 
   useEffect(() => {
     let mounted = true;
+    setFinalVideoFailed(false);
     if (!supabase || localOnly || !activeVideo?.final_video_path) {
       setFinalVideoUrl(null);
       return;
@@ -268,12 +354,95 @@ export default function ApprovalQueue({
     );
   }
 
+  async function handleRegenerateWithinRules() {
+    if (!activeVideo) return;
+    setErrorMsg(null);
+    setFeedback(null);
+    setSaving(true);
+    try {
+      const nextSeed = regenSeed + 1;
+      setRegenSeed(nextSeed);
+      const pkg = buildUnspokenStandardPackage({
+        topicOrTitle: chosenTitle || activeVideo.title || 'Calm respect under pressure',
+        language,
+        lockedVoice: activeVideo.voice || (language === 'en' ? 'en-US-AndrewNeural' : 'nl-NL-FennaNeural'),
+        musicMode: activeVideo.music_path ?? 'auto:auto',
+        preferredHookType:
+          nextSeed % 3 === 1 ? 'claim_contrast' : nextSeed % 3 === 2 ? 'story_situation' : 'question_curiosity',
+        variantSeed: nextSeed,
+      });
+
+      const nextRp: RenderProgress = {
+        ...((activeVideo.render_progress as RenderProgress | undefined) ?? {}),
+        hook_type: pkg.hookType,
+        psychology_theme: pkg.theme,
+        exact_sentence: pkg.exactSentence,
+        hook_candidates: pkg.hookCandidates,
+        research_citation: pkg.researchCitation,
+        flagged_no_research: pkg.qualityCheck.flaggedNoSource,
+        quality_check: pkg.qualityCheck as unknown as Record<string, unknown>,
+      };
+
+      const targetSec = Math.min(26, Math.max(20, Math.ceil(pkg.estimatedDurationSec)));
+      if (supabase && !localOnly) {
+        const { error: upErr } = await supabase
+          .from('explainer_videos')
+          .update({
+            title: pkg.title,
+            script: pkg.script,
+            tempo: pkg.tempo,
+            voice: pkg.voice,
+            music_path: pkg.musicPath,
+            target_seconds: targetSec,
+            beats: pkg.beats,
+            beat_durations: [],
+            render_progress: nextRp,
+          })
+          .eq('id', activeVideo.id);
+        if (upErr) throw new Error(upErr.message);
+      } else {
+        upsertLocalVideo({
+          id: activeVideo.id,
+          userId: activeVideo.user_id || userId,
+          title: pkg.title,
+          script: pkg.script,
+          format: '9:16',
+          targetSeconds: targetSec,
+          tempo: pkg.tempo,
+          voice: pkg.voice,
+          musicPath: pkg.musicPath,
+          beats: pkg.beats,
+          renderProgress: nextRp,
+        });
+      }
+      setChosenHookOverride(pkg.chosenHook);
+      if (pkg.researchCitation && !claimSourceDoi.trim()) {
+        setClaimSourceDoi(`${pkg.researchCitation.authors} (${pkg.researchCitation.year}) — ${pkg.researchCitation.title}`);
+        setFactcheckConfirmed(true);
+      }
+      await onRefreshVideos();
+      setFeedback(
+        `Short automatisch hergegenereerd binnen alle eisen: ${pkg.wordCount} woorden · ${pkg.estimatedDurationSec.toFixed(1)}s · max shot ${pkg.qualityCheck.maxShotSec.toFixed(1)}s.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Hergenereren mislukt.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleApprove() {
     if (!activeVideo) return;
     setErrorMsg(null);
     setFeedback(null);
     if (!titleLint.title) {
       setErrorMsg('Vul eerst een geldige titel in.');
+      return;
+    }
+    if (qualityCheck?.blocked) {
+      setErrorMsg(
+        `Publicatie geblokkeerd door Kwaliteitscheck: ${qualityCheck.blockerReasons[0]} Klik op "Automatisch hergenereren binnen regels".`,
+      );
       return;
     }
     setSaving(true);
@@ -285,9 +454,19 @@ export default function ApprovalQueue({
       parsedStudioViewed !== null && Number.isFinite(parsedStudioViewed) && parsedStudioViewed >= 0 && parsedStudioViewed <= 100
         ? Math.round(parsedStudioViewed * 10) / 10
         : null;
-    const totalWords = (activeVideo.script || '').trim().split(/\s+/).filter(Boolean).length;
-    const estSec = audit?.estimatedSeconds ?? 0;
+    const parsedManualApv = manualApvPctInput.trim() === ''
+      ? null
+      : Number(manualApvPctInput.replace(',', '.'));
+    const validManualApv =
+      parsedManualApv !== null && Number.isFinite(parsedManualApv) && parsedManualApv >= 0 && parsedManualApv <= 250
+        ? Math.round(parsedManualApv * 10) / 10
+        : null;
+
+    const updatedScript = activeBeatsForPreview.map((b) => b.say).join(' ').trim();
+    const totalWords = updatedScript.split(/\s+/).filter(Boolean).length;
+    const estSec = qualityCheck?.totalDurationSec ?? audit?.estimatedSeconds ?? 0;
     const wordsPerSecond = estSec > 0 ? Math.round((totalWords / estSec) * 100) / 100 : undefined;
+    const chosenHookType = chosenHookOverride?.hookType ?? existingApproval?.hookType ?? readExistingHookType(activeVideo);
 
     const approval: ApprovalMetadata = {
       approved: true,
@@ -308,47 +487,86 @@ export default function ApprovalQueue({
       claimSourceDoi: claimSourceDoi.trim() || undefined,
       factcheckConfirmed,
       studioViewedPct: validStudioViewed,
-      hookType: existingApproval?.hookType ?? readExistingHookType(activeVideo),
-      templateVersion: existingApproval?.templateVersion ?? 'v2-anti-template',
+      manualApvPct: validManualApv,
+      hookType: chosenHookType,
+      chosenHookText: activeBeatsForPreview[0]?.say,
+      researchCitationId: matchedCitation?.id,
+      researchCitationText: matchedCitation
+        ? `${matchedCitation.authors} (${matchedCitation.year}) — ${matchedCitation.title}`
+        : claimSourceDoi.trim() || undefined,
+      templateVersion: existingApproval?.templateVersion ?? 'v4-unspoken-standard',
       wordsPerSecond,
       decisionSummary: [
         ...decisionItems,
         {
           key: 'factcheck',
-          label: 'Factcheck-gate',
-          chosen: factcheckConfirmed
-            ? (claimSourceDoi.trim() ? `Bevestigd (${claimSourceDoi.trim()})` : 'Bevestigd door maker')
-            : 'Nog niet bevestigd',
-          alternatives: ['Ongecontroleerde claim zonder bron'],
-          why: 'Psychologie-claims met eigen bronvermelding verminderen sjabloon- en desinformatierisico.',
-          evidenceLevel: factcheckConfirmed && claimSourceDoi.trim() ? 'aanwijzing' : 'vuistregel',
+          label: 'Onderzoek & Bron',
+          chosen: matchedCitation
+            ? `${matchedCitation.authors} (${matchedCitation.year})`
+            : claimSourceDoi.trim()
+              ? `Eigen bron (${claimSourceDoi.trim()})`
+              : 'Nog geen bron gekoppeld',
+          alternatives: ['Ongecontroleerde claim zonder studie'],
+          why: matchedCitation?.principle || 'Claims in The Unspoken Standard rusten op gevestigd psychologisch onderzoek.',
+          evidenceLevel: matchedCitation || claimSourceDoi.trim() ? 'aanwijzing' : 'vuistregel',
         },
       ],
     };
 
     try {
+      const nextProgress: RenderProgress = {
+        ...((activeVideo.render_progress as RenderProgress | undefined) ?? {}),
+        hook_type: chosenHookType,
+        ...(matchedCitation ? { research_citation: matchedCitation } : {}),
+        flagged_no_research: Boolean(qualityCheck?.flaggedNoSource),
+        quality_check: qualityCheck as unknown as Record<string, unknown>,
+        approval: approval as unknown as Record<string, unknown>,
+      };
+
       if (supabase && !localOnly) {
-        const nextProgress = {
-          ...((activeVideo.render_progress as Record<string, unknown>) ?? {}),
-          approval,
-        };
         const { error } = await supabase
           .from('explainer_videos')
           .update({
             title: titleLint.title,
+            script: updatedScript,
+            beats: activeBeatsForPreview,
             render_progress: nextProgress,
           })
           .eq('id', activeVideo.id);
         if (error) throw new Error(error.message);
-        await onRefreshVideos();
-        setFeedback(
-          `Goedgekeurd & ingepland voor ${scheduledDutchLabel} (Nederlandse tijd). GitHub Actions post hem pas zodra dat moment bereikt is.`,
-        );
       } else {
-        setFeedback(
-          `Lokaal goedgekeurd voor ${scheduledDutchLabel}. Koppel Supabase om het ook automatisch door GitHub Actions te laten inplannen.`,
-        );
+        upsertLocalVideo({
+          id: activeVideo.id,
+          userId: activeVideo.user_id || userId,
+          title: titleLint.title,
+          script: updatedScript,
+          format: activeVideo.format === '16:9' ? '16:9' : '9:16',
+          targetSeconds: activeVideo.target_seconds || 24,
+          tempo,
+          voice: activeVideo.voice || 'en-US-AndrewNeural',
+          musicPath: activeVideo.music_path,
+          beats: activeBeatsForPreview,
+          renderProgress: nextProgress,
+        });
       }
+
+      if (onRecordManualMetrics && (validStudioViewed !== null || validManualApv !== null)) {
+        await onRecordManualMetrics({
+          videoId: activeVideo.render_progress?.youtube_video_id,
+          title: titleLint.title,
+          durationSec: Math.round(estSec || activeVideo.target_seconds || 23),
+          stayedToWatchPct: validStudioViewed,
+          avgViewPercentage: validManualApv,
+          hookType: chosenHookType,
+        });
+      }
+
+      await onRefreshVideos();
+      setFeedback(
+        supabase && !localOnly
+          ? `Goedgekeurd & ingepland voor ${scheduledDutchLabel} (Nederlandse tijd). GitHub Actions post hem pas zodra dat moment bereikt is.`
+          : `Lokaal goedgekeurd & in Leerloop opgeslagen voor ${scheduledDutchLabel}.`,
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Opslaan van goedkeuring mislukt.');
     } finally {
@@ -475,11 +693,12 @@ export default function ApprovalQueue({
                   </span>
                 )}
               </div>
-              {finalVideoUrl ? (
+              {finalVideoUrl && !finalVideoFailed ? (
                 <video
                   controls
                   playsInline
                   src={finalVideoUrl}
+                  onError={() => setFinalVideoFailed(true)}
                   className={`w-full rounded-xl bg-black ${
                     activeVideo.format === '16:9' ? 'aspect-video' : 'aspect-[9/16] max-h-[460px] mx-auto'
                   }`}
@@ -487,10 +706,10 @@ export default function ApprovalQueue({
               ) : (
                 <VideoPreviewPlayer
                   format={activeVideo.format === '16:9' ? '16:9' : '9:16'}
-                  beats={beats}
+                  beats={activeBeatsForPreview}
                   tempo={tempo}
                   beatDurations={
-                    Array.isArray(activeVideo.beat_durations) && activeVideo.beat_durations.length === beats.length
+                    Array.isArray(activeVideo.beat_durations) && activeVideo.beat_durations.length === activeBeatsForPreview.length
                       ? activeVideo.beat_durations
                       : undefined
                   }
@@ -498,20 +717,113 @@ export default function ApprovalQueue({
                   whisperWords={[]}
                 />
               )}
-              {!finalVideoUrl && (
+              {(!finalVideoUrl || finalVideoFailed) && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Live voorbeeld (MP4 wordt getoond zodra Colab of GitHub Actions klaar is).
+                  {finalVideoFailed
+                    ? 'MP4 kon niet worden afgespeeld in deze browser; je ziet het live voorbeeld.'
+                    : 'Live voorbeeld (MP4 wordt getoond zodra Colab of GitHub Actions klaar is).'}
                 </p>
               )}
             </section>
 
             <div className="lg:col-span-7 space-y-5">
-              {/* Titel */}
+              {/* Kwaliteitscheck vóór goedkeuring (harde gate) */}
+              {qualityCheck && (
+                <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      {qualityCheck.blocked ? (
+                        <ShieldAlert className="h-4 w-4 text-red-500" />
+                      ) : (
+                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                      )}
+                      Kwaliteitscheck vóór goedkeuring
+                    </h3>
+                    {qualityCheck.blocked && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleRegenerateWithinRules()}
+                        className="min-h-[34px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] px-3 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Automatisch hergenereren binnen regels
+                      </button>
+                    )}
+                  </div>
+
+                  {qualityCheck.blocked && (
+                    <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-800 dark:text-red-200">
+                      Video geblokkeerd vóór publicatie: {qualityCheck.blockerReasons.join(' ')}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {qualityCheck.checks.map((chk) => (
+                      <div
+                        key={chk.key}
+                        className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
+                          chk.passed
+                            ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
+                            : chk.blocking
+                              ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/30'
+                              : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-slate-900 dark:text-white inline-flex items-start gap-1">
+                            {chk.passed ? (
+                              <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                            )}
+                            <span>{chk.label}</span>
+                          </span>
+                          <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                            {chk.actual}
+                          </span>
+                        </div>
+                        <p className="text-slate-500 dark:text-slate-400 leading-snug">{chk.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Psychologie-onderzoek & Bron */}
+              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <BookOpen className="h-4 w-4 text-slate-500" />
+                  Onderbouwde psychologie-bron
+                </h3>
+                {matchedCitation ? (
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3 text-xs space-y-1">
+                    <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                      {matchedCitation.authors} ({matchedCitation.year}) — {matchedCitation.publication}
+                    </p>
+                    <p className="text-emerald-800 dark:text-emerald-300 italic">{matchedCitation.title}</p>
+                    <p className="text-emerald-800/90 dark:text-emerald-200/90">{matchedCitation.principle}</p>
+                  </div>
+                ) : claimSourceDoi.trim() ? (
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3 text-xs text-emerald-900 dark:text-emerald-200">
+                    Zelf opgegeven onderzoeksbron: <strong>{claimSourceDoi}</strong>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>
+                      Vlag: geen onderbouwde psychologie-bron gekoppeld. Het systeem verzint nooit studies of cijfers — vul hieronder een echte bron in of hergenereer op een onderbouwd thema.
+                    </span>
+                  </div>
+                )}
+              </section>
+
+              {/* Titel & 5 Hooks */}
               <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <Type className="h-4 w-4 text-slate-500" />
-                    2. Titel goedkeuren of aanpassen
+                    2. Titel &amp; 5 gescoorde hooks goedkeuren
                   </h3>
                   <span className="text-[11px] font-mono tabular-nums text-slate-500">
                     {titleLint.length}/45 tekens
@@ -529,9 +841,54 @@ export default function ApprovalQueue({
                   <p className="text-[11px] text-amber-700 dark:text-amber-400">{titleLint.issues[0]}</p>
                 )}
 
-                <div className="space-y-1.5">
+                {hookCandidates.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      5 gescoorde opening-hooks (0–2s, max 9 woorden — klik om de opening aan te passen):
+                    </p>
+                    {hookCandidates.map((cand, idx) => {
+                      const normHook = cand.hook.trim().toLowerCase().replace(/\s+/g, ' ');
+                      const firstBeatNorm = (activeBeatsForPreview[0]?.say ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+                      const openingPairNorm = activeBeatsForPreview
+                        .slice(0, 2)
+                        .map((b) => b.say)
+                        .join(' ')
+                        .trim()
+                        .toLowerCase()
+                        .replace(/\s+/g, ' ');
+                      const activeHook =
+                        firstBeatNorm === normHook ||
+                        openingPairNorm === normHook ||
+                        openingPairNorm.startsWith(normHook);
+                      return (
+                        <button
+                          key={cand.hook}
+                          type="button"
+                          onClick={() => setChosenHookOverride(cand)}
+                          className={`w-full text-left rounded-xl border p-2.5 text-xs transition-colors ${
+                            activeHook
+                              ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-50 dark:bg-slate-800'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-white">
+                              {idx === 0 ? '★ ' : `${idx + 1}. `}{cand.hook}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                              {cand.score}/{cand.maxScore} · {cand.wordCount}w · {cand.angle}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{cand.reason}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Alternatieven &amp; waarom het systeem koos voor #1:
+                    Titel-alternatieven:
                   </p>
                   {titleCandidates.map((cand, idx) => {
                     const active = cand.title === chosenTitle;
@@ -563,32 +920,28 @@ export default function ApprovalQueue({
 
               {/* Publicatietijd NL */}
               <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <CalendarClock className="h-4 w-4 text-slate-500" />
-                  3. Publicatietijd (Nederlandse tijd · Europe/Amsterdam)
-                </h3>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    type="datetime-local"
-                    value={dutchTimeInput}
-                    onChange={(e) => setDutchTimeInput(e.target.value)}
-                    className="min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-mono"
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <CalendarClock className="h-4 w-4 text-slate-500" />
+                    3. Publicatietijd (Nederlandse tijd)
+                  </h3>
                   <span className="text-xs text-slate-600 dark:text-slate-300">
-                    Gepland: <strong>{scheduledDutchLabel}</strong> (NL)
+                    Gepland: <strong>{scheduledDutchLabel}</strong>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {scheduleCandidates.map((slot, idx) => {
-                    const active = slot.dutchInput === dutchTimeInput;
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {scheduleCandidates.slice(0, 3).map((slot, idx) => {
+                    const active = !customTimeMode && slot.dutchInput === dutchTimeInput;
                     return (
                       <button
                         key={slot.slotName}
                         type="button"
-                        onClick={() => setDutchTimeInput(slot.dutchInput)}
-                        className={`text-left rounded-xl border p-2.5 text-[11px] space-y-0.5 transition-colors ${
+                        onClick={() => {
+                          setCustomTimeMode(false);
+                          setDutchTimeInput(slot.dutchInput);
+                        }}
+                        className={`text-left rounded-xl border p-3 text-[11px] space-y-0.5 transition-colors ${
                           active
                             ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-50 dark:bg-slate-800'
                             : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -597,12 +950,38 @@ export default function ApprovalQueue({
                         <p className="font-semibold text-slate-900 dark:text-white">
                           {idx === 0 ? '★ ' : ''}{slot.slotName}
                         </p>
-                        <p className="font-mono text-slate-500">{slot.dutchLabel}</p>
-                        <p className="text-slate-500 dark:text-slate-400 leading-snug">{slot.reason}</p>
+                        <p className="font-mono text-slate-600 dark:text-slate-300">{slot.dutchLabel}</p>
                       </button>
                     );
                   })}
+
+                  <button
+                    type="button"
+                    onClick={() => setCustomTimeMode(true)}
+                    className={`text-left rounded-xl border p-3 text-[11px] space-y-0.5 transition-colors ${
+                      customTimeMode || !scheduleCandidates.slice(0, 3).some((s) => s.dutchInput === dutchTimeInput)
+                        ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-50 dark:bg-slate-800'
+                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900 dark:text-white">4. Zelf kiezen</p>
+                    <p className="text-slate-500 dark:text-slate-400">Eigen datum &amp; tijd (NL)</p>
+                  </button>
                 </div>
+
+                {(customTimeMode || !scheduleCandidates.slice(0, 3).some((s) => s.dutchInput === dutchTimeInput)) && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <input
+                      type="datetime-local"
+                      value={dutchTimeInput}
+                      onChange={(e) => setDutchTimeInput(e.target.value)}
+                      className="min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-mono"
+                    />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Tijdzone: Europe/Amsterdam (CET/CEST automatisch).
+                    </span>
+                  </div>
+                )}
               </section>
             </div>
           </div>
@@ -710,24 +1089,43 @@ export default function ApprovalQueue({
                 </label>
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                  YouTube Studio &ldquo;Viewed vs. Swiped Away&rdquo; (%) — optioneel achteraf
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                      Blijven kijken % (Studio)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={0.1}
+                      value={studioViewedPctInput}
+                      onChange={(e) => setStudioViewedPctInput(e.target.value)}
+                      placeholder="bijv. 68.5"
+                      className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-mono"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                      Gem. bekeken % (APV)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={250}
+                      step={0.1}
+                      value={manualApvPctInput}
+                      onChange={(e) => setManualApvPctInput(e.target.value)}
+                      placeholder="bijv. 82.0"
+                      className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-mono"
+                    />
+                  </label>
+                </div>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Ontbreekt een cijfer uit de API? Typ het hier zelf in zodat de Leerloop er direct op doorrekent (conclusies pas vanaf 10 video’s).
                 </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={0.1}
-                  value={studioViewedPctInput}
-                  onChange={(e) => setStudioViewedPctInput(e.target.value)}
-                  placeholder="bijv. 68.5 (alleen zichtbaar in Studio)"
-                  className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-mono"
-                />
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Alleen handmatig uit YouTube Studio te halen; betrouwbaarder dan API-benadering.
-                </span>
-              </label>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
@@ -756,12 +1154,16 @@ export default function ApprovalQueue({
               </div>
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || Boolean(qualityCheck?.blocked)}
                 onClick={handleApprove}
-                className="min-h-[42px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="min-h-[42px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {saving ? 'Opslaan…' : `Goedkeuren & inplannen (${scheduledDutchLabel})`}
+                {saving
+                  ? 'Opslaan…'
+                  : qualityCheck?.blocked
+                    ? 'Geblokkeerd door Kwaliteitscheck'
+                    : `Goedkeuren & inplannen (${scheduledDutchLabel})`}
               </button>
             </div>
           </section>

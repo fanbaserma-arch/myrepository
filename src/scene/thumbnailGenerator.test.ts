@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED_POSES, ALLOWED_PROPS } from './types';
+import { ALLOWED_CAMERAS, ALLOWED_EMOTIONS, ALLOWED_FIGURE_FX, ALLOWED_LIGHTINGS, ALLOWED_POSES, ALLOWED_PROPS } from './types';
 import { detectMusicMood, MUSIC_MOOD_OPTIONS } from './music';
 import { splitScriptToBeats } from './timeline';
 import {
@@ -8,14 +8,24 @@ import {
   getThumbnailDimensions,
   inferThumbnailDefaults,
   sanitizeThumbnailFilename,
+  THUMBNAIL_ACCENTS,
   THUMBNAIL_VARIANTS,
   wrapThumbnailTitle,
 } from './thumbnailGenerator';
 
-test('catalog exposes rich poses, symbols, thumbnail styles, and calm/suspense music moods', () => {
-  assert.ok(ALLOWED_POSES.length >= 20, `expected >= 20 poses, got ${ALLOWED_POSES.length}`);
-  assert.ok(ALLOWED_PROPS.filter((p) => p !== 'none').length >= 20, 'expected >= 20 visible symbols');
-  assert.ok(THUMBNAIL_VARIANTS.length >= 5, `expected >= 5 thumbnail styles, got ${THUMBNAIL_VARIANTS.length}`);
+test('catalog exposes maximized poses, symbols, lightings, thumbnail styles, and calm/suspense music moods', () => {
+  assert.equal(ALLOWED_POSES.length, 44, `expected 44 poses, got ${ALLOWED_POSES.length}`);
+  assert.equal(ALLOWED_EMOTIONS.length, 15, `expected 15 emotions, got ${ALLOWED_EMOTIONS.length}`);
+  assert.equal(ALLOWED_CAMERAS.length, 5, `expected 5 cameras, got ${ALLOWED_CAMERAS.length}`);
+  assert.equal(ALLOWED_FIGURE_FX.length, 11, `expected 11 figure FX, got ${ALLOWED_FIGURE_FX.length}`);
+  assert.equal(ALLOWED_PROPS.filter((p) => p !== 'none').length, 35, 'expected 35 visible symbols');
+  assert.equal(ALLOWED_LIGHTINGS.length, 6, `expected 6 lightings, got ${ALLOWED_LIGHTINGS.length}`);
+  assert.equal(THUMBNAIL_VARIANTS.length, 10, `expected 10 thumbnail styles, got ${THUMBNAIL_VARIANTS.length}`);
+  assert.deepEqual(
+    THUMBNAIL_ACCENTS.map((a) => a.hex.toUpperCase()),
+    ['#F4E34A', '#FFFFFF'],
+    'thumbnail accents must stay strictly yellow/white',
+  );
   assert.ok(MUSIC_MOOD_OPTIONS.filter((m) => m.id !== 'auto' && m.id !== 'none').length >= 8);
 });
 
@@ -42,7 +52,7 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
   assert.equal(rel.pose, 'think');
 
   const secret = inferThumbnailDefaults('Het echte geheim van zelfvertrouwen');
-  assert.equal(secret.variant, 'poster');
+  assert.equal(secret.variant, 'noir');
   assert.equal(secret.prop, 'lightbulb');
   assert.equal(secret.pose, 'explain');
 
@@ -56,9 +66,14 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
   assert.equal(hug.prop, 'heart');
 
   const fist = inferThumbnailDefaults('Waarom ruzie soms op de vuist gaat');
-  assert.equal(fist.variant, 'duel');
+  assert.equal(fist.variant, 'split_vs');
   assert.equal(fist.pose, 'punch');
   assert.equal(fist.prop, 'fist');
+
+  const stairs = inferThumbnailDefaults('Zo klim je de trap omhoog naar rust');
+  assert.equal(stairs.variant, 'stairs');
+  assert.equal(stairs.pose, 'climb_stairs');
+  assert.equal(stairs.prop, 'stairs');
 
   const broken = inferThumbnailDefaults('Na een pijnlijke breuk opnieuw beginnen');
   assert.equal(broken.prop, 'broken_heart');
@@ -117,6 +132,25 @@ test('splitScriptToBeats applies dramatic interactions ONLY when context explici
   assert.equal(argueBeats[0].figures.length, 2);
   assert.equal(argueBeats[0].figures[0].pose, 'argue');
   assert.equal(argueBeats[0].figures[1].pose, 'argue');
+
+  const walkPunchBeats = splitScriptToBeats('He walks up and punches him in the face.');
+  assert.equal(walkPunchBeats[0].figures.length, 2);
+  assert.ok(walkPunchBeats[0].figures.some((f) => f.pose === 'walk_and_punch'));
+  assert.ok(walkPunchBeats[0].figures.some((f) => f.pose === 'fall_shock'));
+
+  const slamBeats = splitScriptToBeats('He slams the door and leaves.');
+  assert.equal(slamBeats[0].figures[0].pose, 'door_slam');
+
+  const stairsBeats = splitScriptToBeats('She walks up the stairs to the top.');
+  assert.equal(stairsBeats[0].figures[0].pose, 'climb_stairs');
+
+  const whisperBeats = splitScriptToBeats('She leans in and whispers a secret.');
+  assert.equal(whisperBeats[0].figures.length, 2);
+  assert.ok(whisperBeats[0].figures.some((f) => f.pose === 'whisper'));
+  assert.ok(whisperBeats[0].figures.some((f) => f.pose === 'listen'));
+
+  const sitBeats = splitScriptToBeats('He sits alone and thinks deeply about it.');
+  assert.equal(sitBeats[0].figures[0].pose, 'sit_think');
 });
 
 test('detectMusicMood routes Dutch scripts to fitting warm or suspenseful moods', () => {

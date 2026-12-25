@@ -29,7 +29,12 @@ from music_selector import resolve_background_music
 from render_frames import render_chunk_mp4
 
 FPS = 30
-GAP_SILENCE_SEC = 0.120
+GAP_SILENCE_SEC = 0.080
+MAX_SILENCE_SEC = 0.250
+SILENCE_TRIM_FILTER = (
+    "silenceremove=start_periods=1:start_duration=0.20:start_threshold=-40dB:"
+    "stop_periods=-1:stop_duration=0.25:stop_threshold=-38dB"
+)
 MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
 MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
@@ -62,6 +67,28 @@ ALLOWED_POSES = {
     "punch",
     "hug",
     "kiss",
+    "walk_and_punch",
+    "door_slam",
+    "open_door",
+    "climb_stairs",
+    "sit_think",
+    "whisper",
+    "clap",
+    "salute",
+    "check_watch",
+    "fall_shock",
+    "turn_away",
+    "stop_hand",
+    "shout",
+    "uncross",
+    "litter_trash",
+    "scroll_phone",
+    "cower_small",
+    "pull_strings",
+    "wear_mask",
+    "slump_sad",
+    "brag_tall",
+    "gossip_whisper",
 }
 
 ALLOWED_EMOTIONS = {
@@ -71,7 +98,46 @@ ALLOWED_EMOTIONS = {
     "tense",
     "shocked",
     "happy",
+    "angry",
+    "in_love",
+    "relaxed",
+    "sad",
+    "ashamed",
+    "anxious",
+    "arrogant",
+    "disgusted",
+    "overwhelmed",
 }
+
+ALLOWED_CAMERAS = {"normal", "overhead", "close_up_eyes", "wide", "low_angle"}
+ALLOWED_FIGURE_FX = {
+    "none",
+    "angry_steam",
+    "dragon_shout",
+    "love_hearts",
+    "shock_burst",
+    "blush",
+    "sweat_drops",
+    "overthink_spiral",
+    "gloom_lines",
+    "sound_waves",
+    "sparkles",
+}
+ALLOWED_SCENIC_ACTIONS = {
+    "none",
+    "table_group",
+    "trash_bin",
+    "phone_glow",
+    "puppet_strings",
+    "pedestal",
+    "gossip_arcs",
+    "clock_giant",
+}
+ALLOWED_ACCESSORIES = {"yellow_scarf", "plain"}
+ALLOWED_BARRIERS = {"none", "growing", "tall", "cracking", "breaking", "gone"}
+ALLOWED_CONTRAST_TONES = {"none", "wrong", "pause", "right"}
+ALLOWED_ROOM_SETTINGS = {"none", "conversation_room"}
+ALLOWED_STORY_STAGES = {"problem", "reaction", "turning_point", "new_behaviour", "result"}
 
 ALLOWED_PROPS = {
     "none",
@@ -96,7 +162,140 @@ ALLOWED_PROPS = {
     "star",
     "scale",
     "fist",
+    "door",
+    "stairs",
+    "key",
+    "magnet",
+    "mask",
+    "hourglass",
+    "mirror",
+    "compass",
+    "mic",
+    "trophy",
+    "chain",
+    "moon",
+    "phone",
+    "check",
 }
+
+ALLOWED_LIGHTINGS = {
+    "default",
+    "spotlight",
+    "dual_spot",
+    "halo",
+    "dramatic",
+    "warm_glow",
+}
+
+_ENGLISH_MARKERS = {
+    "the", "a", "an", "and", "or", "but", "to", "of", "in", "for", "with", "on", "at", "from",
+    "by", "about", "as", "into", "like", "through", "after", "over", "between", "out", "against",
+    "during", "without", "before", "under", "around", "among", "you", "your", "yours", "they",
+    "their", "them", "we", "our", "he", "him", "his", "she", "her", "it", "its", "this", "that",
+    "these", "those", "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
+    "do", "does", "did", "will", "would", "should", "can", "could", "may", "might", "must",
+    "how", "why", "what", "when", "where", "who", "which", "people", "never", "always", "most",
+    "make", "talk", "stop", "watch", "try", "stay", "calm", "feel", "mind", "secret", "rule",
+    "because", "really", "just", "more", "very", "also", "here", "there", "now", "only", "first",
+    "second", "walk", "door", "stairs", "punch", "face", "respect", "confidence", "boring",
+}
+
+_DUTCH_MARKERS = {
+    "de", "het", "een", "en", "of", "maar", "want", "dus", "dat", "die", "dit", "deze", "van",
+    "voor", "met", "naar", "op", "in", "uit", "bij", "aan", "over", "door", "om", "tot", "als",
+    "dan", "toen", "wanneer", "omdat", "terwijl", "zonder", "tijdens", "je", "jij", "jou", "jouw",
+    "hij", "hem", "zijn", "zij", "ze", "haar", "wij", "we", "ons", "jullie", "hun", "hen",
+    "is", "was", "ben", "bent", "waren", "wordt", "werd", "worden", "heeft", "heb", "hebt", "had",
+    "kan", "kunt", "kon", "mag", "moet", "moest", "wil", "wilt", "zou", "zullen", "zal", "gaat",
+    "ging", "gaan", "komt", "kwam", "komen", "doet", "deed", "doen", "niet", "geen", "ook", "nog",
+    "wel", "heel", "hele", "meer", "minder", "veel", "weinig", "vaak", "altijd", "nooit", "hoe",
+    "waarom", "wat", "wie", "welke", "mensen", "stilte", "regel", "fout", "geheim", "kijk", "blijf",
+    "rustig", "echt", "precies", "daarom", "eigenlijk", "meteen", "direct", "elkaar", "deur", "trap",
+}
+
+_MALE_VOICES = {
+    "nl-NL-MaartenNeural",
+    "nl-BE-ArnaudNeural",
+    "en-US-AndrewNeural",
+    "en-US-AndrewMultilingualNeural",
+}
+
+
+def detect_text_language(text: str, fallback: str = "en") -> str:
+    """Bepaalt op basis van echte markerwoorden of de tekst Engels ('en') of Nederlands ('nl') is."""
+    safe_fb = "nl" if str(fallback or "").strip().lower().startswith("nl") else "en"
+    cleaned = re.sub(r"[^a-zà-ÿ0-9\s'-]", " ", (text or "").lower())
+    words = [w for w in cleaned.split() if w]
+    if not words:
+        return safe_fb
+    en_score = sum(1 for w in words if w in _ENGLISH_MARKERS)
+    nl_score = sum(1 for w in words if w in _DUTCH_MARKERS)
+    if en_score == 0 and nl_score == 0:
+        return safe_fb
+    if en_score > nl_score:
+        return "en"
+    if nl_score > en_score:
+        return "nl"
+    return safe_fb
+
+
+def ensure_voice_matches_script_language(
+    text: str,
+    preferred_voice: Optional[str] = None,
+    fallback_lang: str = "en",
+) -> Tuple[str, str, bool]:
+    """Zorgt dat de Edge-TTS stem altijd 100% klopt met de taal van het script en normaliseert legacy voice IDs."""
+    raw_voice = str(preferred_voice or "").strip()
+    lang = detect_text_language(text, fallback_lang)
+    prefer_male = raw_voice in _MALE_VOICES
+
+    if lang == "en":
+        if raw_voice in ("en-US-AndrewNeural", "en-US-JennyNeural"):
+            return raw_voice, "en", False
+        if raw_voice.startswith("nl-"):
+            next_voice = "en-US-AndrewNeural" if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-JennyNeural"
+        else:
+            next_voice = "en-US-AndrewNeural"
+        return next_voice, "en", raw_voice != next_voice
+
+    if raw_voice.startswith("nl-"):
+        return raw_voice, "nl", False
+    next_nl = "nl-NL-MaartenNeural" if prefer_male else "nl-NL-FennaNeural"
+    return next_nl, "nl", raw_voice != next_nl
+
+
+def build_fallback_whisper_words(
+    beats: Optional[List[Dict[str, Any]]],
+    beat_durations: Optional[List[float]],
+) -> List[Dict[str, Any]]:
+    """Bouwt betrouwbare woordtijden op uit het échte script zodat ondertiteling nooit leeg of verzonnen is."""
+    if not beats or not beat_durations:
+        return []
+    words_out: List[Dict[str, Any]] = []
+    cur_t = 0.0
+    for idx, beat in enumerate(beats):
+        dur = float(beat_durations[idx]) if idx < len(beat_durations) else 1.5
+        dur = max(0.3, dur)
+        raw_say = str(beat.get("say") or "").strip()
+        dlg = detect_dialogue_info(beat)
+        spoken = dlg["text"] if dlg else raw_say
+        toks = [t.strip() for t in spoken.split() if t.strip()]
+        if not toks:
+            cur_t += dur
+            continue
+        # Laat laatste gap-stilte (120ms) vrij waar mogelijk
+        active_dur = max(0.25, dur - (GAP_SILENCE_SEC if idx < len(beats) - 1 else 0.0))
+        weights = [max(1.0, float(len(re.sub(r"[^a-zA-ZÀ-ÿ0-9]", "", t)) or 1)) for t in toks]
+        total_w = sum(weights) or float(len(toks))
+        t_pos = cur_t
+        for t_i, tok in enumerate(toks):
+            w_dur = active_dur * (weights[t_i] / total_w)
+            st = round(t_pos, 3)
+            en = round(min(cur_t + active_dur, t_pos + max(0.08, w_dur)), 3)
+            words_out.append({"word": tok, "start": st, "end": max(st + 0.08, en)})
+            t_pos += w_dur
+        cur_t += dur
+    return words_out
 
 _WHISPER_MODEL = None
 
@@ -367,10 +566,20 @@ def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, An
     }
 
 
-def convert_beat_mp3_to_wav(mp3_path: Path, wav_path: Path, af_filter: str = "") -> None:
+def convert_beat_mp3_to_wav(
+    mp3_path: Path,
+    wav_path: Path,
+    af_filter: str = "",
+    trim_silence: bool = True,
+) -> None:
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_path)]
+    filters: List[str] = []
+    if trim_silence:
+        filters.append(SILENCE_TRIM_FILTER)
     if af_filter:
-        cmd.extend(["-af", af_filter])
+        filters.append(af_filter)
+    if filters:
+        cmd.extend(["-af", ",".join(filters)])
     cmd.extend(["-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
     run_cmd(cmd)
 
@@ -463,44 +672,78 @@ def _decode_wav_16k_float32(wav_path: Path):
         pcm_16k.unlink(missing_ok=True)
 
 
-def run_whisper_timestamps(wav_path: Path, voice_name: str) -> List[Dict[str, Any]]:
-    model = get_whisper_model()
-    lang: Optional[str] = None
-    if voice_name.startswith("nl-"):
-        lang = "nl"
-    elif voice_name.startswith("en-"):
-        lang = "en"
-
-    try:
-        segments, _ = model.transcribe(
-            str(wav_path),
-            language=lang,
-            word_timestamps=True,
-            vad_filter=False,
-        )
-        segments_list = list(segments)
-    except TypeError as exc:
-        if "metadata_errors" not in str(exc):
-            raise
-        audio_arr = _decode_wav_16k_float32(wav_path)
-        segments, _ = model.transcribe(
-            audio_arr,
-            language=lang,
-            word_timestamps=True,
-            vad_filter=False,
-        )
-        segments_list = list(segments)
+def run_whisper_timestamps(
+    wav_path: Path,
+    voice_name: str,
+    script_text: str = "",
+    beats: Optional[List[Dict[str, Any]]] = None,
+    beat_durations: Optional[List[float]] = None,
+) -> List[Dict[str, Any]]:
+    fallback_lang = "nl" if str(voice_name or "").startswith("nl-") else "en"
+    lang = detect_text_language(script_text, fallback_lang) if (script_text or "").strip() else fallback_lang
+    expected_words = len([w for w in (script_text or "").split() if w.strip()])
+    fallback_words = build_fallback_whisper_words(beats, beat_durations)
 
     words_out: List[Dict[str, Any]] = []
-    for seg in segments_list:
-        for w in (seg.words or []):
-            tok = (w.word or "").strip()
-            if tok:
-                words_out.append({
-                    "word": tok,
-                    "start": round(float(w.start), 3),
-                    "end": round(float(w.end), 3),
-                })
+    try:
+        model = get_whisper_model()
+        try:
+            segments, _ = model.transcribe(
+                str(wav_path),
+                language=lang,
+                word_timestamps=True,
+                vad_filter=False,
+            )
+            segments_list = list(segments)
+        except TypeError as exc:
+            if "metadata_errors" not in str(exc):
+                raise
+            audio_arr = _decode_wav_16k_float32(wav_path)
+            segments, _ = model.transcribe(
+                audio_arr,
+                language=lang,
+                word_timestamps=True,
+                vad_filter=False,
+            )
+            segments_list = list(segments)
+
+        for seg in segments_list:
+            for w in (seg.words or []):
+                tok = (w.word or "").strip()
+                if tok:
+                    words_out.append({
+                        "word": tok,
+                        "start": round(float(w.start), 3),
+                        "end": round(float(w.end), 3),
+                    })
+    except Exception as exc:
+        print(f"[Worker] Whisper mislukt ({exc}); gebruik directe script-ondertiteling.", flush=True)
+        if fallback_words:
+            return fallback_words
+        raise
+
+    if not words_out and fallback_words:
+        print("[Worker] Whisper gaf geen woorden terug; gebruik directe script-ondertiteling.", flush=True)
+        return fallback_words
+
+    if expected_words >= 4 and fallback_words and len(words_out) < max(2, int(expected_words * 0.5)):
+        print(
+            f"[Worker] Whisper vond maar {len(words_out)}/{expected_words} woorden (taal={lang}); gebruik exacte script-ondertiteling.",
+            flush=True,
+        )
+        return fallback_words
+
+    # Extra vangnet: als Whisper een totaal andere taal hallucineert dan het script
+    if script_text.strip() and fallback_words and len(words_out) >= 4:
+        whisper_txt = " ".join(w["word"] for w in words_out)
+        w_lang = detect_text_language(whisper_txt, lang)
+        if w_lang != lang:
+            print(
+                f"[Worker] Whisper-taal ({w_lang}) wijkt af van script ({lang}); gebruik exacte script-ondertiteling.",
+                flush=True,
+            )
+            return fallback_words
+
     return words_out
 
 
@@ -512,13 +755,36 @@ def format_ass_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
+_KEY_CAPTION_WORDS = {
+    "nooit", "altijd", "stop", "stilte", "fout", "waarom", "geheim", "grens", "grenzen",
+    "respect", "liefde", "aantrekkingskracht", "vertrouwen", "rust", "keuze", "zeg", "vraag",
+    "kijk", "wacht", "echt", "alleen", "iedereen", "niemand", "precies", "direct", "one",
+    "never", "always", "silence", "silent", "mistake", "why", "secret", "boundary", "boundaries",
+    "love", "attraction", "trust", "calm", "pause", "wait", "watch", "ask", "say", "exact",
+    "real", "only", "everyone", "nobody", "shift", "trick", "rule", "pattern", "tension",
+}
+
+
+def _is_key_caption_word(word: str, inside_quote: bool = False) -> bool:
+    if inside_quote:
+        return True
+    if any(ch in word for ch in ('"', "“", "”")):
+        return True
+    cleaned = re.sub(r"[^a-zA-ZÀ-ÿ0-9]", "", word).lower()
+    if not cleaned:
+        return False
+    return cleaned in _KEY_CAPTION_WORDS or cleaned.isdigit()
+
+
 def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
-    font_size = 64 if is_vert else 56
-    margin_lr = 68 if is_vert else 140
-    margin_v = 490 if is_vert else 88
+    font_size = 68 if is_vert else 56
+    # Binnen YouTube Shorts safe zone: links 96px, rechts 168px vrijhouden voor knoppen, onderkant 540px boven titel/UI
+    margin_l = 96 if is_vert else 140
+    margin_r = 168 if is_vert else 140
+    margin_v = 540 if is_vert else 88
 
     # #F4E34A in ASS BGR-volgorde = &H004AE3F4&
     header = f"""[Script Info]
@@ -530,7 +796,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H004AE3F4&,&H0007080C&,&H96000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,{margin_lr},{margin_lr},{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H004AE3F4&,&H0007080C&,&H96000000,-1,0,0,0,100,100,0,0,1,5.5,2.0,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -554,29 +820,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return header
 
     lines: List[str] = []
-    chunks = [norm[i: i + 3] for i in range(0, len(norm), 3)]
-    for c_idx, chunk in enumerate(chunks):
-        next_chunk_start = chunks[c_idx + 1][0]["start"] if c_idx + 1 < len(chunks) else chunk[-1]["end"] + 0.20
-        for active_idx, active_w in enumerate(chunk):
-            st = active_w["start"]
-            if active_idx + 1 < len(chunk):
-                # Houd frase ononderbroken zichtbaar tot het volgende woord in dit blok start
-                en = max(st + 0.08, chunk[active_idx + 1]["start"])
-            else:
-                # Houd laatste woord van blok iets langer staan tot volgende blok (max 0.35s extra)
-                en = min(next_chunk_start, active_w["end"] + 0.35)
-                en = max(st + 0.08, en)
+    in_quote = False
+    for idx, active_w in enumerate(norm):
+        st = active_w["start"]
+        next_start = norm[idx + 1]["start"] if idx + 1 < len(norm) else active_w["end"] + 0.18
+        if idx + 1 < len(norm) and next_start <= active_w["end"] + 0.22:
+            en = max(st + 0.08, next_start)
+        else:
+            en = max(st + 0.08, min(next_start, active_w["end"] + 0.18))
 
-            parts: List[str] = []
-            for j, w in enumerate(chunk):
-                tok = w["word"]
-                if j == active_idx:
-                    parts.append(f"{{\\c&H004AE3F4&}}{tok}{{\\c&H00FFFFFF&}}")
-                else:
-                    parts.append(tok)
-            lines.append(
-                f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},Default,,0,0,0,,{' '.join(parts)}"
-            )
+        tok = active_w["word"]
+        starts_quote = tok.startswith(('"', "“"))
+        ends_quote = tok.endswith(('"', "”", '".', '”.', '"!', '”!', '"?', '”?'))
+        highlight = _is_key_caption_word(tok, inside_quote=(in_quote or starts_quote))
+        if starts_quote and not ends_quote:
+            in_quote = True
+        elif ends_quote:
+            in_quote = False
+
+        styled_tok = f"{{\\c&H004AE3F4&}}{tok}{{\\c&H00FFFFFF&}}" if highlight else tok
+        lines.append(
+            f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},Default,,0,0,0,,{styled_tok}"
+        )
     return header + "\n".join(lines) + "\n"
 
 
@@ -589,10 +854,10 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
             continue
         say = str(b.get("say") or "").strip()
         title_words = re.sub(r"\s+", " ", str(b.get("title") or "").upper().strip()).split(" ")
-        title = " ".join([w for w in title_words if w][:4])
+        title = " ".join([w for w in title_words if w][:5])
 
         raw_figs = b.get("figures") if isinstance(b.get("figures"), list) else []
-        figs: List[Dict[str, str]] = []
+        figs: List[Dict[str, Any]] = []
         for idx, f in enumerate(raw_figs[:2]):
             if not isinstance(f, dict):
                 continue
@@ -603,10 +868,19 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
             if at not in ("left", "center", "right"):
                 at = "center"
             who = "b" if f.get("who") == "b" else ("b" if idx == 1 else "a")
-            fig_obj: Dict[str, str] = {"who": who, "pose": pose, "at": at}
+            fig_obj: Dict[str, Any] = {"who": who, "pose": pose, "at": at}
             emo = f.get("emotion")
             if isinstance(emo, str) and emo in ALLOWED_EMOTIONS:
                 fig_obj["emotion"] = emo
+            sc = f.get("scale")
+            if isinstance(sc, (int, float)) and not isinstance(sc, bool):
+                fig_obj["scale"] = max(0.45, min(1.85, float(sc)))
+            fx = f.get("fx")
+            if isinstance(fx, str) and fx in ALLOWED_FIGURE_FX and fx != "none":
+                fig_obj["fx"] = fx
+            acc = f.get("accessory")
+            if isinstance(acc, str) and acc in ALLOWED_ACCESSORIES:
+                fig_obj["accessory"] = acc
             figs.append(fig_obj)
         if not figs:
             figs = [{"who": "a", "pose": "idle", "at": "center"}]
@@ -615,6 +889,46 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
         prop = b.get("prop")
         if isinstance(prop, str) and prop in ALLOWED_PROPS and prop != "none":
             item["prop"] = prop
+        lighting = b.get("lighting")
+        if isinstance(lighting, str) and lighting in ALLOWED_LIGHTINGS and lighting != "default":
+            item["lighting"] = lighting
+        camera = b.get("camera")
+        if isinstance(camera, str) and camera in ALLOWED_CAMERAS and camera != "normal":
+            item["camera"] = camera
+        cam_focus = b.get("cameraFocus")
+        if cam_focus in ("a", "b", "center"):
+            item["cameraFocus"] = cam_focus
+        barrier = b.get("barrier")
+        if isinstance(barrier, str) and barrier in ALLOWED_BARRIERS and barrier != "none":
+            item["barrier"] = barrier
+        contrast_tone = b.get("contrastTone")
+        if isinstance(contrast_tone, str) and contrast_tone in ALLOWED_CONTRAST_TONES and contrast_tone != "none":
+            item["contrastTone"] = contrast_tone
+        room_setting = b.get("roomSetting")
+        if isinstance(room_setting, str) and room_setting in ALLOWED_ROOM_SETTINGS and room_setting != "none":
+            item["roomSetting"] = room_setting
+        story_stage = b.get("storyStage")
+        if isinstance(story_stage, str) and story_stage in ALLOWED_STORY_STAGES:
+            item["storyStage"] = story_stage
+        scenic_action = b.get("scenicAction")
+        if isinstance(scenic_action, str) and scenic_action in ALLOWED_SCENIC_ACTIONS and scenic_action != "none":
+            item["scenicAction"] = scenic_action
+        silent_visual = b.get("silentVisual")
+        if isinstance(silent_visual, str) and silent_visual.strip():
+            item["silentVisual"] = silent_visual.strip()
+        raw_bubbles = b.get("speechBubbles")
+        if isinstance(raw_bubbles, list) and len(raw_bubbles) > 0:
+            bubbles: List[Dict[str, str]] = []
+            for sb in raw_bubbles[:2]:
+                if isinstance(sb, dict) and str(sb.get("text") or "").strip():
+                    style = sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check") else "normal"
+                    bubbles.append({
+                        "who": "b" if sb.get("who") == "b" else "a",
+                        "text": str(sb.get("text")).strip()[:32],
+                        "style": str(style),
+                    })
+            if bubbles:
+                item["speechBubbles"] = bubbles
         arrow = b.get("arrow")
         if isinstance(arrow, dict) and arrow.get("from") in ("a", "b") and arrow.get("to") in ("a", "b"):
             item["arrow"] = {"from": arrow["from"], "to": arrow["to"]}
@@ -673,10 +987,17 @@ def step_voicing(video: Dict[str, Any]) -> None:
         raise RuntimeError("Elke beat moet een geldige zin bevatten voordat voicing kan starten.")
 
     tempo = str(video.get("tempo") or "normaal")
-    voice = str(video.get("voice") or "nl-NL-FennaNeural").strip() or "nl-NL-FennaNeural"
+    script_text = str(video.get("script") or " ".join(b["say"] for b in beats))
+    voice, detected_lang, switched_voice = ensure_voice_matches_script_language(
+        script_text,
+        str(video.get("voice") or "").strip() or None,
+        fallback_lang="en",
+    )
+    if switched_voice:
+        print(f"[Worker] Taalcheck ({detected_lang}): stem automatisch gewisseld naar {voice}.", flush=True)
     profiles = [compute_beat_voice_profile(b, tempo) for b in beats]
 
-    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats dynamisch inspreken met {voice}...", flush=True)
+    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats dynamisch inspreken met {voice} ({detected_lang})...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="vo_") as tmp:
         work = Path(tmp)
@@ -736,7 +1057,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
             concat_parts.append(wav_p)
             if idx < len(beats) - 1:
                 use_dramatic = bool(profiles[idx + 1]["pause_before"])
-                gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
+                gap_sec = 0.180 if use_dramatic else GAP_SILENCE_SEC
                 concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
                 beat_durations.append(round(speech_dur + gap_sec, 4))
             else:
@@ -783,9 +1104,14 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
 
     fmt = "16:9" if video.get("format") == "16:9" else "9:16"
     tempo = str(video.get("tempo") or "normaal")
-    voice = str(video.get("voice") or "nl-NL-FennaNeural")
+    script_text = str(video.get("script") or " ".join(b["say"] for b in beats))
+    voice, detected_lang, _ = ensure_voice_matches_script_language(
+        script_text,
+        str(video.get("voice") or "").strip() or None,
+        fallback_lang="en",
+    )
 
-    print(f"[Worker] Stap 2 (voicing -> rendering): woordtijden + {fmt} 30fps renderen...", flush=True)
+    print(f"[Worker] Stap 2 (voicing -> rendering): woordtijden ({detected_lang}) + {fmt} 30fps renderen...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="ren_") as tmp:
         work = Path(tmp)
@@ -793,8 +1119,20 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         sb_download_private(vo_path, vo_wav)
 
         whisper_words = video.get("whisper_words") or []
-        if not isinstance(whisper_words, list) or len(whisper_words) == 0:
-            whisper_words = run_whisper_timestamps(vo_wav, voice)
+        expected_words = len([w for w in script_text.split() if w.strip()])
+        needs_whisper = (
+            not isinstance(whisper_words, list)
+            or len(whisper_words) == 0
+            or (expected_words >= 4 and len(whisper_words) < max(2, int(expected_words * 0.5)))
+        )
+        if needs_whisper:
+            whisper_words = run_whisper_timestamps(
+                vo_wav,
+                voice,
+                script_text=script_text,
+                beats=beats,
+                beat_durations=beat_durations,
+            )
             sb_patch(f"explainer_videos?id=eq.{vid}", {"whisper_words": whisper_words})
             print(f"[Worker] faster-whisper gereed: {len(whisper_words)} woordtijden opgeslagen.", flush=True)
 
