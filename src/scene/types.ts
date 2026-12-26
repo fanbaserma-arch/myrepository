@@ -235,6 +235,10 @@ export interface Beat {
   storyStage?: StoryStage;
   /** Purely visual description (no voice-over allowed) used for silent self-check */
   silentVisual?: string;
+  /** HPC phase marker: Hook, Progression, or Climax */
+  hpcPhase?: 'H' | 'P' | 'C';
+  /** 1-2 focus words to highlight in gold captions during this beat */
+  captionFocus?: string;
 }
 
 export interface WhisperWord {

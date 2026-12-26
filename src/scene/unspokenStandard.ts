@@ -104,6 +104,20 @@ export interface LearningLoopAnalysis {
   entries: LearningLoopEntry[];
 }
 
+export interface UnspokenProductionRow {
+  time: string;
+  voiceOver: string;
+  stickmanAction: string;
+  emotion: string;
+  soundEffect: string;
+}
+
+export interface UnspokenFactualClaim {
+  claim: string;
+  source: string;
+  status: 'verify';
+}
+
 export interface UnspokenStandardPackage {
   title: string;
   thumbnailTitle: string;
@@ -125,6 +139,8 @@ export interface UnspokenStandardPackage {
   researchNotes: string[];
   estimatedDurationSec: number;
   wordCount: number;
+  productionTable: UnspokenProductionRow[];
+  factualClaims: UnspokenFactualClaim[];
 }
 
 /**
@@ -1387,6 +1403,50 @@ export function buildUnspokenStandardPackage(params: {
       ? `${finalTitle}\n\n${sourceNote}\n\n#shorts #psychologie #gedrag`
       : `${finalTitle}\n\n${sourceNote}\n\n${themeMeta.tags.map((t) => `#${t}`).join(' ')}`;
 
+  const soundEffectForBeat = (b: Beat, idx: number): string => {
+    if (idx === 0) return 'subtle punch-in whoosh';
+    if (b.prop === 'warning' || b.prop === 'exclamation') return 'soft tension thud';
+    if (b.prop === 'check' || b.prop === 'star') return 'warm clean chime';
+    if (b.figures.some((f) => f.pose === 'stop_hand' || f.pose === 'listen')) return 'brief mute silence';
+    return 'soft rhythmic click';
+  };
+
+  let prodCursor = 0;
+  const productionTable: UnspokenProductionRow[] = enforcedBeats.map((b, idx) => {
+    const dur = Math.max(1.2, estimateBeatSeconds(b.say, tempo));
+    const startStr = `${prodCursor.toFixed(1)}s`;
+    const endStr = `${(prodCursor + dur).toFixed(1)}s`;
+    prodCursor += dur;
+    const primaryFig = b.figures[0];
+    const partnerFig = b.figures[1];
+    const stickmanAction = partnerFig
+      ? `Yellow main (${primaryFig?.pose ?? 'explain'}) vs white partner (${partnerFig.pose}${partnerFig.gender === 'girl' ? ', girl' : ''})${b.prop && b.prop !== 'none' ? ` · prop: ${b.prop}` : ''}`
+      : `Yellow stickman performs '${primaryFig?.pose ?? 'explain'}'${b.prop && b.prop !== 'none' ? ` · prop: ${b.prop}` : ''}`;
+    return {
+      time: `${startStr}–${endStr}`,
+      voiceOver: b.say,
+      stickmanAction,
+      emotion: primaryFig?.emotion ?? 'confident',
+      soundEffect: soundEffectForBeat(b, idx),
+    };
+  });
+
+  const factualClaims: UnspokenFactualClaim[] = researchCitation
+    ? [
+        {
+          claim: researchCitation.principle,
+          source: `${researchCitation.authors} (${researchCitation.year}) — ${researchCitation.title}, ${researchCitation.publication}`,
+          status: 'verify',
+        },
+      ]
+    : [
+        {
+          claim: tpl.exactSentence,
+          source: 'Practical social observation (no fabricated studies or percentages)',
+          status: 'verify',
+        },
+      ];
+
   return {
     title: finalTitle,
     thumbnailTitle: shortenThumbnailTitle(finalTitle),
@@ -1408,6 +1468,8 @@ export function buildUnspokenStandardPackage(params: {
     researchNotes: params.researchNotes ?? [],
     estimatedDurationSec: finalQc.totalDurationSec,
     wordCount: finalQc.wordCount,
+    productionTable,
+    factualClaims,
   };
 }
 

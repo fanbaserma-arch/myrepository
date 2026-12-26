@@ -118,6 +118,19 @@ export default function VideoPreviewPlayer({
 
   // Woord-voor-woord captions gesynchroniseerd met Whisper (met sleutelwoorden in geel, binnen Shorts safe area)
   const activeSubtitleWord = useMemo(() => {
+    const normalizeToken = (raw: string) =>
+      raw
+        .toLowerCase()
+        .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    const beatFocusWords = new Set(
+      (active?.item.beat.captionFocus ?? '')
+        .split(/\s+/)
+        .map(normalizeToken)
+        .filter(Boolean),
+    );
+    const isFocusWord = (w: string) =>
+      isKeyCaptionWord(w) || beatFocusWords.has(normalizeToken(w));
+
     if (whisperWords.length > 0) {
       let idx = whisperWords.findIndex((w, i) => {
         const nextStart = i + 1 < whisperWords.length ? whisperWords[i + 1].start : w.end + 0.25;
@@ -131,7 +144,7 @@ export default function VideoPreviewPlayer({
       }
       if (idx !== -1) {
         const word = whisperWords[idx].word;
-        return { word, isKey: isKeyCaptionWord(word) };
+        return { word, isKey: isFocusWord(word) };
       }
       return null;
     }
@@ -142,7 +155,7 @@ export default function VideoPreviewPlayer({
     const ratio = Math.min(0.999, Math.max(0, active.localFrame / Math.max(1, active.item.durationFrames)));
     const activeIdx = Math.min(words.length - 1, Math.floor(ratio * words.length));
     const word = words[activeIdx];
-    return { word, isKey: isKeyCaptionWord(word) };
+    return { word, isKey: isFocusWord(word) };
   }, [whisperWords, currentSec, active]);
 
   return (

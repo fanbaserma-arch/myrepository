@@ -72,9 +72,13 @@ import {
   HookCandidate,
   ResearchCitation,
   runQualityCheckChecklist,
+  UnspokenFactualClaim,
+  UnspokenProductionRow,
 } from '@/scene/unspokenStandard';
+import { generateHpcStoryboardPackage, HpcStoryboardPackage } from '@/scene/hpcDirector';
 import { auditShortRetention, YoutubeShortMetric } from '@/scene/viralEngine';
 import CustomThumbnailCard from './CustomThumbnailCard';
+import HpcDirectorPanel from './HpcDirectorPanel';
 import ThumbnailSelector from './ThumbnailSelector';
 import VideoPreviewPlayer from './VideoPreviewPlayer';
 import {
@@ -82,6 +86,7 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  Clapperboard,
   Download,
   FileText,
   Loader2,
@@ -112,10 +117,11 @@ interface Props {
 }
 
 function speechSignature(beats: Beat[], tempo: VideoTempo, voice: string): string {
+  const safeBeats = Array.isArray(beats) ? beats : [];
   return JSON.stringify({
     tempo,
     voice,
-    says: beats.map((b) => b.say.trim()),
+    says: safeBeats.map((b) => (b?.say ?? '').trim()),
   });
 }
 
@@ -129,7 +135,9 @@ export default function VideoEditor({
   onSaved,
   onDeleted,
 }: Props) {
-  const [creationMode, setCreationMode] = useState<'eigen' | 'viral'>('eigen');
+  const [creationMode, setCreationMode] = useState<'eigen' | 'viral' | 'hpc'>('eigen');
+  const [hpcPackage, setHpcPackage] = useState<HpcStoryboardPackage | null>(null);
+  const [showHpcOnExisting, setShowHpcOnExisting] = useState(false);
   const [title, setTitle] = useState('');
   const [script, setScript] = useState('');
   const [format, setFormat] = useState<VideoFormat>('9:16');
@@ -143,6 +151,8 @@ export default function VideoEditor({
   const [researchCitation, setResearchCitation] = useState<ResearchCitation | null>(null);
   const [exactSentence, setExactSentence] = useState<string>('');
   const [researchNotes, setResearchNotes] = useState<string[]>([]);
+  const [unspokenTable, setUnspokenTable] = useState<UnspokenProductionRow[]>([]);
+  const [unspokenClaims, setUnspokenClaims] = useState<UnspokenFactualClaim[]>([]);
   const [viralVariantIdx, setViralVariantIdx] = useState<number>(0);
 
   const [musicSignedUrl, setMusicSignedUrl] = useState<string | null>(null);
@@ -157,7 +167,32 @@ export default function VideoEditor({
   const [error, setError] = useState<string | null>(null);
   const prevVideoIdRef = useRef<string | null | undefined>(undefined);
 
+  function applyHpcPackage(pkg: HpcStoryboardPackage, infoMessage?: string) {
+    setHpcPackage(pkg);
+    setTitle(pkg.title);
+    setScript(pkg.script);
+    setFormat(pkg.format);
+    setAutoLength(false);
+    setTargetSeconds(pkg.metadata.targetSeconds);
+    setTempo(pkg.tempo);
+    setVoice(pkg.voice);
+    setMusicPath(pkg.musicPath);
+    setBeats(sanitizeBeats(pkg.beats));
+    setHookCandidates([]);
+    setResearchCitation(null);
+    setExactSentence('');
+    setResearchNotes([]);
+    setUnspokenTable([]);
+    setUnspokenClaims([]);
+    setError(null);
+    setMessage(
+      infoMessage ??
+        `HPC-storyboard klaar (${pkg.metadata.formaat} · ${pkg.metadata.doellengte} · ${pkg.rows.length} beats): direct geladen in editor & live voorbeeld.`,
+    );
+  }
+
   function applyUnspokenPackage(pkg: ReturnType<typeof buildMostViralVideoDraft>, infoMessage: string) {
+    setHpcPackage(null);
     setTitle(pkg.title);
     setScript(pkg.script);
     setFormat(pkg.format);
@@ -171,13 +206,16 @@ export default function VideoEditor({
     setResearchCitation(pkg.researchCitation);
     setExactSentence(pkg.exactSentence);
     setResearchNotes(pkg.researchNotes);
+    setUnspokenTable(pkg.productionTable ?? []);
+    setUnspokenClaims(pkg.factualClaims ?? []);
     setError(null);
     setMessage(infoMessage);
   }
 
-  function handleSelectCreationMode(nextMode: 'eigen' | 'viral', variantSeedOverride?: number) {
+  function handleSelectCreationMode(nextMode: 'eigen' | 'viral' | 'hpc', variantSeedOverride?: number) {
     setCreationMode(nextMode);
     if (nextMode === 'eigen') {
+      setHpcPackage(null);
       setError(null);
       setMessage(null);
       if (!video) {
@@ -195,6 +233,18 @@ export default function VideoEditor({
         setExactSentence('');
         setResearchNotes([]);
       }
+      return;
+    }
+
+    if (nextMode === 'hpc') {
+      const pkg = generateHpcStoryboardPackage({
+        topic: title.trim() || 'Waarom stille zelfcontrole altijd wint',
+        format,
+        targetSeconds: format === '16:9' ? Math.min(480, Math.max(45, targetSeconds)) : 38,
+        language: voice.startsWith('en-') ? 'en' : 'nl',
+        tempo,
+      });
+      applyHpcPackage(pkg);
       return;
     }
 
@@ -229,6 +279,8 @@ export default function VideoEditor({
     if (prevVideoIdRef.current !== nextId) {
       setError(null);
       setMessage(null);
+      setHpcPackage(null);
+      setShowHpcOnExisting(false);
       prevVideoIdRef.current = nextId;
     }
     if (video) {
@@ -339,7 +391,8 @@ export default function VideoEditor({
     ? autoTargetSeconds
     : Math.min(720, Math.max(15, Number(targetSeconds) || 60));
   const remainingSec = Math.round((clampedTarget - timeline.totalSeconds) * 10) / 10;
-  const hasEmptyBeatSay = beats.some((b) => !b.say.trim());
+  const safeBeats = Array.isArray(beats) ? beats : [];
+  const hasEmptyBeatSay = safeBeats.some((b) => !String(b?.say ?? '').trim());
   const exceedsLength = autoLength
     ? timeline.totalSeconds > 720
     : timeline.totalSeconds > clampedTarget;
@@ -587,7 +640,7 @@ export default function VideoEditor({
       };
       const sanitized = sanitizeBeats(working);
       setBeats(sanitized);
-      setScript(sanitized.map((b) => b.say).join(' '));
+      setScript(sanitized.map((b) => b?.say ?? '').join(' '));
       setMessage(`Hook gewisseld naar: “${cand.hook}” (${cand.score}/20).`);
     }
   }
@@ -623,7 +676,7 @@ export default function VideoEditor({
 
     let queuedBeats = cleanBeats;
     if (nextStatus === 'queued') {
-      queuedBeats = cleanBeats.filter((b) => b.say.trim().length > 0);
+      queuedBeats = cleanBeats.filter((b) => String(b?.say ?? '').trim().length > 0);
       if (queuedBeats.length === 0) {
         throw new Error('Plak of upload eerst een script voordat je de video in de wachtrij zet.');
       }
@@ -638,7 +691,7 @@ export default function VideoEditor({
     const currentQc = runQualityCheckChecklist({
       beats: effectiveBeats,
       tempo,
-      script: script.trim() || effectiveBeats.map((b) => b.say).join(' '),
+      script: script.trim() || effectiveBeats.map((b) => b?.say ?? '').join(' '),
       titleOrTopic: cleanTitle,
       researchCitation: researchCitation ?? undefined,
     });
@@ -1075,7 +1128,7 @@ export default function VideoEditor({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
                 onClick={() => handleSelectCreationMode('eigen')}
@@ -1092,6 +1145,25 @@ export default function VideoEditor({
                 </div>
                 <p className={`text-xs ${creationMode === 'eigen' ? 'text-white/80 dark:text-[#07080c]/80' : 'text-slate-500 dark:text-slate-400'}`}>
                   Schrijf of plak je eigen script zoals je gewend bent (9:16 of 16:9).
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectCreationMode('hpc')}
+                aria-pressed={creationMode === 'hpc'}
+                className={`rounded-xl border p-3.5 text-left transition-colors space-y-1 ${
+                  creationMode === 'hpc'
+                    ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <Clapperboard className="h-4 w-4 shrink-0" />
+                  <span>HPC Regisseur</span>
+                </div>
+                <p className={`text-xs ${creationMode === 'hpc' ? 'text-white/80 dark:text-[#07080c]/80' : 'text-slate-500 dark:text-slate-400'}`}>
+                  Hook → Progression → Climax storyboard (9:16 &amp; 16:9 tot 8 min) met 4-koloms regietabel.
                 </p>
               </button>
 
@@ -1115,6 +1187,16 @@ export default function VideoEditor({
               </button>
             </div>
           </section>
+        )}
+
+        {(creationMode === 'hpc' || showHpcOnExisting) && (
+          <HpcDirectorPanel
+            initialTopic={title}
+            initialFormat={format}
+            initialTempo={tempo}
+            activePackage={hpcPackage}
+            onApplyPackage={(pkg) => applyHpcPackage(pkg)}
+          />
         )}
 
         {(hookCandidates.length > 0 || researchNotes.length > 0 || exactSentence || researchCitation) && (
@@ -1174,8 +1256,9 @@ export default function VideoEditor({
                 <div className="grid grid-cols-1 gap-1.5">
                   {hookCandidates.map((cand, idx) => {
                     const normHook = cand.hook.trim().toLowerCase().replace(/\s+/g, ' ');
-                    const firstBeatNorm = (beats[0]?.say ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-                    const openingPairNorm = beats.slice(0, 2).map((b) => b.say).join(' ').trim().toLowerCase().replace(/\s+/g, ' ');
+                    const safeCandidateBeats = Array.isArray(beats) ? beats : [];
+                    const firstBeatNorm = (safeCandidateBeats[0]?.say ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+                    const openingPairNorm = safeCandidateBeats.slice(0, 2).map((b) => b?.say ?? '').join(' ').trim().toLowerCase().replace(/\s+/g, ' ');
                     const active =
                       firstBeatNorm === normHook ||
                       openingPairNorm === normHook ||
@@ -1207,6 +1290,52 @@ export default function VideoEditor({
                 </div>
               </div>
             )}
+
+            {unspokenTable.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Productietabel (The Unspoken Standard):
+                </p>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
+                        <th className="py-2 px-2.5 font-semibold whitespace-nowrap">Time</th>
+                        <th className="py-2 px-2.5 font-semibold min-w-[140px]">Voice-over</th>
+                        <th className="py-2 px-2.5 font-semibold min-w-[180px]">What the stickman does</th>
+                        <th className="py-2 px-2.5 font-semibold whitespace-nowrap">Emotion</th>
+                        <th className="py-2 px-2.5 font-semibold whitespace-nowrap">Sound effect</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {unspokenTable.map((r, rIdx) => (
+                        <tr key={rIdx} className="bg-white dark:bg-slate-900 align-top">
+                          <td className="py-2 px-2.5 font-mono whitespace-nowrap text-slate-600 dark:text-slate-300">{r.time}</td>
+                          <td className="py-2 px-2.5 text-slate-900 dark:text-white">{r.voiceOver}</td>
+                          <td className="py-2 px-2.5 text-slate-600 dark:text-slate-300">{r.stickmanAction}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-slate-700 dark:text-slate-200">{r.emotion}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap font-mono text-slate-500 dark:text-slate-400">{r.soundEffect}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {unspokenClaims.length > 0 && (
+              <div className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                <p className="font-semibold text-slate-700 dark:text-slate-200">Feitelijke claims (te verifiëren):</p>
+                {unspokenClaims.map((fc, fcIdx) => (
+                  <p key={fcIdx} className="rounded-lg bg-slate-50 dark:bg-slate-800/70 px-3 py-1.5">
+                    <span className="font-mono font-bold uppercase text-amber-700 dark:text-[#F4E34A] mr-1.5">
+                      [{fc.status}]
+                    </span>
+                    {fc.claim} — <span className="text-slate-500 dark:text-slate-400">{fc.source}</span>
+                  </p>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -1236,17 +1365,29 @@ export default function VideoEditor({
               )}
             </div>
 
-            {video && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleDeleteVideo}
-                className="min-h-[40px] rounded-lg px-3 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center gap-1"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Verwijder
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {video && (
+                <button
+                  type="button"
+                  onClick={() => setShowHpcOnExisting((s) => !s)}
+                  className="min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+                >
+                  <Clapperboard className="h-3.5 w-3.5" />
+                  {showHpcOnExisting ? 'Sluit HPC Regisseur' : 'HPC Regisseur'}
+                </button>
+              )}
+              {video && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleDeleteVideo}
+                  className="min-h-[40px] rounded-lg px-3 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center gap-1"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Verwijder
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1301,8 +1442,11 @@ export default function VideoEditor({
                   min={15}
                   max={720}
                   disabled={isWorkerActive}
-                  value={targetSeconds}
-                  onChange={(e) => setTargetSeconds(Number(e.target.value))}
+                  value={Number.isFinite(targetSeconds) ? targetSeconds : 60}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setTargetSeconds(Number.isFinite(next) && next > 0 ? next : 60);
+                  }}
                   className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-mono tabular-nums disabled:opacity-60"
                 />
               )}
@@ -1522,8 +1666,8 @@ export default function VideoEditor({
                 Nog geen beats. Upload een .txt-bestand of klik op <strong>Analyseer &amp; verdeel in zinnen</strong> (of zet direct in de wachtrij).
               </p>
             ) : (
-              beats.map((b, idx) => {
-                const estSec = beatDurations?.[idx] ?? estimateBeatSeconds(b.say, tempo);
+              (Array.isArray(beats) ? beats : []).map((b, idx) => {
+                const estSec = beatDurations?.[idx] ?? estimateBeatSeconds(b?.say ?? '', tempo);
                 return (
                   <div key={idx} className="py-4 first:pt-0 last:pb-0 space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -1556,7 +1700,7 @@ export default function VideoEditor({
                     <input
                       type="text"
                       disabled={isWorkerActive}
-                      value={b.say}
+                      value={b?.say ?? ''}
                       onChange={(e) => updateBeat(idx, { say: e.target.value })}
                       placeholder="Uitgesproken zin…"
                       className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
@@ -1791,7 +1935,7 @@ export default function VideoEditor({
           )}
         </section>
 
-        {qualityCheck && format === '9:16' && (
+        {qualityCheck && format === '9:16' && creationMode !== 'hpc' && (
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1856,7 +2000,7 @@ export default function VideoEditor({
           </section>
         )}
 
-        {retentionAudit && (
+        {retentionAudit && format === '9:16' && (
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -1888,12 +2032,12 @@ export default function VideoEditor({
                 </div>
               ))}
             </div>
+          </section>
+        )}
 
-            {beats.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                <ThumbnailSelector beats={beats} format={format} tempo={tempo} />
-              </div>
-            )}
+        {beats.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <ThumbnailSelector beats={beats} format={format} tempo={tempo} />
           </section>
         )}
 

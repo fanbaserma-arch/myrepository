@@ -256,26 +256,27 @@ export function auditShortRetention(
   targetMinSec = 18,
   targetMaxSec = 42,
 ): RetentionAuditResult {
-  const safeBeats = beats.filter((b) => b.say.trim().length > 0);
+  const safeBeats = (Array.isArray(beats) ? beats : []).filter((b) => String(b?.say ?? '').trim().length > 0);
   const estimatedSeconds = Math.round(
-    safeBeats.reduce((sum, b) => sum + estimateBeatSeconds(b.say, tempo), 0) * 10,
+    safeBeats.reduce((sum, b) => sum + estimateBeatSeconds(b?.say ?? '', tempo), 0) * 10,
   ) / 10;
 
   const firstBeat = safeBeats[0];
   const lastBeat = safeBeats[safeBeats.length - 1];
-  const hookWords = firstBeat ? firstBeat.say.trim().split(/\s+/).filter(Boolean).length : 0;
+  const hookWords = firstBeat ? String(firstBeat?.say ?? '').trim().split(/\s+/).filter(Boolean).length : 0;
 
   // 1. Hook (0–25)
   let hookScore = 0;
   let hookTip = 'Sterke 0–2s hook met direct contrast.';
   if (firstBeat) {
-    if (!FILLER_OPENERS_RE.test(firstBeat.say.trim())) hookScore += 7;
+    const firstSay = String(firstBeat?.say ?? '');
+    if (!FILLER_OPENERS_RE.test(firstSay.trim())) hookScore += 7;
     else hookTip = 'Verwijder trage intro ("Hallo / In deze video") — start direct met de kern.';
     if (hookWords >= 3 && hookWords <= 12) hookScore += 6;
     else if (hookWords > 12) hookTip = 'Verkort de eerste zin tot max 10–12 woorden voor minder swipes.';
-    if (HOOK_TRIGGER_RE.test(firstBeat.say)) hookScore += 6;
+    if (HOOK_TRIGGER_RE.test(firstSay)) hookScore += 6;
     if (firstBeat.prop && firstBeat.prop !== 'none') hookScore += 3;
-    if (firstBeat.title.trim().length > 0) hookScore += 3;
+    if (String(firstBeat.title || '').trim().length > 0) hookScore += 3;
     if (hookScore < 20 && hookTip === 'Sterke 0–2s hook met direct contrast.') {
       hookTip = 'Voeg een geel symbool en korte hook-titel toe op frame 1.';
     }
@@ -302,10 +303,11 @@ export function auditShortRetention(
       : 'Splits lange zinnen korter (2–3s per beat) en zet vaker een symbool aan.';
 
   // 3. Seamless Loop Ending (0–20)
+  const lastSay = String(lastBeat?.say ?? '');
   const hasSeamlessLoop = Boolean(
     lastBeat &&
       safeBeats.length >= 3 &&
-      (LOOP_BRIDGE_RE.test(lastBeat.say) || /\.\.\.$/.test(lastBeat.say.trim()) || /\?$/.test(lastBeat.say.trim())),
+      (LOOP_BRIDGE_RE.test(lastSay) || /\.\.\.$/.test(lastSay.trim()) || /\?$/.test(lastSay.trim())),
   );
   const loopScore = hasSeamlessLoop ? 20 : safeBeats.length >= 3 ? 10 : 4;
   const loopTip = hasSeamlessLoop
@@ -340,7 +342,7 @@ export function auditShortRetention(
   const blockers: string[] = [];
   if (safeBeats.length < 3) blockers.push('Minimaal 3 beats nodig voor een goede Short-opbouw.');
   if (estimatedSeconds > 59.5) blockers.push('Short wordt langer dan 60 seconden.');
-  if (firstBeat && FILLER_OPENERS_RE.test(firstBeat.say.trim())) {
+  if (firstBeat && FILLER_OPENERS_RE.test(String(firstBeat?.say ?? '').trim())) {
     blockers.push('Opening bevat een trage begroeting die kijkers laat wegswipen.');
   }
 

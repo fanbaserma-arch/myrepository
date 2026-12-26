@@ -151,6 +151,8 @@ test('buildMostViralVideoDraft produces complete researched 9:16 video passing q
   assert.equal(draft.qualityCheck.blocked, false);
   assert.ok(draft.researchNotes.length >= 3);
   assert.ok(draft.researchCitation !== null);
+  assert.ok(draft.productionTable.length === draft.beats.length);
+  assert.ok(draft.factualClaims.length >= 1 && draft.factualClaims.every((c) => c.status === 'verify'));
   assert.equal(isKeyCaptionWord('"silence"'), true);
   assert.equal(isKeyCaptionWord('because'), false);
 });

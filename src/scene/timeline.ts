@@ -1052,6 +1052,12 @@ export function sanitizeBeats(beats: Beat[]): Beat[] {
     if (typeof b.silentVisual === 'string' && b.silentVisual.trim().length > 0) {
       out.silentVisual = b.silentVisual.trim();
     }
+    if (b.hpcPhase === 'H' || b.hpcPhase === 'P' || b.hpcPhase === 'C') {
+      out.hpcPhase = b.hpcPhase;
+    }
+    if (typeof b.captionFocus === 'string' && b.captionFocus.trim().length > 0) {
+      out.captionFocus = b.captionFocus.trim().split(/\s+/).slice(0, 2).join(' ');
+    }
 
     if (Array.isArray(b.speechBubbles) && b.speechBubbles.length > 0) {
       const bubbles: BeatSpeechBubble[] = b.speechBubbles

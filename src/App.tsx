@@ -9,6 +9,8 @@ import {
   removeLocalVideoFromAllStores,
   upsertLocalVideo,
 } from '@/lib/localVideos';
+import { deletePrivateVideoFiles } from '@/lib/storage';
+import { isUploadedMusicPath } from '@/scene/music';
 import { buildSceneTimeline, sanitizeBeats, splitScriptToBeats } from '@/scene/timeline';
 import { ExplainerVideoRow, RenderProgress } from '@/scene/types';
 import { buildUnspokenStandardPackage } from '@/scene/unspokenStandard';
@@ -51,6 +53,7 @@ import {
   Send,
   Sun,
   Terminal,
+  Trash2,
 } from 'lucide-react';
 
 function readLocalYtMetrics(userId: string): YoutubeShortMetric[] {
@@ -123,6 +126,7 @@ export default function App() {
   const [sortMode, setSortMode] = useState<VideoSortMode>('recent');
   const [formatFilter, setFormatFilter] = useState<VideoFormatFilter>('all');
   const [loading, setLoading] = useState(false);
+  const [deletingVideoId, setDeletingVideoId] = useState<string | null>(null);
   const [dataWarning, setDataWarning] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -368,7 +372,7 @@ finally:
     if (workingBeats.length === 0 && v.script?.trim()) {
       workingBeats = splitScriptToBeats(v.script);
     }
-    const cleanBeats = sanitizeBeats(workingBeats).filter((b) => b.say.trim().length > 0);
+    const cleanBeats = sanitizeBeats(workingBeats).filter((b) => String(b?.say ?? '').trim().length > 0);
     if (cleanBeats.length === 0) {
       setActionError(`‘${v.title || 'Naamloze video'}’ heeft nog geen scripttekst om in te spreken.`);
       return;
@@ -383,7 +387,7 @@ finally:
       const baseFields = {
         user_id: session.user.id,
         title: v.title || 'Nieuwe uitlegvideo',
-        script: v.script || cleanBeats.map((b) => b.say).join(' '),
+        script: v.script || cleanBeats.map((b) => b?.say ?? '').join(' '),
         format: v.format === '16:9' ? '16:9' : '9:16',
         target_seconds: resolvedTarget,
         tempo,
@@ -434,6 +438,44 @@ finally:
       setActionError(err instanceof Error ? err.message : 'In wachtrij zetten mislukt.');
     }
     setLoading(false);
+  }
+
+  async function handleDeleteVideoFromList(v: ExplainerVideoRow, e: React.MouseEvent) {
+    e.stopPropagation();
+    setActionError(null);
+    setActionMessage(null);
+    setDeletingVideoId(v.id);
+    try {
+      const isCloudRow =
+        Boolean(supabase && session?.user) && !localOnly && !localOnlyIds.has(v.id);
+
+      if (isCloudRow && supabase) {
+        const chunkPaths = (v.render_progress?.chunks || []).map((c) => c.path);
+        await deletePrivateVideoFiles(supabase, [
+          v.final_video_path,
+          v.rendered_video_path,
+          v.voiceover_path,
+          isUploadedMusicPath(v.music_path) ? v.music_path : null,
+          ...chunkPaths,
+        ]);
+        const { error: delErr } = await supabase
+          .from('explainer_videos')
+          .delete()
+          .eq('id', v.id);
+        if (delErr) throw new Error(delErr.message);
+      }
+
+      removeLocalVideoFromAllStores(activeOwnerId, v.id);
+      if (selectedId === v.id) {
+        setSelectedId(null);
+      }
+      await refreshVideos();
+      setActionMessage(`‘${v.title || 'Naamloze video'}’ is verwijderd.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Video verwijderen mislukt.');
+    } finally {
+      setDeletingVideoId(null);
+    }
   }
 
   const { publishedOrActive, drafts } = useMemo(() => splitVideosAndDrafts(videos), [videos]);
@@ -794,24 +836,37 @@ finally:
               </div>
             ) : (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-5 py-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 sm:gap-4 px-4 sm:px-5 py-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60">
                   <span>Titel</span>
                   <span className="text-right">Lengte</span>
+                  <span className="text-right">Actie</span>
                 </div>
                 {visibleVideos.map((v) => (
-                  <button
+                  <div
                     key={v.id}
-                    type="button"
-                    onClick={() => setSelectedId(v.id)}
-                    className="w-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                    className="w-full grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
                   >
-                    <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(v.id)}
+                      className="min-w-0 text-left text-sm font-semibold text-slate-900 dark:text-white truncate hover:underline"
+                    >
                       {v.title || 'Naamloze video'}
-                    </span>
+                    </button>
                     <span className="text-sm font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                       {getVideoDurationSec(v)}s
                     </span>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={deletingVideoId === v.id}
+                      onClick={(e) => handleDeleteVideoFromList(v, e)}
+                      aria-label={`Verwijder video ${v.title || 'Naamloze video'}`}
+                      className="min-h-[36px] rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{deletingVideoId === v.id ? 'Verwijderen…' : 'Verwijder video'}</span>
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -861,6 +916,17 @@ finally:
                         <span>Zet in wachtrij</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      disabled={deletingVideoId === v.id}
+                      onClick={(e) => handleDeleteVideoFromList(v, e)}
+                      aria-label={`Verwijder video ${v.title || 'Naamloze video'}`}
+                      className="min-h-[36px] rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 px-2.5 sm:px-3 py-1 text-xs font-semibold text-red-700 dark:text-red-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{deletingVideoId === v.id ? 'Verwijderen…' : 'Verwijder video'}</span>
+                    </button>
 
                     <ChevronRight className="h-4 w-4 text-slate-400 ml-1" />
                   </div>
