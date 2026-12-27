@@ -55,14 +55,18 @@ export default function VideoPreviewPlayer({
 
   const [playing, setPlaying] = useState(false);
   const [frame, setFrame] = useState(0);
+  const [exactSec, setExactSec] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const safeFrame = Math.max(0, Math.min(frame, Math.max(0, timeline.totalFrames - 1)));
   const frameRef = useRef(safeFrame);
   frameRef.current = safeFrame;
+  const exactSecRef = useRef(0);
+  exactSecRef.current = exactSec;
 
   useEffect(() => {
     setPlaying(false);
     setFrame(0);
+    setExactSec(0);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -80,23 +84,24 @@ export default function VideoPreviewPlayer({
     let rafId = 0;
     const audioEl = audioRef.current;
     const hasAudio = Boolean(voiceoverUrl && audioEl);
-    const startTs = performance.now() - (frameRef.current / FPS) * 1000;
+    const startSec = exactSecRef.current;
+    const startTs = performance.now() - startSec * 1000;
 
     if (hasAudio && audioEl) {
-      audioEl.currentTime = Math.min(frameRef.current / FPS, audioEl.duration || frameRef.current / FPS);
+      audioEl.currentTime = Math.min(startSec, audioEl.duration || startSec);
       audioEl.play().catch(() => {});
     }
 
     const tick = (now: number) => {
-      let nextFrame: number;
-      if (hasAudio && audioEl && !audioEl.paused && !audioEl.ended) {
-        nextFrame = Math.floor(audioEl.currentTime * FPS);
-      } else {
-        nextFrame = Math.floor(((now - startTs) / 1000) * FPS);
-      }
+      const nextSec =
+        hasAudio && audioEl && !audioEl.paused && !audioEl.ended
+          ? audioEl.currentTime
+          : (now - startTs) / 1000;
+      const nextFrame = Math.floor(nextSec * FPS);
 
-      if (nextFrame >= timeline.totalFrames - 1) {
+      if (nextSec >= timeline.totalSeconds || nextFrame >= timeline.totalFrames - 1) {
         setFrame(0);
+        setExactSec(0);
         setPlaying(false);
         if (audioEl) {
           audioEl.pause();
@@ -105,16 +110,17 @@ export default function VideoPreviewPlayer({
         return;
       }
 
+      setExactSec(nextSec);
       setFrame(nextFrame);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [playing, safeBeats.length, timeline.totalFrames, voiceoverUrl]);
+  }, [playing, safeBeats.length, timeline.totalFrames, timeline.totalSeconds, voiceoverUrl]);
 
   const active = findBeatAtFrame(timeline, safeFrame);
-  const currentSec = safeFrame / FPS;
+  const currentSec = playing ? exactSec : safeFrame / FPS;
 
   // Woord-voor-woord captions gesynchroniseerd met Whisper (met sleutelwoorden in geel, binnen Shorts safe area)
   const activeSubtitleWord = useMemo(() => {
@@ -132,13 +138,15 @@ export default function VideoPreviewPlayer({
       isKeyCaptionWord(w) || beatFocusWords.has(normalizeToken(w));
 
     if (whisperWords.length > 0) {
+      // Exact millisecond handoff matching edge-tts WordBoundary (no artificial delay or stale hold)
       let idx = whisperWords.findIndex((w, i) => {
-        const nextStart = i + 1 < whisperWords.length ? whisperWords[i + 1].start : w.end + 0.25;
-        return currentSec >= w.start && currentSec < Math.max(w.end + 0.05, nextStart);
+        const nextStart = i + 1 < whisperWords.length ? whisperWords[i + 1].start : w.end + 0.12;
+        const switchEnd = nextStart <= w.end + 0.18 ? nextStart : Math.min(nextStart, w.end + 0.08);
+        return currentSec >= w.start && currentSec < switchEnd;
       });
       if (idx === -1) {
         const last = whisperWords[whisperWords.length - 1];
-        if (currentSec >= last.start && currentSec <= last.end + 0.3) {
+        if (currentSec >= last.start && currentSec <= last.end + 0.14) {
           idx = whisperWords.length - 1;
         }
       }
@@ -155,7 +163,9 @@ export default function VideoPreviewPlayer({
     const spokenText = prefMatch ? prefMatch[1].trim() : rawSay;
     const words = spokenText.split(/\s+/).filter(Boolean);
     if (words.length === 0) return null;
-    const ratio = Math.min(0.999, Math.max(0, active.localFrame / Math.max(1, active.item.durationFrames)));
+    const localSec = Math.max(0, currentSec - active.item.startFrame / FPS);
+    const beatDurSec = Math.max(0.05, active.item.durationFrames / FPS);
+    const ratio = Math.min(0.999, localSec / beatDurSec);
     const activeIdx = Math.min(words.length - 1, Math.floor(ratio * words.length));
     const word = words[activeIdx];
     return { word, isKey: isFocusWord(word) };
@@ -182,7 +192,14 @@ export default function VideoPreviewPlayer({
       >
         {safeBeats.length > 0 ? (
           <>
-            <StageScene format={format} timeline={timeline} frame={safeFrame} className="w-full h-full" />
+            <StageScene
+              format={format}
+              timeline={timeline}
+              frame={safeFrame}
+              exactSec={currentSec}
+              whisperWords={whisperWords}
+              className="w-full h-full"
+            />
             {activeSubtitleWord && (
               <div
                 className={`pointer-events-none absolute text-center ${
@@ -237,6 +254,7 @@ export default function VideoPreviewPlayer({
             const next = Number(e.target.value);
             setPlaying(false);
             setFrame(next);
+            setExactSec(next / FPS);
             if (audioRef.current) {
               audioRef.current.pause();
               audioRef.current.currentTime = next / FPS;
@@ -263,6 +281,7 @@ export default function VideoPreviewPlayer({
               onClick={() => {
                 setPlaying(false);
                 setFrame(0);
+                setExactSec(0);
                 if (audioRef.current) {
                   audioRef.current.pause();
                   audioRef.current.currentTime = 0;

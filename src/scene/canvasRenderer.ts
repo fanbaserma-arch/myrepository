@@ -7,6 +7,7 @@ import {
   STAGE_ACCENT,
   STAGE_BG_COLOR,
 } from './stageLayout';
+import { computeNegationCrossPlan, evaluateNegationCrossState, NegationCrossVisualState } from './negationCue';
 import { SceneTimeline } from './timeline';
 import {
   BarrierState,
@@ -20,6 +21,7 @@ import {
   RoomSetting,
   SceneLighting,
   VideoFormat,
+  WhisperWord,
 } from './types';
 
 interface StaticCanvasLayers {
@@ -3050,8 +3052,60 @@ export function drawFigureFx(
   ctx.restore();
 }
 
+function drawNegationCross(
+  ctx: CanvasRenderingContext2D,
+  state: NegationCrossVisualState,
+  width: number,
+  height: number,
+  isVertical: boolean,
+): void {
+  if (!state.visible || state.opacity <= 0.02) return;
+  const cx = width * (isVertical ? 0.8 : 0.82);
+  const cy = height * (isVertical ? 0.33 : 0.28);
+  const half = isVertical ? 54 : 44;
+  const fgWidth = isVertical ? 15 : 13;
+  const bgWidth = fgWidth + 8;
+
+  ctx.save();
+  ctx.globalAlpha = state.opacity;
+  ctx.translate(cx, cy);
+  ctx.scale(state.scale, state.scale);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const drawArm = (x1: number, y1: number, x2: number, y2: number, progress: number) => {
+    if (progress <= 0.01) return;
+    const tx = x1 + (x2 - x1) * progress;
+    const ty = y1 + (y2 - y1) * progress;
+    // Crisp black backing stroke for sharp contrast against lights/icons
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = bgWidth;
+    ctx.shadowColor = 'rgba(244, 227, 74, 0.38)';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    // Eye-catching yellow foreground stroke
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = fgWidth;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+  };
+
+  drawArm(-half, -half, half, half, state.stroke1Progress);
+  drawArm(half, -half, -half, half, state.stroke2Progress);
+  ctx.restore();
+}
+
 export interface RenderStageOptions {
   silentMode?: boolean;
+  exactSec?: number;
+  whisperWords?: WhisperWord[];
 }
 
 export function renderStageToCanvas(
@@ -3313,6 +3367,14 @@ export function renderStageToCanvas(
   }
 
   drawContrastBadge(ctx, data.contrastTone, width, data.isVertical);
+
+  const beats = timeline.items.map((it) => it.beat);
+  const beatStarts = timeline.items.map((it) => it.startFrame / 30);
+  const beatDurs = timeline.items.map((it) => it.durationFrames / 30);
+  const currentSec = typeof opts?.exactSec === 'number' ? opts.exactSec : frame / 30;
+  const negCues = computeNegationCrossPlan(beats, beatStarts, beatDurs, opts?.whisperWords);
+  const negState = evaluateNegationCrossState(negCues, currentSec);
+  drawNegationCross(ctx, negState, width, height, data.isVertical);
 
   ctx.drawImage(overlayCanvas, 0, 0);
 }

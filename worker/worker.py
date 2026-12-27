@@ -332,15 +332,18 @@ def align_word_boundaries_to_script(
 
         matched.append((st_rel, min(safe_dur, max(st_rel + 0.08, en_rel))))
 
-    # Zorg voor strikt monotoon stijgende timestamps binnen [beat_start, beat_start + safe_dur]
+    # Zorg voor strikt monotoon stijgende timestamps ZONDER woorden onnodig naar achteren te duwen
     out: List[Dict[str, Any]] = []
-    prev_end = beat_start
+    prev_start = beat_start - 0.015
     for idx, tok in enumerate(toks):
         raw_st, raw_en = matched[idx]
-        st = max(prev_end, min(beat_start + safe_dur - 0.08, beat_start + raw_st))
-        en = max(st + 0.08, min(beat_start + safe_dur, beat_start + raw_en))
+        nxt_raw_st = matched[idx + 1][0] if idx + 1 < len(matched) else safe_dur
+        st = max(prev_start + 0.015, min(beat_start + safe_dur - 0.02, beat_start + raw_st))
+        natural_end = min(beat_start + safe_dur, beat_start + raw_en)
+        cap_end = min(beat_start + safe_dur, beat_start + nxt_raw_st) if idx + 1 < len(matched) else natural_end
+        en = max(st + 0.02, min(natural_end, cap_end) if cap_end > st + 0.02 else natural_end)
         out.append({"word": tok, "start": round(st, 3), "end": round(en, 3)})
-        prev_end = en
+        prev_start = st
     return out
 
 
@@ -348,8 +351,10 @@ def build_fallback_whisper_words(
     beats: Optional[List[Dict[str, Any]]],
     beat_durations: Optional[List[float]],
     beat_boundaries: Optional[List[List[Dict[str, Any]]]] = None,
+    beat_trim_leads: Optional[List[float]] = None,
+    beat_gaps: Optional[List[float]] = None,
 ) -> List[Dict[str, Any]]:
-    """Bouwt exacte woordtijden op uit het échte script + edge-tts WordBoundary events (nooit STT)."""
+    """Bouwt exacte woordtijden (op de milliseconde gelijk met audio) uit het echte script + edge-tts WordBoundary."""
     if not beats or not beat_durations:
         return []
     words_out: List[Dict[str, Any]] = []
@@ -360,9 +365,14 @@ def build_fallback_whisper_words(
         raw_say = str(beat.get("say") or "").strip()
         dlg = detect_dialogue_info(beat)
         spoken = dlg["text"] if (dlg and dlg.get("is_full_dialogue")) else raw_say
-        active_dur = max(0.25, dur - (GAP_SILENCE_SEC if idx < len(beats) - 1 else 0.0))
+        if beat_gaps and idx < len(beat_gaps):
+            gap_here = float(beat_gaps[idx])
+        else:
+            gap_here = GAP_SILENCE_SEC if idx < len(beats) - 1 else 0.0
+        active_dur = max(0.25, dur - gap_here)
         bounds = beat_boundaries[idx] if (beat_boundaries and idx < len(beat_boundaries)) else None
-        aligned = align_word_boundaries_to_script(spoken, bounds, cur_t, active_dur)
+        trim_lead = float(beat_trim_leads[idx]) if (beat_trim_leads and idx < len(beat_trim_leads)) else 0.0
+        aligned = align_word_boundaries_to_script(spoken, bounds, cur_t, active_dur, trim_lead=trim_lead)
         words_out.extend(aligned)
         cur_t += dur
     return words_out
@@ -705,12 +715,42 @@ def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, An
     }
 
 
+def measure_leading_silence_sec(mp3_path: Path, threshold_db: float = -48.0) -> float:
+    """Meet exact (op sample-niveau) hoeveel aanloopstilte silenceremove aan het begin wegsnijdt."""
+    if not mp3_path.exists() or mp3_path.stat().st_size == 0:
+        return 0.0
+    try:
+        import numpy as np
+
+        proc = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-i", str(mp3_path),
+                "-ar", "44100", "-ac", "1", "-f", "s16le", "-",
+            ],
+            capture_output=True,
+            timeout=10,
+        )
+        raw = proc.stdout
+        if proc.returncode != 0 or len(raw) < 4:
+            return 0.0
+        samples = np.frombuffer(raw[: len(raw) - (len(raw) % 2)], dtype=np.int16)
+        thresh = int(32767.0 * (10.0 ** (threshold_db / 20.0)))
+        hits = np.flatnonzero(np.abs(samples.astype(np.int32)) > max(1, thresh))
+        if hits.size == 0:
+            return 0.0
+        return float(hits[0]) / 44100.0
+    except Exception:
+        return 0.0
+
+
 def convert_beat_mp3_to_wav(
     mp3_path: Path,
     wav_path: Path,
     af_filter: str = "",
     trim_silence: bool = True,
-) -> None:
+) -> float:
+    trim_lead = measure_leading_silence_sec(mp3_path) if trim_silence else 0.0
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_path)]
     filters: List[str] = []
     if trim_silence:
@@ -723,6 +763,7 @@ def convert_beat_mp3_to_wav(
         cmd.extend(["-af", ",".join(filters)])
     cmd.extend(["-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
     run_cmd(cmd)
+    return trim_lead
 
 
 async def _tts_to_mp3(
@@ -817,10 +858,18 @@ def run_whisper_timestamps(
     beats: Optional[List[Dict[str, Any]]] = None,
     beat_durations: Optional[List[float]] = None,
     beat_boundaries: Optional[List[List[Dict[str, Any]]]] = None,
+    beat_trim_leads: Optional[List[float]] = None,
+    beat_gaps: Optional[List[float]] = None,
 ) -> List[Dict[str, Any]]:
-    """Gebruikt UITSLUITEND exacte scripttekst + edge-tts WordBoundary-tijden (nooit speech-to-text/Whisper)."""
+    """Gebruikt UITSLUITEND exacte scripttekst + sample-precieze edge-tts WordBoundary-tijden (nooit STT)."""
     if beats and beat_durations:
-        words = build_fallback_whisper_words(beats, beat_durations, beat_boundaries=beat_boundaries)
+        words = build_fallback_whisper_words(
+            beats,
+            beat_durations,
+            beat_boundaries=beat_boundaries,
+            beat_trim_leads=beat_trim_leads,
+            beat_gaps=beat_gaps,
+        )
         if words:
             return words
     toks = [t.strip() for t in re.sub(r"\s+", " ", script_text or "").split(" ") if t.strip()]
@@ -893,17 +942,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not words:
         return header
 
-    # Normaliseer woordtijden strikt monotoon (geen dubbele regels of flikker-gaten)
+    # Normaliseer woordtijden strikt monotoon ZONDER woorden later te duwen dan hun echte starttijd
     norm: List[Dict[str, Any]] = []
-    prev_end = 0.0
+    prev_start = -0.01
     for w in words:
         tok = str(w.get("word") or "").replace("{", "").replace("}", "").strip()
         if not tok:
             continue
-        st = max(prev_end, float(w.get("start") or 0.0))
-        en = max(st + 0.08, float(w.get("end") or (st + 0.12)))
+        raw_st = max(0.0, float(w.get("start") or 0.0))
+        st = max(prev_start + 0.01, raw_st)
+        en = max(st + 0.02, float(w.get("end") or (st + 0.12)))
         norm.append({"word": tok, "start": st, "end": en})
-        prev_end = en
+        prev_start = st
 
     if not norm:
         return header
@@ -911,11 +961,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines: List[str] = []
     for idx, active_w in enumerate(norm):
         st = active_w["start"]
-        next_start = norm[idx + 1]["start"] if idx + 1 < len(norm) else active_w["end"] + 0.18
-        if idx + 1 < len(norm) and next_start <= active_w["end"] + 0.22:
-            en = max(st + 0.08, next_start)
+        if idx + 1 < len(norm):
+            next_start = norm[idx + 1]["start"]
+            # Sluit altijd exact aan op start van volgend woord (geen overlap, geen vertraging)
+            en = next_start if next_start <= active_w["end"] + 0.18 else min(next_start, active_w["end"] + 0.08)
         else:
-            en = max(st + 0.08, min(next_start, active_w["end"] + 0.18))
+            en = active_w["end"] + 0.12
+        en = max(st + 0.02, en)
 
         tok = active_w["word"]
         styled_tok = f"{{\\c&H004AE3F4&\\3c&H00000000&}}{tok}"
@@ -1312,9 +1364,12 @@ def step_voicing(video: Dict[str, Any]) -> None:
         # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift en vangt WordBoundary events af
         bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2))
 
+        beat_trim_leads: List[float] = []
+        beat_gaps: List[float] = []
         for idx, _, _, _, _, _, mp3_p in tts_jobs:
             wav_p = work / f"beat_{idx:03d}.wav"
-            convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+            trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+            beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
             info = ffprobe_info(wav_p)
             speech_dur = info["duration"]
             if speech_dur <= 0:
@@ -1323,14 +1378,22 @@ def step_voicing(video: Dict[str, Any]) -> None:
             concat_parts.append(wav_p)
             if idx < len(beats) - 1:
                 use_dramatic = bool(profiles[idx + 1]["pause_before"])
-                gap_sec = 0.180 if use_dramatic else GAP_SILENCE_SEC
+                gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
                 concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
                 beat_durations.append(round(speech_dur + gap_sec, 4))
+                beat_gaps.append(gap_sec)
             else:
                 beat_durations.append(round(speech_dur, 4))
+                beat_gaps.append(0.0)
 
         beat_boundaries = [bounds_map.get(i, []) for i in range(len(beats))]
-        exact_words = build_fallback_whisper_words(beats, beat_durations, beat_boundaries=beat_boundaries)
+        exact_words = build_fallback_whisper_words(
+            beats,
+            beat_durations,
+            beat_boundaries=beat_boundaries,
+            beat_trim_leads=beat_trim_leads,
+            beat_gaps=beat_gaps,
+        )
 
         concat_txt = work / "vo_concat.txt"
         concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
@@ -1437,6 +1500,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
                 start_frame=chunk["start_frame"],
                 end_frame=chunk["end_frame"],
                 out_mp4=chunk_mp4,
+                whisper_words=video.get("whisper_words") or [],
             )
             remote_chunk = sb_upload_private(
                 f"{uid}/{vid}/chunks/chunk_{idx:03d}.mp4",

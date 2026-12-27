@@ -620,7 +620,7 @@ class WorkerLogicTests(unittest.TestCase):
                         {"word": "database.", "start": 1.25, "end": 1.60},
                     ]
 
-                def fake_chunk(dist_dir, fmt, beats, tempo, beat_durations, start_frame, end_frame, out_mp4):
+                def fake_chunk(dist_dir, fmt, beats, tempo, beat_durations, start_frame, end_frame, out_mp4, **_kwargs):
                     dur = max(1.0, (end_frame - start_frame) / 30.0)
                     worker.run_cmd([
                         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -1250,6 +1250,65 @@ class WorkerLogicTests(unittest.TestCase):
         # Verkeerd tekstwolkje op luisteraar geblokkeerd
         bad_spk = [good_beats[0], dict(good_beats[1], speechBubbles=[{"who": "b", "text": "Back off", "style": "normal"}]), good_beats[2]]
         self.assertFalse(worker.run_pre_export_quality_gate({"beats": bad_spk}, whisper_words=good_words)["passed"])
+
+    def test_millisecond_caption_sync_and_negation_cross(self) -> None:
+        # 1. WordBoundary timestamps: exact trim_lead subtraction en geen cumulatieve drift op snelle woorden
+        bounds = [
+            {"text": "Don't", "offset": 0.140, "duration": 0.070},
+            {"text": "ever", "offset": 0.200, "duration": 0.040},
+            {"text": "back", "offset": 0.240, "duration": 0.050},
+            {"text": "down", "offset": 0.290, "duration": 0.310},
+        ]
+        aligned = worker.align_word_boundaries_to_script(
+            "Don't ever back down.",
+            bounds,
+            beat_start=1.000,
+            speech_dur=2.000,
+            trim_lead=0.120,
+        )
+        self.assertEqual([w["word"] for w in aligned], ["Don't", "ever", "back", "down."])
+        self.assertAlmostEqual(aligned[0]["start"], 1.020, places=3)
+        self.assertAlmostEqual(aligned[1]["start"], 1.080, places=3)
+        self.assertAlmostEqual(aligned[2]["start"], 1.120, places=3)
+        self.assertAlmostEqual(aligned[3]["start"], 1.170, places=3)
+
+        # 2. ASS ondertitels: geen cumulatieve start-drift wanneer een woord korter dan 80ms is
+        ass_text = worker.build_ass_subtitles(
+            [
+                {"word": "I", "start": 0.500, "end": 0.540},
+                {"word": "am", "start": 0.540, "end": 0.590},
+                {"word": "not", "start": 0.590, "end": 0.850},
+            ],
+            "9:16",
+        )
+        self.assertIn("0:00:00.50,0:00:00.54", ass_text)
+        self.assertIn("0:00:00.54,0:00:00.59", ass_text)
+        self.assertIn("0:00:00.59,0:00:00.97", ass_text)
+
+        # 3. Geel ontkenningskruis: niet al aanwezig op frame 0, getimed op 'don't', met cooldown
+        beats = [
+            {"say": "Don't ever back down when people push you."},
+            {"say": "I am not stepping back."},
+            {"say": "Stay calm and steady."},
+            {"say": "Never hand away your peace."},
+            {"say": "Do not chase approval."},
+        ]
+        durs = [2.0, 2.0, 2.0, 2.0, 2.0]
+        ww = [
+            {"word": "Don't", "start": 0.35, "end": 0.60},
+            {"word": "not", "start": 2.40, "end": 2.65},
+            {"word": "Never", "start": 6.20, "end": 6.50},
+            {"word": "not", "start": 8.40, "end": 8.70},
+        ]
+        cues = scene_renderer.compute_negation_cross_plan(beats, durs, ww)
+        self.assertEqual([c["beat_index"] for c in cues], [0, 3])
+        self.assertAlmostEqual(cues[0]["start_sec"], 0.35, places=3)
+        self.assertFalse(scene_renderer.evaluate_negation_cross_state(cues, 0.0)["visible"])
+        mid = scene_renderer.evaluate_negation_cross_state(cues, 0.55)
+        self.assertTrue(mid["visible"])
+        self.assertGreater(mid["opacity"], 0.9)
+        self.assertGreater(mid["stroke1"], 0.8)
+        self.assertFalse(scene_renderer.evaluate_negation_cross_state(cues, 3.0)["visible"])
 
 
 if __name__ == "__main__":

@@ -70,6 +70,8 @@ def render_project_to_mp4(
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
         beat_boundaries: List[List[Dict[str, Any]]] = []
+        beat_trim_leads: List[float] = []
+        beat_gaps: List[float] = []
         for idx, beat in enumerate(beats):
             prof = profiles[idx]
             speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
@@ -87,7 +89,8 @@ def render_project_to_mp4(
                 volume="+0%",
             )
             beat_boundaries.append(bounds if isinstance(bounds, list) else [])
-            worker.convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+            trim_lead = worker.convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+            beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
             speech_dur = worker.ffprobe_info(wav_p)["duration"]
             if speech_dur <= 0:
                 raise RuntimeError(f"Beat {idx + 1} leverde een audioduur van 0s op.")
@@ -97,8 +100,10 @@ def render_project_to_mp4(
                 gap_sec = 0.220 if use_dramatic else worker.GAP_SILENCE_SEC
                 concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
                 beat_durations.append(round(speech_dur + gap_sec, 4))
+                beat_gaps.append(gap_sec)
             else:
                 beat_durations.append(round(speech_dur, 4))
+                beat_gaps.append(0.0)
 
         concat_txt = work / "vo_concat.txt"
         concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
@@ -118,6 +123,8 @@ def render_project_to_mp4(
             beats=beats,
             beat_durations=beat_durations,
             beat_boundaries=beat_boundaries,
+            beat_trim_leads=beat_trim_leads,
+            beat_gaps=beat_gaps,
         )
 
         gate = worker.run_pre_export_quality_gate({**project, "beats": beats}, whisper_words=whisper_words)
@@ -141,6 +148,7 @@ def render_project_to_mp4(
                 start_frame=c["start_frame"],
                 end_frame=c["end_frame"],
                 out_mp4=c_mp4,
+                whisper_words=whisper_words,
             )
             chunk_files.append(c_mp4)
 

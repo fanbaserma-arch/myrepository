@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { renderStageToCanvas } from './canvasRenderer';
 import { STAGE_BG_COLOR } from './stageLayout';
 import { SceneTimeline } from './timeline';
-import { VideoFormat } from './types';
+import { VideoFormat, WhisperWord } from './types';
 
 interface StageSceneProps {
   format: VideoFormat;
   timeline: SceneTimeline;
   frame: number;
+  exactSec?: number;
+  whisperWords?: WhisperWord[];
   className?: string;
   fastRender?: boolean;
 }
@@ -17,7 +19,7 @@ interface StageSceneProps {
  * so every lighting preset, spotlight, dust mote, scenic prop (door/stairs/bench),
  * icon, pose, camera zoom, and impact shake matches the exported video exactly.
  */
-export default function StageScene({ format, timeline, frame, className }: StageSceneProps) {
+export default function StageScene({ format, timeline, frame, exactSec, whisperWords, className }: StageSceneProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const width = format === '9:16' ? 1080 : 1920;
@@ -40,7 +42,7 @@ export default function StageScene({ format, timeline, frame, className }: Stage
         return;
       }
       try {
-        renderStageToCanvas(ctx, format, timeline, frame);
+        renderStageToCanvas(ctx, format, timeline, frame, { exactSec, whisperWords });
         setRenderError((prev) => (prev === null ? prev : null));
       } catch (err) {
         console.error('StageScene render error:', err);
@@ -59,7 +61,7 @@ export default function StageScene({ format, timeline, frame, className }: Stage
     return () => {
       cancelled = true;
     };
-  }, [format, timeline, frame, width, height]);
+  }, [format, timeline, frame, exactSec, whisperWords, width, height]);
 
   return (
     <div className={`relative ${className ?? ''}`}>

@@ -2170,12 +2170,117 @@ def _render_figure_sprite(
     return combined, anchor_x, anchor_y
 
 
+_NEGATION_CROSS_WORD_RE = re.compile(r"^(?:don't|dont|not|never|won't|wont|can't|cant|no|niet|nooit|geen)$", re.I)
+_NEGATION_CROSS_PRIORITY = {
+    "don't": 5, "dont": 5, "not": 5, "niet": 5,
+    "never": 4, "nooit": 4,
+    "won't": 3, "wont": 3, "can't": 3, "cant": 3,
+    "no": 2, "geen": 2,
+}
+_NEG_SPEAKER_PREFIX_RE = re.compile(
+    r"^\s*(?:you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*[ab]|her|him|they|them|someone|partner)\s*:\s*",
+    re.I,
+)
+
+
+def _clean_neg_token(raw: str) -> str:
+    s = str(raw or "").lower().replace("’", "'")
+    return re.sub(r"^[^a-z0-9'à-ÿ]+|[^a-z0-9'à-ÿ]+$", "", s)
+
+
+def compute_negation_cross_plan(
+    beats: List[Dict[str, Any]],
+    beat_durations: List[float],
+    whisper_words: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    if not beats:
+        return []
+    max_crosses = 2 if len(beats) <= 9 else 3
+    min_gap_beats = 3
+    cues: List[Dict[str, Any]] = []
+    last_idx = -999
+    cur_t = 0.0
+    for i, beat in enumerate(beats):
+        dur = max(0.5, float(beat_durations[i]) if i < len(beat_durations) else 2.0)
+        b_start, b_end = cur_t, cur_t + dur
+        cur_t += dur
+        if len(cues) >= max_crosses or (i - last_idx) < min_gap_beats:
+            continue
+
+        hit_word = ""
+        hit_sec: Optional[float] = None
+        if whisper_words:
+            best_prio = -1
+            for wd in whisper_words:
+                if not isinstance(wd, dict):
+                    continue
+                st = float(wd.get("start") or -1.0)
+                if st < b_start - 0.04 or st >= b_end - 0.08:
+                    continue
+                norm = _clean_neg_token(str(wd.get("word") or ""))
+                if _NEGATION_CROSS_WORD_RE.match(norm):
+                    prio = _NEGATION_CROSS_PRIORITY.get(norm, 1)
+                    if prio > best_prio:
+                        best_prio = prio
+                        hit_word = norm
+                        hit_sec = max(b_start + 0.04, st)
+
+        if hit_sec is None:
+            spoken = _NEG_SPEAKER_PREFIX_RE.sub("", str(beat.get("say") or "")).strip()
+            toks = [t for t in spoken.split() if t]
+            best_idx = -1
+            best_prio = -1
+            for ti, tok in enumerate(toks):
+                norm = _clean_neg_token(tok)
+                if _NEGATION_CROSS_WORD_RE.match(norm):
+                    prio = _NEGATION_CROSS_PRIORITY.get(norm, 1)
+                    if prio > best_prio:
+                        best_prio = prio
+                        best_idx = ti
+                        hit_word = norm
+            if best_idx >= 0 and toks:
+                frac = max(0.0, min(0.75, best_idx / max(1, len(toks))))
+                hit_sec = b_start + max(0.09, dur * frac)
+
+        if hit_sec is not None:
+            start_s = min(b_end - 0.35, max(b_start + 0.08, hit_sec))
+            end_s = min(b_end - 0.04, start_s + 1.15)
+            if end_s > start_s + 0.24:
+                cues.append({"beat_index": i, "word": hit_word, "start_sec": round(start_s, 3), "end_sec": round(end_s, 3)})
+                last_idx = i
+    return cues
+
+
+def evaluate_negation_cross_state(cues: List[Dict[str, Any]], current_sec: float) -> Dict[str, Any]:
+    cue = next((c for c in cues if c["start_sec"] <= current_sec <= c["end_sec"]), None)
+    if cue is None:
+        return {"visible": False, "stroke1": 0.0, "stroke2": 0.0, "scale": 1.0, "opacity": 0.0}
+    elapsed = current_sec - cue["start_sec"]
+    total = max(0.24, cue["end_sec"] - cue["start_sec"])
+    remaining = cue["end_sec"] - current_sec
+
+    s1 = _ease_out_cubic(max(0.0, min(1.0, elapsed / 0.20)))
+    s2 = _ease_out_cubic(max(0.0, min(1.0, (elapsed - 0.09) / 0.22)))
+    enter_t = _ease_out_cubic(max(0.0, min(1.0, elapsed / 0.28)))
+    scale = 0.86 + enter_t * 0.14
+    if 0.12 < elapsed < 0.34:
+        scale += math.sin(((elapsed - 0.12) / 0.22) * math.pi) * 0.08
+    opacity = min(1.0, _ease_out_cubic(max(0.0, min(1.0, elapsed / 0.12))))
+    fade_out_dur = min(0.26, total * 0.32)
+    if remaining < fade_out_dur:
+        out_t = max(0.0, remaining / fade_out_dur)
+        opacity *= _ease_out_cubic(out_t)
+        scale *= 0.94 + 0.06 * out_t
+    return {"visible": opacity > 0.02, "stroke1": s1, "stroke2": s2, "scale": scale, "opacity": opacity}
+
+
 class FastStageRenderer:
     def __init__(
         self,
         fmt: str,
         beats: List[Dict[str, Any]],
         beat_durations: List[float],
+        whisper_words: Optional[List[Dict[str, Any]]] = None,
     ) -> None:
         import numpy as np
         from PIL import Image, ImageFont
@@ -2185,6 +2290,7 @@ class FastStageRenderer:
         self.height = 1920 if self.is_vertical else 1080
         self.floor_y = 1316 if self.is_vertical else 830
         self.items = build_timeline_ranges(beats, beat_durations)
+        self.negation_cues = compute_negation_cross_plan(beats, beat_durations, whisper_words=whisper_words)
 
         font_path = _find_bold_font_path()
         self._font_path = font_path
@@ -3981,10 +4087,64 @@ class FastStageRenderer:
         if not silent_mode:
             self._draw_title_onto(frame_u8, beat, local_frame, is_first_beat=is_first_beat)
         self._draw_contrast_badge_onto(frame_u8, contrast_tone)
+        self._draw_negation_cross_onto(frame_u8, frame_idx / float(FPS))
 
         out_i16 = ((frame_u8.astype(np.uint16) * self.vig_fp) >> 8).astype(np.int16) + self.grain_i16
         out_u8 = np.clip(out_i16, 0, 255).astype(np.uint8)
         return out_u8.tobytes()
+
+    def _draw_negation_cross_onto(self, frame_u8: Any, current_sec: float) -> None:
+        state = evaluate_negation_cross_state(self.negation_cues, current_sec)
+        if not state["visible"]:
+            return
+        import numpy as np
+        from PIL import Image, ImageDraw
+
+        half = int(round((54 if self.is_vertical else 44) * state["scale"]))
+        fg_w = max(8, int(round((15 if self.is_vertical else 13) * state["scale"])))
+        bg_w = fg_w + 8
+        pad = bg_w + 18
+        box = half * 2 + pad * 2
+        cx = int(round(self.width * (0.80 if self.is_vertical else 0.82)))
+        cy = int(round(self.height * (0.33 if self.is_vertical else 0.28)))
+        x0 = max(0, cx - box // 2)
+        y0 = max(0, cy - box // 2)
+        x1 = min(self.width, x0 + box)
+        y1 = min(self.height, y0 + box)
+        if x1 <= x0 or y1 <= y0:
+            return
+
+        ov = Image.new("RGBA", (box, box), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(ov)
+        mid = box // 2
+        alpha = int(round(255 * max(0.0, min(1.0, state["opacity"]))))
+
+        def _arm(ax1: float, ay1: float, ax2: float, ay2: float, prog: float) -> None:
+            if prog <= 0.01:
+                return
+            tx = ax1 + (ax2 - ax1) * prog
+            ty = ay1 + (ay2 - ay1) * prog
+            # Zwarte rand voor strak contrast
+            dr.line([(ax1, ay1), (tx, ty)], fill=(0, 0, 0, alpha), width=bg_w, joint="curve")
+            for px, py in ((ax1, ay1), (tx, ty)):
+                r = bg_w * 0.5
+                dr.ellipse((px - r, py - r, px + r, py + r), fill=(0, 0, 0, alpha))
+            # Opvallend geel kruis
+            dr.line([(ax1, ay1), (tx, ty)], fill=(244, 227, 74, alpha), width=fg_w, joint="curve")
+            for px, py in ((ax1, ay1), (tx, ty)):
+                r = fg_w * 0.5
+                dr.ellipse((px - r, py - r, px + r, py + r), fill=(244, 227, 74, alpha))
+
+        _arm(mid - half, mid - half, mid + half, mid + half, state["stroke1"])
+        _arm(mid + half, mid - half, mid - half, mid + half, state["stroke2"])
+
+        ov_arr = np.asarray(ov, dtype=np.float32)
+        src_x0 = x0 - (cx - box // 2)
+        src_y0 = y0 - (cy - box // 2)
+        patch = ov_arr[src_y0 : src_y0 + (y1 - y0), src_x0 : src_x0 + (x1 - x0)]
+        a = patch[..., 3:4] / 255.0
+        dst = frame_u8[y0:y1, x0:x1].astype(np.float32)
+        frame_u8[y0:y1, x0:x1] = np.clip(dst * (1.0 - a) + patch[..., :3] * a, 0, 255).astype(np.uint8)
 
 
 def render_chunk_pillow_mp4(
@@ -3995,8 +4155,9 @@ def render_chunk_pillow_mp4(
     end_frame: int,
     out_mp4: Path,
     frame_step: int = 2,
+    whisper_words: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
-    renderer = FastStageRenderer(fmt=fmt, beats=beats, beat_durations=beat_durations)
+    renderer = FastStageRenderer(fmt=fmt, beats=beats, beat_durations=beat_durations, whisper_words=whisper_words)
     w, h = renderer.width, renderer.height
     total_chunk_frames = max(1, end_frame - start_frame)
     step = max(1, frame_step)

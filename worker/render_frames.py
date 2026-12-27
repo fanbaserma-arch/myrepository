@@ -252,6 +252,7 @@ def render_chunk_mp4(
     start_frame: int,
     end_frame: int,
     out_mp4: Path,
+    whisper_words: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     if RENDER_ENGINE == "chrome":
         _render_chunk_chrome_mp4(
@@ -274,4 +275,5 @@ def render_chunk_mp4(
         end_frame=end_frame,
         out_mp4=out_mp4,
         frame_step=FRAME_STEP,
+        whisper_words=whisper_words,
     )
