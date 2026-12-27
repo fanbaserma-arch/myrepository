@@ -581,13 +581,22 @@ def _prepare_expressive_tts_text(say: str, mode: str) -> str:
 
 
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|someone|partner)\s*:\s*(.+)$",
+    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 # Alleen dubbele aanhalingstekens triggeren een personage-stem (enkele apostroffen niet!).
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
+_INLINE_QUOTE_SPAN_RE = re.compile(r'["“”]([^"“”]{2,})["“”]')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
+    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt))\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
+    re.IGNORECASE,
+)
+_TRAILING_ATTR_RE = re.compile(
+    r'(?:^|\b)(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|instead\s*,?\s*ask|say|ask|tell\s+(?:them|yourself)|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt))\s*[:,]?\s*$',
+    re.IGNORECASE,
+)
+_CONTINUATION_ATTR_RE = re.compile(
+    r'^\s*(?:and|en|then|dan)\s+(?:answers?|replies?|adds?|says?|thinks?|asks?|whispers?|continues?|antwoordt|zegt|denkt|vraagt|fluistert)\s*[:,]?\s*$',
     re.IGNORECASE,
 )
 _OTHER_PERSON_THOUGHT_RE = re.compile(
@@ -604,6 +613,10 @@ _FEMALE_CONTEXT_RE = re.compile(
 )
 _MALE_LABEL_RE = re.compile(
     r"^\s*(hij|man|vriend|he|guy|boy|male)\b",
+    re.IGNORECASE,
+)
+_FEMALE_ATTR_SUBJ_RE = re.compile(
+    r"\b(their\s+brain|her\s+brain|her\s+friend|she|her|they|someone|somebody|other\s+person|rival|partner|listener|girl|woman|zij|ze|haar|meisje|vrouw|vriendin|de\s+ander|iemand)\b",
     re.IGNORECASE,
 )
 
@@ -647,7 +660,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         text = m_pref.group(6).strip()
         if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
-        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
+        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "her", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
             who = "b" if has_b else "a"
         elif low_lbl in ("hij", "he", "man", "guy"):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
@@ -661,9 +674,18 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     m_quote = _FULL_QUOTE_RE.match(raw_say)
     if m_quote:
         text = m_quote.group(1).strip()
+        bubbles = [sb for sb in (beat.get("speechBubbles") or []) if isinstance(sb, dict) and sb.get("style") != "check"]
+        bubble_speaker = bubbles[0].get("who") if bubbles else None
         a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
         b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
-        who = "b" if (has_b and a_passive and b_active) else ("a" if fig_a else ("b" if has_b else "a"))
+        if bubble_speaker in ("a", "b"):
+            who = "b" if (bubble_speaker == "b" and has_b) else "a"
+        elif has_b and a_passive and b_active:
+            who = "b"
+        elif fig_a and fig_a.get("pose") in ("talk", "shout", "argue", "whisper"):
+            who = "a"
+        else:
+            who = "a" if fig_a else ("b" if has_b else "a")
         return {"who": who, "text": text, "label": "", "is_full_dialogue": True, "kind": "speech"}
 
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
@@ -671,15 +693,16 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         attr = m_inline.group(1).lower().strip()
         text = m_inline.group(2).strip()
         is_brain = bool(re.search(r"\bbrain\b", attr))
-        is_thought = is_brain or bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
+        is_thought = is_brain or bool(re.search(r"\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b", attr))
         if (
-            any(p in attr for p in ("their ", "her ", "his ", "she ", "they ", "someone", "other person", "rival", "partner", "listener", "zij "))
+            _FEMALE_ATTR_SUBJ_RE.search(attr)
             or (is_brain and bool(re.search(r"\bwhy am i helping\b", text, re.I)))
+            or ("his brain" in attr)
         ):
             who = "b"
         elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
             who = "a"
-        elif attr.startswith(("he ", "hij ")):
+        elif attr.startswith(("he ", "hij ")) or re.search(r"\b(?:zei|vroeg|dacht)\s+hij\b", attr):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
             who = "a" if (b_is_girl or not has_b) else "b"
         else:
@@ -738,26 +761,201 @@ def _distinct_partner_voice(narrator_voice: str, is_female: bool) -> str:
     return "en-US-DavisNeural" if nv == "en-US-GuyNeural" else "en-US-GuyNeural"
 
 
+def _is_partner_female(beat: Dict[str, Any], label: str, raw_say: str) -> bool:
+    """Geeft True als partner/personage 'b' een vrouwenstem moet krijgen."""
+    figs = beat.get("figures") or []
+    fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), {})
+    if fig_b.get("gender") == "girl":
+        return True
+    lbl = str(label or "")
+    if _FEMALE_CONTEXT_RE.search(lbl):
+        return True
+    if _MALE_LABEL_RE.match(lbl) or re.search(r"\b(?:he|his|him|man|guy|boy|hij|zijn)\b", lbl, re.I):
+        return False
+    if _FEMALE_CONTEXT_RE.search(raw_say or ""):
+        return True
+    return True
+
+
+def _character_voice_for_who(
+    beat: Dict[str, Any],
+    who: str,
+    label: str,
+    raw_say: str,
+    narrator_voice: str,
+) -> Tuple[str, str]:
+    """Geeft (stemnaam, pitch) voor personage 'a' (lichte mannenstem) of 'b' (vrouwenstem voor meisje)."""
+    if who == "a":
+        v = _distinct_protagonist_male_voice(narrator_voice)
+        pitch = "+4Hz" if not v.startswith("nl-") else "+0Hz"
+        return v, pitch
+    is_female = _is_partner_female(beat, label, raw_say)
+    v = _distinct_partner_voice(narrator_voice, is_female=is_female)
+    return v, "+0Hz"
+
+
 def resolve_beat_speaker_voice(beat: Dict[str, Any], narrator_voice: str) -> Tuple[str, bool, str]:
     """Kiest de vertellerstem voor vertelling, een DISTINCT lichte mannelijke stem voor hoofdpersoon 'a', en passende partnerstem voor 'b'."""
     dlg = detect_dialogue_info(beat)
     raw_say = str(beat.get("say") or "").strip()
     if dlg and dlg.get("is_full_dialogue"):
-        if dlg["who"] == "a":
-            char_voice = _distinct_protagonist_male_voice(narrator_voice)
-        else:
-            figs = beat.get("figures") or []
-            fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), {})
-            lbl = str(dlg.get("label") or "")
-            is_female = (
-                fig_b.get("gender") == "girl"
-                or bool(_FEMALE_CONTEXT_RE.search(lbl))
-                or (not _MALE_LABEL_RE.match(lbl) and bool(_FEMALE_CONTEXT_RE.search(raw_say)))
-                or not _MALE_LABEL_RE.match(lbl)
-            )
-            char_voice = _distinct_partner_voice(narrator_voice, is_female=is_female)
+        lbl = str(dlg.get("label") or "")
+        char_voice, _ = _character_voice_for_who(beat, dlg["who"], lbl, raw_say, narrator_voice)
         return char_voice, (char_voice != narrator_voice), dlg["text"]
     return narrator_voice, False, raw_say
+
+
+def _classify_inline_quote_speaker(
+    prefix_text: str,
+    quote_text: str,
+    prev_who: Optional[str],
+    beat: Dict[str, Any],
+) -> Tuple[Optional[str], str]:
+    """Bepaalt wie een inline citaat ("...") binnen een vertelzin uitspreekt: 'b', 'a' of None (verteller)."""
+    figs = beat.get("figures") or []
+    fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), None)
+    has_b = fig_b is not None
+    b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
+
+    m_attr = _TRAILING_ATTR_RE.search(prefix_text or "")
+    if m_attr:
+        attr = m_attr.group(1).lower().strip()
+        is_brain = bool(re.search(r"\bbrain\b", attr))
+        if (
+            _FEMALE_ATTR_SUBJ_RE.search(attr)
+            or "his brain" in attr
+            or (is_brain and bool(re.search(r"\bwhy am i helping\b", quote_text, re.I)))
+        ):
+            return "b", attr
+        if attr.startswith(("he ", "hij ")) or re.search(r"\b(?:zei|vroeg|dacht)\s+hij\b", attr):
+            return ("a" if (b_is_girl or not has_b) else "b"), attr
+        if any(attr.startswith(p) for p in ("you ", "your brain", "and think", "smile and say", "instead", "say", "ask", "tell ", "jij ")):
+            return "a", attr
+        return "a", attr
+
+    # Vervolgzin direct na een citaat, bijv. 'and answers, "Maybe I like them."'
+    if prev_who in ("a", "b") and _CONTINUATION_ATTR_RE.match(prefix_text or ""):
+        return prev_who, ""
+
+    # Losse quote direct na een zin over haar / het meisje (bijv. 'She laughed. "No way!"')
+    tail_ctx = (prefix_text or "").strip()[-80:]
+    if re.search(r"\b(?:she|the\s+girl|the\s+woman|girlfriend|zij|ze|het\s+meisje|de\s+vrouw)\b", tail_ctx, re.I) and not re.search(r"\b(?:you|your|he|his|hij|jij|most\s+people)\b", tail_ctx, re.I):
+        return "b", tail_ctx
+
+    # Controleer eventuele expliciete tekstwolk op exact dit citaat
+    norm_q = _norm_alnum_token(quote_text)
+    if norm_q:
+        for sb in (beat.get("speechBubbles") or []):
+            if isinstance(sb, dict) and sb.get("style") != "check" and sb.get("who") in ("a", "b"):
+                norm_b = _norm_alnum_token(str(sb.get("text") or ""))
+                if norm_b and (norm_q.startswith(norm_b[:10]) or norm_b.startswith(norm_q[:10])):
+                    return str(sb["who"]), ""
+
+    return None, ""
+
+
+def split_beat_tts_segments(beat: Dict[str, Any], narrator_voice: str) -> List[Dict[str, Any]]:
+    """Splitst een beat in spraaksegmenten zodat het meisje ('b') ALTIJD een vrouwenstem krijgt — ook bij inline citaten."""
+    raw_say = str(beat.get("say") or "").strip()
+    if not raw_say:
+        return []
+
+    dlg = detect_dialogue_info(beat)
+    if dlg and dlg.get("is_full_dialogue"):
+        lbl = str(dlg.get("label") or "")
+        char_voice, char_pitch = _character_voice_for_who(beat, dlg["who"], lbl, raw_say, narrator_voice)
+        clean = _prepare_expressive_tts_text(dlg["text"], "neutral")
+        return [{
+            "text": clean,
+            "voice": char_voice,
+            "pitch": char_pitch,
+            "is_char": char_voice != narrator_voice,
+            "who": dlg["who"],
+        }]
+
+    matches = list(_INLINE_QUOTE_SPAN_RE.finditer(raw_say))
+    if not matches:
+        return [{
+            "text": _prepare_expressive_tts_text(raw_say, "neutral"),
+            "voice": narrator_voice,
+            "pitch": "+0Hz",
+            "is_char": False,
+            "who": "narrator",
+        }]
+
+    raw_segs: List[Dict[str, Any]] = []
+    cursor = 0
+    prev_who: Optional[str] = None
+    any_char = False
+    for m in matches:
+        gap_txt = raw_say[cursor : m.start()]
+        q_txt = m.group(1).strip()
+        who, attr_lbl = _classify_inline_quote_speaker(gap_txt, q_txt, prev_who, beat)
+        if who in ("a", "b"):
+            gap_stripped = re.sub(r"[\s,:;—-]+$", "", gap_txt or "").strip()
+            gap_clean = _prepare_expressive_tts_text(gap_stripped, "neutral") if gap_stripped else ""
+            if re.search(r"[A-Za-zÀ-ÿ0-9]", gap_clean):
+                raw_segs.append({
+                    "text": gap_clean,
+                    "voice": narrator_voice,
+                    "pitch": "+0Hz",
+                    "is_char": False,
+                    "who": "narrator",
+                })
+            char_voice, char_pitch = _character_voice_for_who(beat, who, attr_lbl, raw_say, narrator_voice)
+            q_clean = _prepare_expressive_tts_text(q_txt, "neutral")
+            if re.search(r"[A-Za-zÀ-ÿ0-9]", q_clean):
+                raw_segs.append({
+                    "text": q_clean,
+                    "voice": char_voice,
+                    "pitch": char_pitch,
+                    "is_char": char_voice != narrator_voice,
+                    "who": who,
+                })
+                any_char = any_char or (char_voice != narrator_voice)
+            prev_who = who
+        else:
+            # Ongeattribueerde quote blijft veilig bij de verteller
+            comb_clean = _prepare_expressive_tts_text(raw_say[cursor : m.end()], "neutral")
+            if re.search(r"[A-Za-zÀ-ÿ0-9]", comb_clean):
+                raw_segs.append({
+                    "text": comb_clean,
+                    "voice": narrator_voice,
+                    "pitch": "+0Hz",
+                    "is_char": False,
+                    "who": "narrator",
+                })
+            prev_who = None
+        cursor = m.end()
+
+    tail_txt = raw_say[cursor:]
+    tail_clean = _prepare_expressive_tts_text(tail_txt, "neutral")
+    if re.search(r"[A-Za-zÀ-ÿ0-9]", tail_clean):
+        raw_segs.append({
+            "text": tail_clean,
+            "voice": narrator_voice,
+            "pitch": "+0Hz",
+            "is_char": False,
+            "who": "narrator",
+        })
+
+    if not any_char or not raw_segs:
+        return [{
+            "text": _prepare_expressive_tts_text(raw_say, "neutral"),
+            "voice": narrator_voice,
+            "pitch": "+0Hz",
+            "is_char": False,
+            "who": "narrator",
+        }]
+
+    # Voeg opeenvolgende segmenten met exact dezelfde stem en pitch samen
+    merged: List[Dict[str, Any]] = []
+    for seg in raw_segs:
+        if merged and merged[-1]["voice"] == seg["voice"] and merged[-1]["pitch"] == seg["pitch"]:
+            merged[-1]["text"] = f"{merged[-1]['text']} {seg['text']}".strip()
+        else:
+            merged.append(seg)
+    return merged
 
 
 def _base_rate_for_tempo(tempo: str) -> int:
@@ -893,6 +1091,73 @@ def convert_beat_mp3_to_wav(
     cmd.extend(["-ar", str(sample_rate), "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
     run_cmd(cmd)
     return 0.0
+
+
+def _stitch_segment_wavs_and_boundaries(
+    seg_paths: List[Path],
+    seg_bounds_list: List[List[Dict[str, Any]]],
+    out_wav: Path,
+    pause_sec: float = 0.065,
+    trail_pad_sec: float = 0.090,
+    sample_rate: int = 44100,
+) -> List[Dict[str, Any]]:
+    """Plakt meerdere stemsegmenten binnen één beat naadloos aan elkaar en verschuift WordBoundary-tijden op exact 1 sample."""
+    import array
+    import wave
+
+    combined = array.array("h")
+    shifted_bounds: List[Dict[str, Any]] = []
+    thresh = max(1, int(32767.0 * (10.0 ** (-48.0 / 20.0))))
+    pause_samples = array.array("h", [0] * max(0, int(round(pause_sec * sample_rate))))
+
+    for s_idx, seg_path in enumerate(seg_paths):
+        samples = _decode_pcm_mono_s16le(seg_path, sample_rate)
+        if not samples:
+            continue
+        lead_idx = 0
+        tail_idx = len(samples) - 1
+        found_any = False
+        for i, val in enumerate(samples):
+            if abs(val) > thresh:
+                lead_idx = i
+                found_any = True
+                break
+        if found_any:
+            for i in range(len(samples) - 1, lead_idx - 1, -1):
+                if abs(samples[i]) > thresh:
+                    tail_idx = i
+                    break
+            seg_trim_lead = lead_idx / float(sample_rate)
+            trimmed = array.array("h", samples[lead_idx : tail_idx + 1])
+        else:
+            seg_trim_lead = 0.0
+            trimmed = array.array("h", samples)
+
+        seg_start_sec = len(combined) / float(sample_rate)
+        seg_bounds = seg_bounds_list[s_idx] if s_idx < len(seg_bounds_list) else []
+        for b in (seg_bounds or []):
+            if not isinstance(b, dict) or not str(b.get("text") or "").strip():
+                continue
+            rel_off = max(0.0, float(b.get("offset") or 0.0) - seg_trim_lead)
+            shifted_bounds.append({
+                "text": str(b["text"]).strip(),
+                "offset": seg_start_sec + rel_off,
+                "duration": max(0.06, float(b.get("duration") or 0.12)),
+            })
+
+        combined.extend(trimmed)
+        if s_idx < len(seg_paths) - 1 and pause_samples:
+            combined.extend(pause_samples)
+
+    if trail_pad_sec > 0:
+        combined.extend(array.array("h", [0] * int(round(trail_pad_sec * sample_rate))))
+
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(combined.tobytes())
+    return shifted_bounds
 
 
 async def _tts_to_mp3(
@@ -1683,37 +1948,55 @@ def step_voicing(video: Dict[str, Any]) -> None:
         beat_durations: List[float] = []
 
         tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
+        beat_segments_map: Dict[int, List[Dict[str, Any]]] = {}
         narrator_count = 0
         for idx, b in enumerate(beats):
             if isinstance(b.get("sectionCard"), dict):
                 continue
-            dlg = detect_dialogue_info(b)
-            speaker_voice, is_char, clean_spoken = resolve_beat_speaker_voice(b, voice)
-            spoken_text = _prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else profiles[idx]["text"]
-            char_pitch = "+4Hz" if (is_char and dlg and dlg.get("who") == "a" and not speaker_voice.startswith("nl-")) else "+0Hz"
-            if is_char and dlg:
+            segs = split_beat_tts_segments(b, voice)
+            beat_segments_map[idx] = segs
+            if len(segs) == 1:
+                seg0 = segs[0]
+                if seg0["is_char"]:
+                    print(
+                        f"[Worker] Beat {idx + 1} (personage '{seg0['who']}'): stemwissel -> {seg0['voice']} (pitch={seg0['pitch']}) + tekstwolkje.",
+                        flush=True,
+                    )
+                else:
+                    narrator_count += 1
+                tts_jobs.append((
+                    idx * 1000,
+                    seg0["voice"],
+                    seg0["text"],
+                    profiles[idx]["rate"],
+                    seg0["pitch"],
+                    "+0%",
+                    work / f"beat_{idx:03d}.mp3",
+                ))
+            else:
+                char_roles = [f"{s['who']}->{s['voice']}" for s in segs if s["is_char"]]
                 print(
-                    f"[Worker] Beat {idx + 1} (personage '{dlg['who']}'): stemwissel -> {speaker_voice} (pitch={char_pitch}) + tekstwolkje.",
+                    f"[Worker] Beat {idx + 1} (inline dialoog): {', '.join(char_roles)}.",
                     flush=True,
                 )
-            else:
-                narrator_count += 1
-            tts_jobs.append((
-                idx,
-                speaker_voice,
-                spoken_text,
-                profiles[idx]["rate"],
-                char_pitch,
-                "+0%",
-                work / f"beat_{idx:03d}.mp3",
-            ))
+                for s_i, seg in enumerate(segs):
+                    tts_jobs.append((
+                        idx * 1000 + s_i,
+                        seg["voice"],
+                        seg["text"],
+                        profiles[idx]["rate"],
+                        seg["pitch"],
+                        "+0%",
+                        work / f"beat_{idx:03d}_s{s_i:02d}.mp3",
+                    ))
         print(
             f"[Worker] Stemvergrendeling actief: {narrator_count}/{len(beats)} vertelbeats ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz).",
             flush=True,
         )
         # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift en vangt WordBoundary events af
-        bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2)) if tts_jobs else {}
+        raw_bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2)) if tts_jobs else {}
 
+        bounds_map: Dict[int, List[Dict[str, Any]]] = {}
         beat_trim_leads: List[float] = []
         beat_gaps: List[float] = []
         for idx, b in enumerate(beats):
@@ -1723,10 +2006,18 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 beat_durations.append(SECTION_CARD_DURATION_SEC)
                 beat_gaps.append(SECTION_CARD_DURATION_SEC)
                 continue
-            mp3_p = work / f"beat_{idx:03d}.mp3"
+            segs = beat_segments_map.get(idx) or []
             wav_p = work / f"beat_{idx:03d}.wav"
-            trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
-            beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
+            if len(segs) > 1:
+                seg_paths = [work / f"beat_{idx:03d}_s{s_i:02d}.mp3" for s_i in range(len(segs))]
+                seg_bounds = [raw_bounds_map.get(idx * 1000 + s_i, []) for s_i in range(len(segs))]
+                bounds_map[idx] = _stitch_segment_wavs_and_boundaries(seg_paths, seg_bounds, wav_p)
+                beat_trim_leads.append(0.0)
+            else:
+                mp3_p = work / f"beat_{idx:03d}.mp3"
+                trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+                beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
+                bounds_map[idx] = raw_bounds_map.get(idx * 1000, [])
             info = ffprobe_info(wav_p)
             speech_dur = info["duration"]
             if speech_dur <= 0:

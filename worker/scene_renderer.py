@@ -306,12 +306,16 @@ _DATING_APPROACH_RE = re.compile(
     re.IGNORECASE,
 )
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|someone|partner)\s*:\s*(.+)$",
+    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
+    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt))\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
+    re.IGNORECASE,
+)
+_FEMALE_ATTR_SUBJ_RE = re.compile(
+    r"\b(their\s+brain|her\s+brain|her\s+friend|she|her|they|someone|somebody|other\s+person|rival|partner|listener|girl|woman|zij|ze|haar|meisje|vrouw|vriendin|de\s+ander|iemand)\b",
     re.IGNORECASE,
 )
 _OTHER_PERSON_THOUGHT_RE = re.compile(
@@ -363,7 +367,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
         text = m_pref.group(6).strip()
         if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
-        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
+        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "her", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
             who = "b"
         elif low_lbl in ("hij", "he", "man", "guy"):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
@@ -377,9 +381,18 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
     m_quote = _FULL_QUOTE_RE.match(raw_say)
     if m_quote:
         text = m_quote.group(1).strip()
+        bubbles = [sb for sb in (beat.get("speechBubbles") or []) if isinstance(sb, dict) and sb.get("style") != "check"]
+        bubble_speaker = bubbles[0].get("who") if bubbles else None
         a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
         b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
-        who = "b" if (has_b and a_passive and b_active) else ("a" if fig_a else ("b" if has_b else "a"))
+        if bubble_speaker in ("a", "b"):
+            who = "b" if (bubble_speaker == "b" and has_b) else "a"
+        elif has_b and a_passive and b_active:
+            who = "b"
+        elif fig_a and fig_a.get("pose") in ("talk", "shout", "argue", "whisper"):
+            who = "a"
+        else:
+            who = "a" if fig_a else ("b" if has_b else "a")
         return {"who": who, "text": text, "label": "", "kind": "speech"}
 
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
@@ -387,15 +400,16 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
         attr = m_inline.group(1).lower().strip()
         text = m_inline.group(2).strip()
         is_brain = bool(re.search(r"\bbrain\b", attr))
-        is_thought = is_brain or bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
+        is_thought = is_brain or bool(re.search(r"\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b", attr))
         if (
-            any(p in attr for p in ("their ", "her ", "his ", "she ", "they ", "someone", "other person", "rival", "partner", "listener", "zij "))
+            _FEMALE_ATTR_SUBJ_RE.search(attr)
+            or "his brain" in attr
             or (is_brain and bool(re.search(r"\bwhy am i helping\b", text, re.I)))
         ):
             who = "b"
         elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
             who = "a"
-        elif attr.startswith(("he ", "hij ")):
+        elif attr.startswith(("he ", "hij ")) or re.search(r"\b(?:zei|vroeg|dacht)\s+hij\b", attr):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
             who = "a" if (b_is_girl or not has_b) else "b"
         else:

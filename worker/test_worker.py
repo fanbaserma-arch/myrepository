@@ -1533,6 +1533,178 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(fig_b1["pose"], "think")
         self.assertEqual(fig_b1["emotion"], "curious")
 
+    def test_girl_always_gets_female_voice_and_stitching(self) -> None:
+        # 1. Volledig citaat met tekstwolk op 'b' krijgt vrouwenstem (ook als b glimlacht/vooroverleunt i.p.v. 'talk')
+        full_q_girl = {
+            "say": '"I just got back from Japan."',
+            "figures": [
+                {"who": "a", "pose": "lean_in", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "nod", "at": "right", "gender": "girl"},
+            ],
+            "speechBubbles": [{"who": "b", "text": "I just got back from Japan.", "style": "normal"}],
+        }
+        v_fq, is_ch_fq, spoken_fq = worker.resolve_beat_speaker_voice(full_q_girl, "en-US-AndrewNeural")
+        self.assertEqual(v_fq, "en-US-JennyNeural")
+        self.assertTrue(is_ch_fq)
+        self.assertEqual(spoken_fq, "I just got back from Japan.")
+        self.assertEqual(scene_renderer.detect_dialogue_info(full_q_girl)["who"], "b")
+
+        # 2. Inline citaat van 'someone' / 'she' / 'the girl' splitst in verteller + vrouwenstem
+        inline_japan = {
+            "say": 'Someone says, "I just got back from Japan."',
+            "figures": [
+                {"who": "a", "pose": "listen", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "talk", "at": "right", "gender": "girl"},
+            ],
+        }
+        segs_jp = worker.split_beat_tts_segments(inline_japan, "en-US-AndrewNeural")
+        self.assertEqual(len(segs_jp), 2)
+        self.assertEqual(segs_jp[0]["voice"], "en-US-AndrewNeural")
+        self.assertEqual(segs_jp[0]["who"], "narrator")
+        self.assertEqual(segs_jp[0]["text"], "Someone says.")
+        self.assertEqual(segs_jp[1]["voice"], "en-US-JennyNeural")
+        self.assertEqual(segs_jp[1]["who"], "b")
+        self.assertTrue(segs_jp[1]["is_char"])
+        self.assertEqual(segs_jp[1]["text"], "I just got back from Japan.")
+
+        # Als verteller al Jenny is, kiest de app een andere vrouwenstem (Aria)
+        segs_jp_alt = worker.split_beat_tts_segments(inline_japan, "en-US-JennyNeural")
+        self.assertEqual(segs_jp_alt[1]["voice"], "en-US-AriaNeural")
+
+        # 3. Twee citaten achter elkaar ("their/your brain asks, ... and answers, ...") gaan BEIDE naar vrouwenstem
+        brain_beat = {
+            "say": 'One explanation: their brain asks, "Why am I helping this person?" and answers, "Maybe I like them."',
+            "figures": [
+                {"who": "a", "pose": "listen", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "think", "at": "right", "gender": "girl"},
+            ],
+        }
+        segs_br = worker.split_beat_tts_segments(brain_beat, "en-US-AndrewNeural")
+        self.assertEqual(len(segs_br), 4)
+        self.assertEqual([s["who"] for s in segs_br], ["narrator", "b", "narrator", "b"])
+        self.assertNotIn(",.", segs_br[0]["text"])
+        self.assertNotIn(",.", segs_br[2]["text"])
+        self.assertEqual(segs_br[1]["voice"], "en-US-JennyNeural")
+        self.assertEqual(segs_br[3]["voice"], "en-US-JennyNeural")
+        self.assertIn("Why am I helping", segs_br[1]["text"])
+        self.assertIn("Maybe I like them", segs_br[3]["text"])
+
+        # Ook 'your brain asks, "Why am I helping..."' moet naar het meisje ('b')
+        your_brain_beat = {
+            "say": 'One explanation: your brain asks, "Why am I helping this person?" and answers, "Maybe I like them."',
+            "figures": [
+                {"who": "a", "pose": "listen", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "think", "at": "right", "gender": "girl"},
+            ],
+        }
+        segs_yb = worker.split_beat_tts_segments(your_brain_beat, "en-US-AndrewNeural")
+        self.assertEqual([s["who"] for s in segs_yb], ["narrator", "b", "narrator", "b"])
+        self.assertEqual(segs_yb[1]["voice"], "en-US-JennyNeural")
+        self.assertEqual(segs_yb[3]["voice"], "en-US-JennyNeural")
+
+        # 4. Nederlands inline citaat met omgekeerde woordvolgorde ("En toen zei ze: ...")
+        nl_girl = {
+            "say": 'En toen zei ze: "Dit moet je echt onthouden."',
+            "figures": [
+                {"who": "a", "pose": "listen", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "talk", "at": "right", "gender": "girl"},
+            ],
+        }
+        segs_nl_m = worker.split_beat_tts_segments(nl_girl, "nl-NL-MaartenNeural")
+        self.assertEqual(len(segs_nl_m), 2)
+        self.assertEqual(segs_nl_m[1]["voice"], "nl-NL-FennaNeural")
+        segs_nl_f = worker.split_beat_tts_segments(nl_girl, "nl-NL-FennaNeural")
+        self.assertEqual(segs_nl_f[1]["voice"], "nl-NL-ColetteNeural")
+        self.assertEqual(scene_renderer.detect_dialogue_info(nl_girl)["who"], "b")
+
+        # 5. Losse quote direct na een zin over haar ("She laughed. \"No way!\"")
+        she_beat = {
+            "say": 'She laughed softly. "No way!"',
+            "figures": [
+                {"who": "a", "pose": "idle", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "laugh", "at": "right", "gender": "girl"},
+            ],
+        }
+        segs_she = worker.split_beat_tts_segments(she_beat, "en-US-AndrewNeural")
+        self.assertEqual([s["voice"] for s in segs_she], ["en-US-AndrewNeural", "en-US-JennyNeural"])
+
+        # 6. Jongen ('a') inline citaat houdt lichte, aparte mannenstem (+4Hz)
+        boy_inline = {
+            "say": 'Smile and say, "Well, that was smooth."',
+            "figures": [
+                {"who": "a", "pose": "talk", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "listen", "at": "right", "gender": "girl"},
+            ],
+        }
+        segs_boy = worker.split_beat_tts_segments(boy_inline, "en-US-AndrewNeural")
+        self.assertEqual(len(segs_boy), 2)
+        self.assertEqual(segs_boy[1]["voice"], "en-US-SteffanNeural")
+        self.assertEqual(segs_boy[1]["pitch"], "+4Hz")
+
+        # 7. Gewone vertelling zonder dubbele aanhalingstekens blijft vergrendeld op 1 vertelstem
+        plain = worker.split_beat_tts_segments({"say": "Someone is deciding whether they like you."}, "en-US-AndrewNeural")
+        self.assertEqual(len(plain), 1)
+        self.assertEqual(plain[0]["voice"], "en-US-AndrewNeural")
+        self.assertFalse(plain[0]["is_char"])
+
+        # 8. Prefix 'Her:' routes naar meisje ('b') met vrouwenstem
+        her_pref = {
+            "say": "Her: That was actually really sweet.",
+            "figures": [
+                {"who": "a", "pose": "idle", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "talk", "at": "right", "gender": "girl"},
+            ],
+        }
+        self.assertEqual(worker.resolve_beat_speaker_voice(her_pref, "en-US-AndrewNeural")[0], "en-US-JennyNeural")
+        self.assertEqual(scene_renderer.detect_dialogue_info(her_pref)["who"], "b")
+
+        # 9. Sample-precieze stitching + WordBoundary verschuiving
+        import array
+        import tempfile
+        import wave
+        from unittest import mock
+
+        sr = 44100
+        lead_sil = array.array("h", [0] * int(0.050 * sr))
+        tone_a = array.array("h", [12000] * int(0.200 * sr))
+        tone_b = array.array("h", [15000] * int(0.300 * sr))
+        with tempfile.TemporaryDirectory() as tmp:
+            p0 = Path(tmp) / "s0.wav"
+            p1 = Path(tmp) / "s1.wav"
+            out = Path(tmp) / "merged.wav"
+            for p, data in ((p0, lead_sil + tone_a), (p1, lead_sil + tone_b)):
+                with wave.open(str(p), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr)
+                    wf.writeframes(data.tobytes())
+
+            def _fake_decode(path: Path, sample_rate: int = 44100):
+                with wave.open(str(path), "rb") as wf:
+                    arr = array.array("h")
+                    arr.frombytes(wf.readframes(wf.getnframes()))
+                    return arr
+
+            with mock.patch.object(worker, "_decode_pcm_mono_s16le", side_effect=_fake_decode):
+                shifted = worker._stitch_segment_wavs_and_boundaries(
+                    [p0, p1],
+                    [
+                        [{"text": "Someone", "offset": 0.050, "duration": 0.100}, {"text": "says", "offset": 0.150, "duration": 0.090}],
+                        [{"text": "Hi", "offset": 0.050, "duration": 0.120}, {"text": "there", "offset": 0.170, "duration": 0.140}],
+                    ],
+                    out,
+                    pause_sec=0.065,
+                    trail_pad_sec=0.090,
+                    sample_rate=sr,
+                )
+
+            self.assertEqual(len(shifted), 4)
+            self.assertAlmostEqual(shifted[0]["offset"], 0.0, places=3)
+            self.assertAlmostEqual(shifted[2]["offset"], 0.265, places=3)
+            with wave.open(str(out), "rb") as wf:
+                dur = wf.getnframes() / float(sr)
+            self.assertAlmostEqual(dur, 0.200 + 0.065 + 0.300 + 0.090, places=3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
