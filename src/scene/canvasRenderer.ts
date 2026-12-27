@@ -8,7 +8,8 @@ import {
   STAGE_BG_COLOR,
 } from './stageLayout';
 import { computeNegationCrossPlan, evaluateNegationCrossState, NegationCrossVisualState } from './negationCue';
-import { SceneTimeline } from './timeline';
+import { evaluateSectionCardAnim, SectionCard, wrapSectionCardTitle } from './sectionCard';
+import { findBeatAtFrame, SceneTimeline } from './timeline';
 import {
   BarrierState,
   BeatEmotion,
@@ -620,11 +621,13 @@ export function drawCanvasProp(
   ctx.translate(prop.x, prop.y);
   ctx.scale(prop.scale, prop.scale);
 
-  // Zachte achtergrondgloed
-  ctx.fillStyle = hexToRgba(accentColor, 0.08);
-  ctx.beginPath();
-  ctx.arc(0, 0, 46, 0, Math.PI * 2);
-  ctx.fill();
+  // Zachte achtergrondgloed (geen cirkel achter rechthoekige Like/Subscribe-knoppen)
+  if (prop.kind !== 'like' && prop.kind !== 'subscribe') {
+    ctx.fillStyle = hexToRgba(accentColor, 0.08);
+    ctx.beginPath();
+    ctx.arc(0, 0, 46, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.strokeStyle = accentColor;
   ctx.fillStyle = hexToRgba(accentColor, 0.1);
@@ -1249,6 +1252,68 @@ export function drawCanvasProp(
       ctx.stroke();
       break;
     }
+    case 'like': {
+      // Minimalist YouTube-style Like pill button with crisp thumbs-up icon
+      drawRoundedRectPath(ctx, -48, -23, 96, 46, 23);
+      ctx.fillStyle = hexToRgba(accentColor, 0.22);
+      ctx.fill();
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+
+      // Thumbs-up cuff
+      ctx.fillStyle = accentColor;
+      drawRoundedRectPath(ctx, -35, -2, 8.5, 16, 2.5);
+      ctx.fill();
+
+      // Thumbs-up palm & thumb
+      ctx.beginPath();
+      ctx.moveTo(-24, -2);
+      ctx.lineTo(-17, -14);
+      ctx.quadraticCurveTo(-14, -18, -11, -14);
+      ctx.lineTo(-12, -4);
+      ctx.lineTo(-4, -4);
+      ctx.quadraticCurveTo(-0.5, -4, -1.5, 0.5);
+      ctx.lineTo(-3.5, 10.5);
+      ctx.quadraticCurveTo(-4.5, 14, -8.5, 14);
+      ctx.lineTo(-22, 14);
+      ctx.quadraticCurveTo(-24, 14, -24, 11);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crisp LIKE label with generous padding
+      ctx.font = '800 15px "Plus Jakarta Sans", "Liberation Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('LIKE', 19, 1);
+      break;
+    }
+    case 'subscribe': {
+      // High-contrast Subscribe pill button with yellow fill and crisp dark label + play icon
+      drawRoundedRectPath(ctx, -66, -23, 132, 46, 23);
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+      ctx.strokeStyle = '#07080c';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      // Crisp play triangle on left
+      ctx.fillStyle = '#07080c';
+      ctx.beginPath();
+      ctx.moveTo(-51, -7.5);
+      ctx.lineTo(-51, 7.5);
+      ctx.lineTo(-39, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = '900 15px "Plus Jakarta Sans", "Liberation Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#07080c';
+      ctx.fillText('SUBSCRIBE', 10, 1);
+      break;
+    }
   }
 
   ctx.restore();
@@ -1346,6 +1411,7 @@ function drawSmoothArm(
   outlineForearm: boolean,
   armWidth = 17,
   bodyColor = '#FFFFFF',
+  tStart = 0.42,
 ): void {
   const [sx, sy, ex, ey, hx, hy] = arm;
   ctx.lineJoin = 'round';
@@ -1360,7 +1426,7 @@ function drawSmoothArm(
   ctx.stroke();
 
   if (outlineForearm) {
-    drawForearmEdgeContours(ctx, arm, 0.42, armWidth, 2.6);
+    drawForearmEdgeContours(ctx, arm, tStart, armWidth, 2.6);
   }
 }
 
@@ -1442,40 +1508,34 @@ function drawYellowScarf(
   ctx.restore();
 }
 
-function drawGirlSkirt(ctx: CanvasRenderingContext2D, bodyColor: string): void {
-  ctx.save();
-  ctx.fillStyle = bodyColor;
-  ctx.strokeStyle = STAGE_BG_COLOR;
-  ctx.lineWidth = 2.4;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  // Waist sits right on torso at y = -140
-  ctx.moveTo(-24, -140);
-  ctx.lineTo(24, -140);
-  // Flares outward smoothly over hips down to y = -90
-  ctx.quadraticCurveTo(46, -116, 48, -90);
-  ctx.quadraticCurveTo(0, -84, -48, -90);
-  ctx.quadraticCurveTo(-46, -116, -24, -140);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+const GIRL_SIDE_VIEW_POSES = new Set<PoseName>([
+  'walk_toward',
+  'walk_away',
+  'walk_and_punch',
+  'lean_in',
+  'hug',
+  'kiss',
+  'climb_stairs',
+  'turn_away',
+  'punch',
+  'door_slam',
+  'open_door',
+  'whisper',
+  'gossip_whisper',
+  'litter_trash',
+  'scroll_phone',
+  'cower_small',
+  'pull_strings',
+  'slump_sad',
+  'fall_shock',
+]);
 
-  // Subtle clean fold accents
-  ctx.strokeStyle = bodyColor === STAGE_ACCENT ? 'rgba(7, 8, 12, 0.28)' : 'rgba(7, 8, 12, 0.2)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(-10, -135);
-  ctx.quadraticCurveTo(-14, -112, -18, -87);
-  ctx.moveTo(0, -136);
-  ctx.lineTo(0, -85);
-  ctx.moveTo(10, -135);
-  ctx.quadraticCurveTo(14, -112, 18, -87);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawGirlBackHair(ctx: CanvasRenderingContext2D, bodyColor: string, localFrame: number): void {
-  const sway = Math.sin(localFrame * 0.12) * 2.8;
+function drawGirlDress(
+  ctx: CanvasRenderingContext2D,
+  bodyColor: string,
+  isSideView: boolean,
+  dir: 1 | -1 = 1,
+): void {
   ctx.save();
   ctx.fillStyle = bodyColor;
   ctx.strokeStyle = STAGE_BG_COLOR;
@@ -1483,50 +1543,76 @@ function drawGirlBackHair(ctx: CanvasRenderingContext2D, bodyColor: string, loca
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Flowing long hair falling behind head down onto shoulders
   ctx.beginPath();
-  ctx.moveTo(-36, -276);
-  ctx.quadraticCurveTo(-52, -238, -44, -196 + sway);
-  ctx.quadraticCurveTo(-22, -188 + sway, 0, -192 + sway);
-  ctx.quadraticCurveTo(22, -188 + sway, 44, -196 - sway);
-  ctx.quadraticCurveTo(52, -238, 36, -276);
-  ctx.quadraticCurveTo(0, -308, -36, -276);
+  if (isSideView) {
+    // Side/profile continuous waisted A-line dress with floating top shoulder & subtle bust contour
+    ctx.moveTo(-12 * dir, -214);
+    ctx.quadraticCurveTo(0, -218, 11 * dir, -213);
+    ctx.quadraticCurveTo(22 * dir, -195, 13 * dir, -162);
+    ctx.quadraticCurveTo(25 * dir, -127, 39 * dir, -92);
+    ctx.quadraticCurveTo(0, -86, -36 * dir, -92);
+    ctx.quadraticCurveTo(-24 * dir, -127, -14 * dir, -162);
+    ctx.quadraticCurveTo(-17 * dir, -189, -12 * dir, -214);
+  } else {
+    // Front view: sleeveless U-scoop neckline straps, slim fitted waist, flared A-line skirt
+    ctx.moveTo(-19, -213);
+    ctx.lineTo(-12.5, -215);
+    // Deep smooth U-shaped black scoop neckline
+    ctx.quadraticCurveTo(-10, -194, 0, -191);
+    ctx.quadraticCurveTo(10, -194, 12.5, -215);
+    ctx.lineTo(19, -213);
+    // Armhole taper into slim waist & crisp A-line skirt flare
+    ctx.quadraticCurveTo(18.5, -184, 14.5, -162);
+    ctx.quadraticCurveTo(29, -127, 42, -92);
+    ctx.quadraticCurveTo(0, -86, -42, -92);
+    ctx.quadraticCurveTo(-29, -127, -14.5, -162);
+    ctx.quadraticCurveTo(-18.5, -184, -19, -213);
+  }
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.restore();
 }
 
-function drawGirlFrontHair(ctx: CanvasRenderingContext2D, bodyColor: string, localFrame: number): void {
-  const sway = Math.sin(localFrame * 0.12) * 2.8;
+function drawGirlPonytail(
+  ctx: CanvasRenderingContext2D,
+  bodyColor: string,
+  localFrame: number,
+  isSideView: boolean,
+  dir: 1 | -1 = 1,
+): void {
+  const sway = Math.sin(localFrame * 0.12) * (isSideView ? 3.0 : 2.0);
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  // Front curved locks framing the face
-  ctx.strokeStyle = bodyColor;
-  ctx.lineWidth = 11;
-  ctx.beginPath();
-  ctx.moveTo(-32, -282);
-  ctx.quadraticCurveTo(-44, -252, -37, -214 + sway);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(32, -282);
-  ctx.quadraticCurveTo(44, -252, 37, -214 - sway);
-  ctx.stroke();
-
-  // Subtle clean edge contours framing the cheeks
+  ctx.fillStyle = bodyColor;
   ctx.strokeStyle = STAGE_BG_COLOR;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-27, -272);
-  ctx.quadraticCurveTo(-38, -250, -31, -216 + sway);
-  ctx.stroke();
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
   ctx.beginPath();
-  ctx.moveTo(27, -272);
-  ctx.quadraticCurveTo(38, -250, 31, -216 - sway);
+  if (isSideView) {
+    // Side view: clean black gap behind round head, S-wave sweeping into two upward-flicked tips
+    ctx.moveTo(-41 * dir, -280);
+    ctx.quadraticCurveTo(-65 * dir, -284, -64 * dir, -248);
+    ctx.quadraticCurveTo(-65 * dir, -225, -90 * dir, -216 + sway);
+    ctx.quadraticCurveTo(-74 * dir, -217 + sway * 0.9, -68 * dir, -225 + sway * 0.8);
+    ctx.quadraticCurveTo(-67 * dir, -214 + sway, -73 * dir, -206 + sway);
+    ctx.quadraticCurveTo(-51 * dir, -219 + sway * 0.5, -49 * dir, -248);
+    ctx.quadraticCurveTo(-48 * dir, -262, -41.5 * dir, -267);
+    ctx.quadraticCurveTo(-43.5 * dir, -274, -41 * dir, -280);
+  } else {
+    // Front view: clean gap off side of head, flowing behind shoulder strap into forked upward flicks
+    ctx.moveTo(-36, -282);
+    ctx.quadraticCurveTo(-54, -279, -53, -246);
+    ctx.quadraticCurveTo(-54, -226, -74, -214 + sway);
+    ctx.quadraticCurveTo(-61, -216 + sway * 0.9, -56, -223 + sway * 0.8);
+    ctx.quadraticCurveTo(-56, -213 + sway, -61, -206 + sway);
+    ctx.quadraticCurveTo(-43, -219 + sway * 0.5, -42, -246);
+    ctx.quadraticCurveTo(-42, -261, -38, -268);
+    ctx.quadraticCurveTo(-39.5, -275, -36, -282);
+  }
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
   ctx.restore();
 }
@@ -1567,6 +1653,8 @@ export function drawPictogramFigureToContext(
   const isMain = opts.isMain ?? (opts.color === STAGE_ACCENT);
   const bodyColor = opts.color ?? (isMain ? STAGE_ACCENT : '#FFFFFF');
   const isGirl = opts.gender === 'girl';
+  const isGirlSideView = isGirl && GIRL_SIDE_VIEW_POSES.has(opts.pose);
+  const girlFacingDir: 1 | -1 = isGirlSideView && opts.eyeOff < -3.5 ? -1 : 1;
   const torsoRot = ((geo.torsoRotate ?? 0) * Math.PI) / 180;
   const torsoDx = geo.torsoDx ?? 0;
   const torsoDy = geo.torsoDy ?? 0;
@@ -1604,11 +1692,12 @@ export function drawPictogramFigureToContext(
   };
 
   figCtx.strokeStyle = bodyColor;
-  figCtx.lineWidth = 21;
+  figCtx.lineWidth = isGirl ? 17 : 21;
   figCtx.lineCap = 'round';
   figCtx.lineJoin = 'round';
-  drawArticulatedLeg(-13, geo.leftLeg[2], geo.leftLeg[3], 'left');
-  drawArticulatedLeg(13, geo.rightLeg[2], geo.rightLeg[3], 'right');
+  const girlLegOffset = isGirlSideView ? 6 : 10;
+  drawArticulatedLeg(isGirl ? -girlLegOffset : -13, geo.leftLeg[2], geo.leftLeg[3], 'left');
+  drawArticulatedLeg(isGirl ? girlLegOffset : 13, geo.rightLeg[2], geo.rightLeg[3], 'right');
 
   // Torso pivots cleanly around hips (0, -114)
   figCtx.translate(torsoDx, torsoDy);
@@ -1616,20 +1705,6 @@ export function drawPictogramFigureToContext(
   figCtx.rotate(torsoRot);
   figCtx.translate(0, 114);
 
-  // Slim smooth rounded neck connecting torso organically to head
-  figCtx.fillStyle = bodyColor;
-  drawRoundedRectPath(figCtx, -9, -232, 18, 26, 9);
-  figCtx.fill();
-
-  // Rounded torso capsule
-  drawRoundedRectPath(figCtx, -29, -214, 58, 106, 28);
-  figCtx.fill();
-
-  if (isGirl) {
-    drawGirlSkirt(figCtx, bodyColor);
-  }
-
-  // Arms behind head (forearm-only separator keeps shoulders 100% seamless)
   const handInFront =
     opts.pose === 'think' ||
     opts.pose === 'facepalm' ||
@@ -1637,8 +1712,102 @@ export function drawPictogramFigureToContext(
     opts.pose === 'gossip_whisper' ||
     opts.pose === 'salute' ||
     opts.pose === 'wear_mask';
-  drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm), 17, bodyColor);
-  drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm), 17, bodyColor);
+  const armWidth = isGirl ? 14.5 : 17;
+
+  const drawOutlinedGirlArm = (arm: [number, number, number, number, number, number]) => {
+    figCtx.save();
+    figCtx.strokeStyle = STAGE_BG_COLOR;
+    figCtx.lineWidth = armWidth + 5.2;
+    figCtx.lineCap = 'round';
+    figCtx.lineJoin = 'round';
+    figCtx.beginPath();
+    figCtx.moveTo(arm[0], arm[1]);
+    figCtx.quadraticCurveTo(arm[2], arm[3], arm[4], arm[5]);
+    figCtx.stroke();
+    figCtx.restore();
+    drawSmoothArm(figCtx, arm, false, armWidth, bodyColor);
+  };
+
+  if (isGirl) {
+    // Far-side arm sits cleanly behind the side-profile dress
+    if (isGirlSideView && !geo.outlineLeftArm) {
+      const farArm: [number, number, number, number, number, number] = [
+        4 * girlFacingDir,
+        -197,
+        geo.leftArm[2] * 0.5 + 8 * girlFacingDir,
+        geo.leftArm[3],
+        geo.leftArm[4] * 0.72,
+        geo.leftArm[5],
+      ];
+      drawSmoothArm(figCtx, farArm, false, armWidth, bodyColor);
+    }
+
+    // Floating round head & sleeveless dress (no thick white neck bar)
+    drawGirlDress(figCtx, bodyColor, isGirlSideView, girlFacingDir);
+
+    if (isGirlSideView) {
+      if (geo.outlineLeftArm) {
+        drawOutlinedGirlArm(geo.leftArm);
+      }
+      // Shift near arm shoulder inward onto center-side torso for side silhouette
+      const shiftShoulderX = Math.abs(geo.rightArm[4] - geo.rightArm[0]) > 46 ? 4 * girlFacingDir : 2 * girlFacingDir;
+      const shiftElbowX =
+        opts.pose === 'hug' || opts.pose === 'point' || opts.pose === 'punch' || opts.pose === 'door_slam' || opts.pose === 'open_door'
+          ? geo.rightArm[2] * 0.82
+          : geo.rightArm[2] * 0.38;
+      const nearArm: [number, number, number, number, number, number] = [
+        shiftShoulderX,
+        -197,
+        shiftElbowX,
+        geo.rightArm[3],
+        opts.pose === 'walk_toward' || opts.pose === 'walk_away' || opts.pose === 'walk_and_punch'
+          ? geo.rightArm[4] * 0.48
+          : geo.rightArm[4],
+        geo.rightArm[5],
+      ];
+      if (!handInFront) {
+        drawOutlinedGirlArm(nearArm);
+      } else {
+        drawSmoothArm(figCtx, nearArm, false, armWidth, bodyColor);
+      }
+    } else {
+      // Front view: sleeveless arms sit neatly beside straps with crisp black separation outline
+      const frontLeft: [number, number, number, number, number, number] = [
+        -24.5,
+        -198,
+        geo.leftArm[2] < -20 ? geo.leftArm[2] - 2 : geo.leftArm[2],
+        geo.leftArm[3],
+        geo.leftArm[4],
+        geo.leftArm[5],
+      ];
+      const frontRight: [number, number, number, number, number, number] = [
+        24.5,
+        -198,
+        geo.rightArm[2] > 20 ? geo.rightArm[2] + 2 : geo.rightArm[2],
+        geo.rightArm[3],
+        geo.rightArm[4],
+        geo.rightArm[5],
+      ];
+      drawOutlinedGirlArm(frontLeft);
+      if (!handInFront) {
+        drawOutlinedGirlArm(frontRight);
+      } else {
+        drawSmoothArm(figCtx, frontRight, false, armWidth, bodyColor);
+      }
+    }
+  } else {
+    // Slim smooth rounded neck connecting torso organically to head
+    figCtx.fillStyle = bodyColor;
+    drawRoundedRectPath(figCtx, -9, -232, 18, 26, 9);
+    figCtx.fill();
+
+    // Rounded torso capsule (boy/neutral classic stickman)
+    drawRoundedRectPath(figCtx, -29, -214, 58, 106, 28);
+    figCtx.fill();
+
+    drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm), armWidth, bodyColor);
+    drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm), armWidth, bodyColor);
+  }
 
   // Distinct character identity scarf (wraps cleanly below chin, above torso)
   if (opts.accessory === 'yellow_scarf') {
@@ -1653,17 +1822,13 @@ export function drawPictogramFigureToContext(
   figCtx.translate(0, 254);
 
   if (isGirl) {
-    drawGirlBackHair(figCtx, bodyColor, localFrame);
+    drawGirlPonytail(figCtx, bodyColor, localFrame, isGirlSideView, girlFacingDir);
   }
 
   figCtx.fillStyle = bodyColor;
   figCtx.beginPath();
   figCtx.arc(0, -262, 37, 0, Math.PI * 2);
   figCtx.fill();
-
-  if (isGirl) {
-    drawGirlFrontHair(figCtx, bodyColor, localFrame);
-  }
 
   drawFacialFeatures(
     figCtx,
@@ -1705,7 +1870,7 @@ export function drawPictogramFigureToContext(
 
   // In 'think', 'facepalm', 'whisper', 'gossip_whisper', 'salute', 'wear_mask', draw right hand cleanly in front
   if (handInFront && geo.outlineRightArm) {
-    drawHandOnChin(figCtx, geo.rightArm, 17, bodyColor);
+    drawHandOnChin(figCtx, geo.rightArm, armWidth, bodyColor);
   }
 
   figCtx.restore();
@@ -2432,17 +2597,19 @@ function drawOverheadFigure(
   ctx.lineTo(54 + breath, 0);
   ctx.stroke();
 
-  // If girl: hair visible flowing back/around shoulders
+  // If girl: ponytail flowing gracefully behind crown/shoulder from overhead
   if (gender === 'girl') {
     const hairSway = Math.sin(localFrame * 0.12) * 3;
     ctx.fillStyle = bodyColor;
     ctx.strokeStyle = '#07080c';
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-36, -8);
-    ctx.quadraticCurveTo(-46 + hairSway, 28, -26 + hairSway, 42);
-    ctx.quadraticCurveTo(0, 48, 26 + hairSway, 42);
-    ctx.quadraticCurveTo(46 + hairSway, 28, 36, -8);
+    ctx.moveTo(-26, -12);
+    ctx.quadraticCurveTo(-56, -2, -62, 30 + hairSway);
+    ctx.quadraticCurveTo(-48, 22 + hairSway, -42, 16 + hairSway);
+    ctx.quadraticCurveTo(-40, 28 + hairSway, -42, 38 + hairSway);
+    ctx.quadraticCurveTo(-28, 20 + hairSway, -24, 6);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2922,20 +3089,20 @@ export function drawFigureFx(
   } else if (fx === 'love_hearts') {
     for (let i = 0; i < 4; i++) {
       const p = ((localFrame * 0.045 + i * 0.26) % 1);
-      const hx = headX + (Math.sin(i * 2.1 + p * 4) * 44) * scale;
-      const hy = headY - (34 + p * 85) * scale;
-      const hs = (0.7 + (1 - p) * 0.5) * scale;
+      const hx = headX + (Math.sin(i * 2.1 + p * 4) * 48) * scale;
+      const hy = headY - (42 + p * 92) * scale;
+      const hs = (1.05 + (1 - p) * 0.45) * scale;
       ctx.save();
       ctx.translate(hx, hy);
       ctx.scale(hs, hs);
-      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.95;
+      ctx.globalAlpha = Math.max(0.28, Math.sin(p * Math.PI) * 0.96);
       ctx.fillStyle = STAGE_ACCENT;
       ctx.strokeStyle = STAGE_BG_COLOR;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(0, 7);
-      ctx.bezierCurveTo(-11, -2, -11, -11, 0, -4.5);
-      ctx.bezierCurveTo(11, -11, 11, -2, 0, 7);
+      ctx.moveTo(0, 8.5);
+      ctx.bezierCurveTo(-13, -1.5, -13, -12, 0, -4.5);
+      ctx.bezierCurveTo(13, -12, 13, -1.5, 0, 8.5);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -3108,6 +3275,113 @@ export interface RenderStageOptions {
   whisperWords?: WhisperWord[];
 }
 
+function drawSectionCard(
+  ctx: CanvasRenderingContext2D,
+  card: SectionCard,
+  width: number,
+  height: number,
+  isVertical: boolean,
+  localFrame: number,
+  durationFrames: number,
+): void {
+  const anim = evaluateSectionCardAnim(localFrame, durationFrames);
+  ctx.save();
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle golden radial spotlight behind the yellow step number
+  const centerY = isVertical ? height * 0.45 : height * 0.47;
+  const glowR = (isVertical ? 430 : 380) * anim.glowScale;
+  const grad = ctx.createRadialGradient(width / 2, centerY - (card.number ? 40 : 0), 10, width / 2, centerY - (card.number ? 40 : 0), glowR);
+  grad.addColorStop(0, `rgba(244, 227, 74, ${(0.20 * anim.opacity).toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(244, 227, 74, ${(0.05 * anim.opacity).toFixed(3)})`);
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Thin crisp yellow accent frame corners
+  const marginX = isVertical ? 84 : 140;
+  const maxTitleChars = isVertical ? 19 : 28;
+  const titleLines = wrapSectionCardTitle(card.title, maxTitleChars);
+  const titleFontSize = isVertical
+    ? (titleLines.length >= 3 ? 58 : titleLines.length === 2 ? 66 : 74)
+    : (titleLines.length >= 2 ? 62 : 74);
+  const titleLineH = Math.round(titleFontSize * 1.16);
+
+  if (card.number) {
+    // Big bold yellow step number
+    const numFontSize = isVertical ? 320 : 270;
+    const numY = centerY - (isVertical ? 140 : 120);
+    ctx.save();
+    ctx.globalAlpha = anim.opacity;
+    ctx.translate(width / 2, numY);
+    ctx.scale(anim.numberScale, anim.numberScale);
+    ctx.font = `900 ${numFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(244, 227, 74, 0.35)';
+    ctx.shadowBlur = 42;
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillText(card.number, 0, 0);
+    ctx.restore();
+
+    // Expanding yellow divider bar
+    const barW = (isVertical ? 210 : 220) * anim.lineProgress;
+    const barY = centerY + (isVertical ? 44 : 38);
+    ctx.save();
+    ctx.globalAlpha = anim.opacity;
+    ctx.fillStyle = STAGE_ACCENT;
+    drawRoundedRectPath(ctx, width / 2 - barW / 2, barY - 4, barW, 8, 4);
+    ctx.fill();
+    ctx.restore();
+
+    // Step title cleanly underneath the number
+    const titleStartY = barY + (isVertical ? 84 : 74) + anim.titleOffsetY;
+    ctx.save();
+    ctx.globalAlpha = anim.titleOpacity;
+    ctx.font = `800 ${titleFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFFFFF';
+    for (let i = 0; i < titleLines.length; i++) {
+      ctx.fillText(titleLines[i], width / 2, titleStartY + i * titleLineH, width - marginX * 2);
+    }
+    ctx.restore();
+  } else {
+    // Unnumbered section card (e.g. [Conclusion]): crisp yellow heading + golden accent bars
+    const barTopW = (isVertical ? 140 : 160) * anim.lineProgress;
+    const blockH = titleLines.length * titleLineH;
+    const topBarY = centerY - blockH / 2 - 48;
+    const botBarY = centerY + blockH / 2 + 48;
+    ctx.save();
+    ctx.globalAlpha = anim.opacity;
+    ctx.fillStyle = STAGE_ACCENT;
+    drawRoundedRectPath(ctx, width / 2 - barTopW / 2, topBarY - 3, barTopW, 6, 3);
+    ctx.fill();
+    drawRoundedRectPath(ctx, width / 2 - barTopW / 2, botBarY - 3, barTopW, 6, 3);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = anim.titleOpacity;
+    ctx.translate(width / 2, centerY + anim.titleOffsetY * 0.6);
+    ctx.scale(0.9 + 0.1 * anim.numberScale, 0.9 + 0.1 * anim.numberScale);
+    ctx.font = `900 ${isVertical ? 96 : 92}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(244, 227, 74, 0.28)';
+    ctx.shadowBlur = 32;
+    ctx.fillStyle = STAGE_ACCENT;
+    for (let i = 0; i < titleLines.length; i++) {
+      const yOff = (i - (titleLines.length - 1) / 2) * titleLineH;
+      ctx.fillText(titleLines[i], 0, yOff, width - marginX * 2);
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function renderStageToCanvas(
   ctx: CanvasRenderingContext2D,
   format: VideoFormat,
@@ -3115,6 +3389,23 @@ export function renderStageToCanvas(
   frame: number,
   opts?: RenderStageOptions,
 ): void {
+  const activeHit = findBeatAtFrame(timeline, frame);
+  if (activeHit?.item.beat.sectionCard) {
+    const isVert = format === '9:16';
+    const w = isVert ? 1080 : 1920;
+    const h = isVert ? 1920 : 1080;
+    drawSectionCard(
+      ctx,
+      activeHit.item.beat.sectionCard,
+      w,
+      h,
+      isVert,
+      activeHit.localFrame,
+      activeHit.item.durationFrames,
+    );
+    return;
+  }
+
   const data = computeStageFrame(format, timeline, frame);
   const { width, height, floorY } = data;
   const { bgCanvas, overlayCanvas } = getStaticCanvasLayers(width, height, floorY);

@@ -31,6 +31,7 @@ from render_frames import render_chunk_mp4
 FPS = 30
 GAP_SILENCE_SEC = 0.080
 MAX_SILENCE_SEC = 0.250
+SECTION_CARD_DURATION_SEC = 1.45
 SILENCE_TRIM_FILTER = "silenceremove=start_periods=1:start_duration=0.0:start_threshold=-48dB"
 MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
 MAX_CHUNK_SECONDS = 35.0
@@ -173,6 +174,8 @@ ALLOWED_PROPS = {
     "moon",
     "phone",
     "check",
+    "like",
+    "subscribe",
 }
 
 ALLOWED_LIGHTINGS = {
@@ -359,6 +362,9 @@ def build_fallback_whisper_words(
     for idx, beat in enumerate(beats):
         dur = float(beat_durations[idx]) if idx < len(beat_durations) else 1.5
         dur = max(0.3, dur)
+        if isinstance(beat.get("sectionCard"), dict):
+            cur_t += dur
+            continue
         raw_say = str(beat.get("say") or "").strip()
         dlg = detect_dialogue_info(beat)
         spoken = dlg["text"] if (dlg and dlg.get("is_full_dialogue")) else raw_say
@@ -1090,9 +1096,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return header + "\n".join(lines) + "\n"
 
 
+_ROMANTIC_GIRL_RE = re.compile(
+    r"\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her|approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde\w*|love|liken|liket|liking\w*|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|him|someone|them|people)\s+(?:to\s+)?like|get\s+(?:her|him|someone)\s+to\s+like|want\s+(?:her|him|someone)\s+to\s+like|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|iemand\s+leuk|aardig\s+vind\w*|gek\s+op\s+(?:haar|jou|iemand)|haar\s+(?:krijgen|veroveren)|het\s+meisje\s+krijgen|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+(?:her|someone)(?:\s+over)?|get\s+(?:the\s+)?girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b",
+    re.IGNORECASE,
+)
+
+
 def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
     if not isinstance(raw_beats, list):
         return []
+    combined_say = " ".join(
+        str(item.get("say") or "") for item in raw_beats if isinstance(item, dict)
+    )
+    script_has_girl = bool(_ROMANTIC_GIRL_RE.search(combined_say))
     out: List[Dict[str, Any]] = []
     for b in raw_beats:
         if not isinstance(b, dict):
@@ -1126,9 +1142,17 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
             acc = f.get("accessory")
             if isinstance(acc, str) and acc in ALLOWED_ACCESSORIES:
                 fig_obj["accessory"] = acc
+            gen = f.get("gender")
+            if gen in ("neutral", "girl", "boy"):
+                fig_obj["gender"] = gen
             figs.append(fig_obj)
         if not figs:
             figs = [{"who": "a", "pose": "idle", "at": "center"}]
+        is_love_or_girl = script_has_girl or bool(_ROMANTIC_GIRL_RE.search(say))
+        if is_love_or_girl:
+            for fobj in figs:
+                if not fobj.get("gender") or fobj.get("gender") == "neutral":
+                    fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
 
         item: Dict[str, Any] = {"say": say, "figures": figs, "title": title}
         prop = b.get("prop")
@@ -1177,6 +1201,13 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
         arrow = b.get("arrow")
         if isinstance(arrow, dict) and arrow.get("from") in ("a", "b") and arrow.get("to") in ("a", "b"):
             item["arrow"] = {"from": arrow["from"], "to": arrow["to"]}
+        sc = b.get("sectionCard")
+        if isinstance(sc, dict) and str(sc.get("title") or "").strip():
+            sc_obj: Dict[str, str] = {"title": str(sc.get("title")).strip()[:90]}
+            sc_num = str(sc.get("number") or "").strip()[:4]
+            if sc_num:
+                sc_obj["number"] = sc_num
+            item["sectionCard"] = sc_obj
         out.append(item)
     return out
 
@@ -1273,6 +1304,8 @@ def run_pre_export_quality_gate(
     # 1. Ondertiteling klopt woord-voor-woord met het script (incl. ontkenningen)
     expected_tokens: List[str] = []
     for b in beats:
+        if isinstance(b.get("sectionCard"), dict):
+            continue
         dlg = detect_dialogue_info(b)
         spoken = dlg["text"] if (dlg and dlg.get("is_full_dialogue")) else str(b.get("say") or "")
         for tok in spoken.split():
@@ -1302,9 +1335,11 @@ def run_pre_export_quality_gate(
         if missing:
             caption_issues.append(f"Ondertiteling mist exacte scriptwoorden: {', '.join(missing[:6])}")
 
+    spoken_beats = [b for b in beats if not isinstance(b.get("sectionCard"), dict)]
+
     # 2. Juiste personage spreekt in elk spraakshot
     speaker_issues: List[str] = []
-    for idx, b in enumerate(beats):
+    for idx, b in enumerate(spoken_beats):
         figs = b.get("figures") or []
         fig_whos = {f.get("who") for f in figs}
         dlg = detect_dialogue_info(b)
@@ -1328,7 +1363,7 @@ def run_pre_export_quality_gate(
     # 3. Eén gesampeld frame per scriptregel: actie klopt bij zin + geen tegengesteld advies + andere mensen zichtbaar + kop geen los fragment
     sampled_frames: List[Dict[str, Any]] = []
     frame_issues: List[str] = []
-    for idx, b in enumerate(beats):
+    for idx, b in enumerate(spoken_beats):
         say = str(b.get("say") or "").strip()
         figs = b.get("figures") or []
         p0 = figs[0].get("pose") if figs else "idle"
@@ -1349,7 +1384,7 @@ def run_pre_export_quality_gate(
             line_err.append("Ontkennend advies tegen weglopen toont weglopen.")
         if _OTHER_PEOPLE_RE.search(say) and len(figs) < 2 and scenic != "table_group":
             line_err.append("Script noemt andere personen, maar slechts 1 stickman is zichtbaar.")
-        if idx == len(beats) - 1 and p0 == "idle" and not b.get("prop") and not b.get("speechBubbles"):
+        if idx == len(spoken_beats) - 1 and p0 == "idle" and not b.get("prop") and not b.get("speechBubbles"):
             line_err.append("Eindshot mist een duidelijk zichtbaar resultaat.")
         if _headline_looks_fragment(title):
             line_err.append(f"Koptekst '{title}' is een onaf zinsfragment.")
@@ -1366,19 +1401,19 @@ def run_pre_export_quality_gate(
 
     # 4. Zonder geluid én zonder ondertiteling blijven probleem en oplossing duidelijk
     silent_issues: List[str] = []
-    if not beats:
+    if not spoken_beats:
         silent_issues.append("Geen beats om visueel te controleren.")
     else:
         first_active = (
-            (beats[0].get("figures") or [{}])[0].get("pose") != "idle"
-            or bool(beats[0].get("scenicAction"))
+            (spoken_beats[0].get("figures") or [{}])[0].get("pose") != "idle"
+            or bool(spoken_beats[0].get("scenicAction"))
         )
         if not first_active:
             silent_issues.append("Openingsframe toont het probleem nog niet zichtbaar.")
-        distinct_poses = {f.get("pose") for b in beats for f in (b.get("figures") or [])}
-        if len(beats) >= 3 and len(distinct_poses) < 2:
+        distinct_poses = {f.get("pose") for b in spoken_beats for f in (b.get("figures") or [])}
+        if len(spoken_beats) >= 3 and len(distinct_poses) < 2:
             silent_issues.append("Te weinig visuele actievariatie om het verhaal zonder geluid te volgen.")
-        last_b = beats[-1]
+        last_b = spoken_beats[-1]
         last_p0 = (last_b.get("figures") or [{}])[0].get("pose")
         has_visible_ending = (
             last_p0 in ("celebrate", "nod", "explain", "hug", "kiss", "clap", "salute", "shield_pose", "open_door", "climb_stairs", "walk_toward", "walk_away", "point", "stop_hand", "uncross", "wave")
@@ -1410,7 +1445,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
     vid = video["id"]
     uid = video["user_id"]
     beats = sanitize_beats(video.get("beats"))
-    if not beats or any(not b["say"] for b in beats):
+    if not beats or any((not b["say"] and not isinstance(b.get("sectionCard"), dict)) for b in beats):
         raise RuntimeError("Elke beat moet een geldige zin bevatten voordat voicing kan starten.")
 
     gate_pre = run_pre_export_quality_gate({**video, "beats": beats})
@@ -1418,7 +1453,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
         print(f"[Worker] Kwaliteitscheck (let op, geen blokkade): {' · '.join(gate_pre['blocker_reasons'][:4])}", flush=True)
 
     tempo = str(video.get("tempo") or "normaal")
-    script_text = str(video.get("script") or " ".join(b["say"] for b in beats))
+    script_text = str(video.get("script") or " ".join(b["say"] for b in beats if b["say"]))
     voice, detected_lang, switched_voice = ensure_voice_matches_script_language(
         script_text,
         str(video.get("voice") or "").strip() or None,
@@ -1434,6 +1469,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
         work = Path(tmp)
         silence_wav = work / "silence_120ms.wav"
         silence_dramatic_wav = work / "silence_220ms.wav"
+        silence_card_wav = work / "silence_card.wav"
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={GAP_SILENCE_SEC:.3f}",
@@ -1444,6 +1480,11 @@ def step_voicing(video: Dict[str, Any]) -> None:
             "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.220",
             "-c:a", "pcm_s16le", str(silence_dramatic_wav),
         ])
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={SECTION_CARD_DURATION_SEC:.3f}",
+            "-c:a", "pcm_s16le", str(silence_card_wav),
+        ])
 
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
@@ -1451,6 +1492,8 @@ def step_voicing(video: Dict[str, Any]) -> None:
         tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
         narrator_count = 0
         for idx, b in enumerate(beats):
+            if isinstance(b.get("sectionCard"), dict):
+                continue
             dlg = detect_dialogue_info(b)
             speaker_voice, is_char, clean_spoken = resolve_beat_speaker_voice(b, voice)
             spoken_text = _prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else profiles[idx]["text"]
@@ -1475,11 +1518,18 @@ def step_voicing(video: Dict[str, Any]) -> None:
             flush=True,
         )
         # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift en vangt WordBoundary events af
-        bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2))
+        bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2)) if tts_jobs else {}
 
         beat_trim_leads: List[float] = []
         beat_gaps: List[float] = []
-        for idx, _, _, _, _, _, mp3_p in tts_jobs:
+        for idx, b in enumerate(beats):
+            if isinstance(b.get("sectionCard"), dict):
+                concat_parts.append(silence_card_wav)
+                beat_trim_leads.append(0.0)
+                beat_durations.append(SECTION_CARD_DURATION_SEC)
+                beat_gaps.append(SECTION_CARD_DURATION_SEC)
+                continue
+            mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
             trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
             beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
@@ -1489,7 +1539,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 raise RuntimeError(f"Beat {idx + 1} leverde een audio-duur van 0s op.")
 
             concat_parts.append(wav_p)
-            if idx < len(beats) - 1:
+            if idx < len(beats) - 1 and not isinstance(beats[idx + 1].get("sectionCard"), dict):
                 use_dramatic = bool(profiles[idx + 1]["pause_before"])
                 gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
                 concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
@@ -1565,7 +1615,14 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         sb_download_private(vo_path, vo_wav)
 
         whisper_words = video.get("whisper_words") or []
-        expected_words = len([w for w in script_text.split() if w.strip()])
+        spoken_from_beats = sum(
+            len([w for w in str(b.get("say") or "").split() if w.strip()])
+            for b in beats
+            if not isinstance(b.get("sectionCard"), dict)
+        )
+        expected_words = spoken_from_beats or len(
+            [w for w in re.sub(r"\[[^\[\]]{1,90}\]", "", script_text).split() if w.strip()]
+        )
         needs_words = (
             not isinstance(whisper_words, list)
             or len(whisper_words) == 0

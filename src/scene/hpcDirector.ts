@@ -88,7 +88,7 @@ function classifyTopicDomain(topic: string): TopicDomain {
   if (
     GIRL_KEYWORD_RE.test(low) ||
     DATING_APPROACH_RE.test(low) ||
-    /\b(aantrekking|charisma|flirt|aanspreken|eerste indruk|attraction|confidence|dating|girl|woman)\b/i.test(low)
+    /\b(aantrekking|charisma|flirt|aanspreken|eerste indruk|liken|leuk\s+vind\w*|liefde|verliefd|versieren|relatie|attraction|confidence|dating|girl|woman)\b/i.test(low)
   ) {
     return 'dating_social';
   }
@@ -1320,6 +1320,7 @@ function blueprintToBeat(bp: BeatBlueprint, hasGirlContext: boolean, language: '
       emotion: bp.emotionA,
       accessory: 'yellow_scarf',
       isMain: true,
+      ...(hasGirlContext ? { gender: 'boy' as const } : {}),
     },
   ];
   if (bp.poseB) {

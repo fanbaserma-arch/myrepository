@@ -138,3 +138,42 @@ test('runPreExportQualityGate blocks passive idle on frame 1', () => {
   assert.equal(report.checks[2].passed, false);
   assert.equal(report.checks[3].passed, false);
 });
+
+test('repairBeatsForQualityGate preserves sectionCard beats and passes gate for structured 5-step script', () => {
+  const script = `[Intro]
+Someone is deciding whether they like you.
+[1. Ask for a small favor]
+Ask for something small.
+[2. Ask the second question]
+What surprised you the most?
+[Conclusion]
+Ask a little and listen closely.`;
+
+  const beats = splitScriptToBeats(script);
+  const cardIndices = beats
+    .map((b, i) => (b.sectionCard ? i : -1))
+    .filter((i) => i >= 0);
+  assert.equal(cardIndices.length, 3);
+
+  const repaired = repairBeatsForQualityGate(beats, script);
+  for (const idx of cardIndices) {
+    assert.deepEqual(repaired[idx].sectionCard, beats[idx].sectionCard);
+    assert.equal(repaired[idx].say, '');
+    assert.equal(repaired[idx].speechBubbles, undefined);
+    assert.equal(repaired[idx].figures[0]?.pose, 'idle');
+  }
+
+  const spokenWords = repaired
+    .filter((b) => !b.sectionCard)
+    .flatMap((b, bi) =>
+      b.say.split(/\s+/).filter(Boolean).map((word, wi) => ({
+        word,
+        start: bi * 2 + wi * 0.25,
+        end: bi * 2 + wi * 0.25 + 0.2,
+      })),
+    );
+  const report = runPreExportQualityGate({ script, beats: repaired, whisperWords: spokenWords });
+  assert.equal(report.blocked, false, `Unexpected blockers: ${report.blockerReasons.join('; ')}`);
+  assert.equal(report.passedCount, 4);
+});
+

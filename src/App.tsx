@@ -373,8 +373,10 @@ finally:
     if (workingBeats.length === 0 && v.script?.trim()) {
       workingBeats = splitScriptToBeats(v.script);
     }
-    const cleanBeats = sanitizeBeats(workingBeats).filter((b) => String(b?.say ?? '').trim().length > 0);
-    if (cleanBeats.length === 0) {
+    const cleanBeats = sanitizeBeats(workingBeats).filter(
+      (b) => Boolean(b?.sectionCard) || String(b?.say ?? '').trim().length > 0,
+    );
+    if (!cleanBeats.some((b) => String(b?.say ?? '').trim().length > 0)) {
       setActionError(`‘${v.title || 'Naamloze video'}’ heeft nog geen scripttekst om in te spreken.`);
       return;
     }

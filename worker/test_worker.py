@@ -67,7 +67,7 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(len(scene_renderer.ALLOWED_CAMERAS), 5)
         self.assertEqual(len(scene_renderer.ALLOWED_FIGURE_FX), 11)
         self.assertEqual(len(scene_renderer.ALLOWED_SCENIC_ACTIONS), 8)
-        self.assertEqual(len(scene_renderer.ALLOWED_PROPS), 36)
+        self.assertEqual(len(scene_renderer.ALLOWED_PROPS), 38)
         self.assertEqual(len(scene_renderer.ALLOWED_LIGHTINGS), 6)
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("punch"))
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("walk_and_punch"))
@@ -81,6 +81,8 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(scene_renderer.sanitize_prop("lightbulb"), "lightbulb")
         self.assertEqual(scene_renderer.sanitize_prop("broken_heart"), "broken_heart")
         self.assertEqual(scene_renderer.sanitize_prop("hourglass"), "hourglass")
+        self.assertEqual(scene_renderer.sanitize_prop("like"), "like")
+        self.assertEqual(scene_renderer.sanitize_prop("subscribe"), "subscribe")
         self.assertEqual(scene_renderer.sanitize_prop("bogus"), "none")
         self.assertEqual(scene_renderer.sanitize_lighting("spotlight"), "spotlight")
         self.assertEqual(scene_renderer.sanitize_lighting("bogus"), "default")
@@ -1337,6 +1339,138 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertGreater(mid["opacity"], 0.9)
         self.assertGreater(mid["stroke1"], 0.8)
         self.assertFalse(scene_renderer.evaluate_negation_cross_state(cues, 3.0)["visible"])
+
+    def test_romantic_boy_girl_and_like_subscribe_props(self) -> None:
+        san = worker.sanitize_beats([
+            {
+                "say": "When you really like someone, stay calm.",
+                "prop": "like",
+                "figures": [
+                    {"who": "a", "pose": "lean_in", "at": "left"},
+                    {"who": "b", "pose": "listen", "at": "right"},
+                ],
+            },
+            {
+                "say": "Hit subscribe for the next lesson.",
+                "prop": "subscribe",
+                "figures": [{"who": "a", "pose": "point", "at": "center"}],
+            },
+        ])
+        self.assertEqual(san[0]["prop"], "like")
+        self.assertEqual(san[0]["figures"][0]["gender"], "boy")
+        self.assertEqual(san[0]["figures"][1]["gender"], "girl")
+        self.assertEqual(san[1]["prop"], "subscribe")
+
+        # Controleer dat zowel 'like' als 'subscribe' probleemloos renderen in Pillow
+        try:
+            import PIL  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError:
+            return
+        renderer = scene_renderer.FastStageRenderer("9:16", san, [2.0, 2.0])
+        b1 = renderer.render_frame_rgb_bytes(10)
+        b2 = renderer.render_frame_rgb_bytes(70)
+        self.assertEqual(len(b1), 1080 * 1920 * 3)
+        self.assertEqual(len(b2), 1080 * 1920 * 3)
+
+    def test_section_card_chapter_transitions(self) -> None:
+        raw_beats = [
+            {
+                "say": "Someone is deciding whether they like you.",
+                "title": "FIRST IMPRESSION",
+                "figures": [{"who": "a", "pose": "point", "at": "left"}, {"who": "b", "pose": "listen", "at": "right"}],
+            },
+            {
+                "say": "",
+                "title": "2. ASK THE SECOND QUESTION",
+                "figures": [{"who": "a", "pose": "idle", "at": "center"}],
+                "sectionCard": {"number": "2", "title": "Ask the second question"},
+            },
+            {
+                "say": "Ask what surprised them the most.",
+                "title": "FOLLOW UP",
+                "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "nod", "at": "right"}],
+            },
+            {
+                "say": "",
+                "title": "CONCLUSION",
+                "figures": [{"who": "a", "pose": "idle", "at": "center"}],
+                "sectionCard": {"title": "Conclusion"},
+            },
+            {
+                "say": "Ask a little and listen closely.",
+                "title": "LIKING GROWS",
+                "prop": "check",
+                "figures": [{"who": "a", "pose": "nod", "at": "left"}, {"who": "b", "pose": "nod", "at": "right"}],
+            },
+        ]
+        san = worker.sanitize_beats(raw_beats)
+        self.assertEqual(san[1]["sectionCard"], {"number": "2", "title": "Ask the second question"})
+        self.assertEqual(san[3]["sectionCard"], {"title": "Conclusion"})
+
+        # Ondertiteling slaat sectionCard-beats over en verschuift de tijd exact mee (+1.45s)
+        durs = [2.0, worker.SECTION_CARD_DURATION_SEC, 2.0, worker.SECTION_CARD_DURATION_SEC, 2.0]
+        ww = worker.build_fallback_whisper_words(san, durs, beat_gaps=[0.0, 1.45, 0.0, 1.45, 0.0])
+        self.assertTrue(all(w["word"].lower() != "conclusion" for w in ww))
+        first_step2 = next(w for w in ww if w["word"] == "Ask")
+        self.assertGreaterEqual(first_step2["start"], 3.44)
+
+        # Alle 4 kwaliteitschecks slagen schoon zonder sectionCard-beats als passief 'idle' te bestempelen
+        gate = worker.run_pre_export_quality_gate({"beats": san}, whisper_words=ww)
+        self.assertTrue(gate["passed"], f"Gate failed: {gate}")
+        for chk in gate["checks"]:
+            self.assertTrue(chk["passed"], f"{chk['key']}: {chk['issues']}")
+
+        # Controleer Pillow-rendering voor zowel genummerde kaart (gele 2) als Conclusion
+        try:
+            import PIL  # noqa: F401
+            import numpy as np
+        except ImportError:
+            return
+        renderer = scene_renderer.FastStageRenderer("9:16", san, durs)
+        buf_num = renderer.render_frame_rgb_bytes(78)  # midden in kaart '2'
+        arr_num = np.frombuffer(buf_num, dtype=np.uint8).reshape((1920, 1080, 3))
+        yellow_px = int(np.sum((arr_num[:, :, 0] > 210) & (arr_num[:, :, 1] > 195) & (arr_num[:, :, 2] < 110)))
+        white_px = int(np.sum((arr_num[:, :, 0] > 220) & (arr_num[:, :, 1] > 220) & (arr_num[:, :, 2] > 220)))
+        self.assertGreater(yellow_px, 4000)
+        self.assertGreater(white_px, 2000)
+
+    def test_romantic_script_whole_boy_girl_and_boy_hair_render(self) -> None:
+        raw_beats = [
+            {
+                "say": "When someone likes you, watch what happens.",
+                "title": "WATCH THIS",
+                "prop": "like",
+                "figures": [
+                    {"who": "a", "pose": "lean_in", "at": "left", "emotion": "curious"},
+                    {"who": "b", "pose": "listen", "at": "right", "emotion": "curious"},
+                ],
+            },
+            {
+                "say": "Notice the calm eye contact in that moment.",
+                "title": "CALM TIMING",
+                "prop": "subscribe",
+                "figures": [
+                    {"who": "a", "pose": "hug", "at": "left", "emotion": "happy"},
+                    {"who": "b", "pose": "hug", "at": "right", "emotion": "in_love"},
+                ],
+            },
+        ]
+        san = worker.sanitize_beats(raw_beats)
+        # Ook beat 2 (zonder eigen liefde-trefwoord) erft boy/girl vanuit het hele script
+        self.assertEqual(san[0]["figures"][0]["gender"], "boy")
+        self.assertEqual(san[0]["figures"][1]["gender"], "girl")
+        self.assertEqual(san[1]["figures"][0]["gender"], "boy")
+        self.assertEqual(san[1]["figures"][1]["gender"], "girl")
+
+        try:
+            import PIL  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError:
+            return
+        renderer = scene_renderer.FastStageRenderer("9:16", san, [2.0, 2.0])
+        buf_hug = renderer.render_frame_rgb_bytes(85)
+        self.assertEqual(len(buf_hug), 1080 * 1920 * 3)
 
 
 if __name__ == "__main__":

@@ -122,7 +122,11 @@ function speechSignature(beats: Beat[], tempo: VideoTempo, voice: string): strin
   return JSON.stringify({
     tempo,
     voice,
-    says: safeBeats.map((b) => (b?.say ?? '').trim()),
+    says: safeBeats.map((b) =>
+      b?.sectionCard
+        ? `§card:${b.sectionCard.number ?? ''}:${b.sectionCard.title}`
+        : (b?.say ?? '').trim(),
+    ),
   });
 }
 
@@ -393,7 +397,7 @@ export default function VideoEditor({
     : Math.min(720, Math.max(15, Number(targetSeconds) || 60));
   const remainingSec = Math.round((clampedTarget - timeline.totalSeconds) * 10) / 10;
   const safeBeats = Array.isArray(beats) ? beats : [];
-  const hasEmptyBeatSay = safeBeats.some((b) => !String(b?.say ?? '').trim());
+  const hasEmptyBeatSay = safeBeats.some((b) => !b?.sectionCard && !String(b?.say ?? '').trim());
   const exceedsLength = autoLength
     ? timeline.totalSeconds > 720
     : timeline.totalSeconds > clampedTarget;
@@ -687,8 +691,10 @@ export default function VideoEditor({
 
     let queuedBeats = cleanBeats;
     if (nextStatus === 'queued') {
-      queuedBeats = cleanBeats.filter((b) => String(b?.say ?? '').trim().length > 0);
-      if (queuedBeats.length === 0) {
+      queuedBeats = cleanBeats.filter(
+        (b) => Boolean(b?.sectionCard) || String(b?.say ?? '').trim().length > 0,
+      );
+      if (!queuedBeats.some((b) => String(b?.say ?? '').trim().length > 0)) {
         throw new Error('Plak of upload eerst een script voordat je de video in de wachtrij zet.');
       }
     }
@@ -1690,7 +1696,84 @@ export default function VideoEditor({
               </p>
             ) : (
               (Array.isArray(beats) ? beats : []).map((b, idx) => {
-                const estSec = beatDurations?.[idx] ?? estimateBeatSeconds(b?.say ?? '', tempo);
+                const estSec =
+                  beatDurations?.[idx] ??
+                  (b?.sectionCard ? 1.45 : estimateBeatSeconds(b?.say ?? '', tempo));
+                if (b?.sectionCard) {
+                  const card = b.sectionCard;
+                  return (
+                    <div
+                      key={idx}
+                      data-testid={`section-card-beat-${idx}`}
+                      className="py-4 first:pt-0 last:pb-0 space-y-2.5 bg-amber-50/40 dark:bg-amber-950/15 -mx-2 px-2 rounded-xl"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-md bg-[#F4E34A] px-1.5 text-xs font-black text-slate-950">
+                            {card.number || '★'}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                            Hoofdstuk-tussenscherm · {estSec.toFixed(1)} s
+                          </span>
+                        </div>
+                        {!isWorkerActive && (
+                          <button
+                            type="button"
+                            onClick={() => removeBeat(idx)}
+                            aria-label={`Tussenscherm ${idx + 1} verwijderen`}
+                            className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            Verwijder
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-[100px_1fr] gap-2.5">
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-medium text-slate-500">Nummer</span>
+                          <input
+                            type="text"
+                            disabled={isWorkerActive}
+                            value={card.number ?? ''}
+                            maxLength={4}
+                            onChange={(e) => {
+                              const num = e.target.value.trim();
+                              const nextCard = num
+                                ? { number: num, title: card.title }
+                                : { title: card.title };
+                              updateBeat(idx, {
+                                sectionCard: nextCard,
+                                title: num ? `${num}. ${card.title}` : card.title,
+                              });
+                            }}
+                            placeholder="bijv. 2"
+                            className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-center disabled:opacity-60"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-medium text-slate-500">Naam onder nummer</span>
+                          <input
+                            type="text"
+                            disabled={isWorkerActive}
+                            value={card.title}
+                            maxLength={90}
+                            onChange={(e) => {
+                              const nextTitle = e.target.value;
+                              const nextCard = card.number
+                                ? { number: card.number, title: nextTitle }
+                                : { title: nextTitle };
+                              updateBeat(idx, {
+                                sectionCard: nextCard,
+                                title: card.number ? `${card.number}. ${nextTitle}` : nextTitle,
+                              });
+                            }}
+                            placeholder="bijv. Ask the second question"
+                            className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                }
                 return (
                   <div key={idx} className="py-4 first:pt-0 last:pb-0 space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -1729,7 +1812,7 @@ export default function VideoEditor({
                       className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
                     />
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
                       <label className="block space-y-1">
                         <span className="text-xs font-medium text-slate-500">Titel in beeld (max 5 woorden)</span>
                         <input
@@ -1743,24 +1826,57 @@ export default function VideoEditor({
                         />
                       </label>
 
-                      <label className="block space-y-1">
-                        <span className="text-xs font-medium text-slate-500">Visueel icoon ({ALLOWED_PROPS.length - 1})</span>
-                        <select
-                          disabled={isWorkerActive}
-                          value={sanitizeProp(b.prop)}
-                          onChange={(e) => {
-                            const nextProp = sanitizeProp(e.target.value as BeatProp);
-                            updateBeat(idx, { prop: nextProp === 'none' ? undefined : nextProp });
-                          }}
-                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
-                        >
-                          {ALLOWED_PROPS.map((p) => (
-                            <option key={p} value={p}>
-                              {PROP_LABELS[p]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <div className="space-y-1.5">
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium text-slate-500">Visueel icoon ({ALLOWED_PROPS.length - 1})</span>
+                          <select
+                            disabled={isWorkerActive}
+                            value={sanitizeProp(b.prop)}
+                            onChange={(e) => {
+                              const nextProp = sanitizeProp(e.target.value as BeatProp);
+                              updateBeat(idx, { prop: nextProp === 'none' ? undefined : nextProp });
+                            }}
+                            aria-label={`Visueel icoon beat ${idx + 1}`}
+                            className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
+                          >
+                            {ALLOWED_PROPS.map((p) => (
+                              <option key={p} value={p}>
+                                {PROP_LABELS[p]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Snelle iconen beat ${idx + 1}`}>
+                          {(
+                            [
+                              { id: 'like', label: 'Like' },
+                              { id: 'subscribe', label: 'Subscribe' },
+                              { id: 'heart', label: 'Hart' },
+                              { id: 'none', label: 'Geen' },
+                            ] as const
+                          ).map((quick) => {
+                            const active = sanitizeProp(b.prop) === quick.id;
+                            return (
+                              <button
+                                key={quick.id}
+                                type="button"
+                                disabled={isWorkerActive}
+                                aria-pressed={active}
+                                onClick={() =>
+                                  updateBeat(idx, { prop: quick.id === 'none' ? undefined : quick.id })
+                                }
+                                className={`min-h-[28px] rounded-lg border px-2 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                                  active
+                                    ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400'
+                                }`}
+                              >
+                                {quick.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
                       <label className="block space-y-1">
                         <span className="text-xs font-medium text-slate-500">Camera-standpunt</span>
@@ -1893,6 +2009,19 @@ export default function VideoEditor({
                               <option value="left">Links</option>
                               <option value="center">Midden</option>
                               <option value="right">Rechts</option>
+                            </select>
+                            <select
+                              disabled={isWorkerActive}
+                              value={fig.gender ?? 'neutral'}
+                              onChange={(e) =>
+                                updateFigure(idx, figIdx, { gender: e.target.value as FigureGender })
+                              }
+                              aria-label={`Geslacht poppetje ${fig.who}`}
+                              className="w-24 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                            >
+                              <option value="boy">Jongen</option>
+                              <option value="girl">Meisje</option>
+                              <option value="neutral">Neutraal</option>
                             </select>
                           </div>
                         );

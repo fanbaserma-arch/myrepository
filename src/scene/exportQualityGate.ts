@@ -1,3 +1,4 @@
+import { stripSectionHeaders } from './sectionCard';
 import { detectDialogueInfo } from './stageLayout';
 import { isHeadlineFragment, sanitizeBeats, writeGrammaticalSceneHeadline } from './timeline';
 import { Beat, BeatFigure, PoseName, VideoFormat, WhisperWord } from './types';
@@ -102,9 +103,10 @@ function checkCaptionsExactMatch(
   beats: Beat[],
   whisperWords?: WhisperWord[],
 ): QualityGateCheckItem {
-  const expectedTokens = beats.length > 0
-    ? beats.flatMap((b) => tokenizeExactScript(getBeatSpokenText(b)))
-    : tokenizeExactScript(String(script || '').replace(INLINE_SPEAKER_LABEL_RE, ''));
+  const spokenBeats = beats.filter((b) => !b?.sectionCard);
+  const expectedTokens = spokenBeats.length > 0
+    ? spokenBeats.flatMap((b) => tokenizeExactScript(getBeatSpokenText(b)))
+    : tokenizeExactScript(stripSectionHeaders(String(script || '')).replace(INLINE_SPEAKER_LABEL_RE, ''));
   const issues: string[] = [];
 
   if (expectedTokens.length === 0) {
@@ -119,14 +121,14 @@ function checkCaptionsExactMatch(
   }
 
   // Always check beat-level script fidelity if both full script and beats exist
-  const trimmedFull = String(script || '').trim();
-  if (trimmedFull && beats.length > 0) {
+  const trimmedFull = stripSectionHeaders(String(script || '')).trim();
+  if (trimmedFull && spokenBeats.length > 0) {
     const cleanedFull = trimmedFull
       .split(/\r?\n+/)
       .map((ln) => ln.replace(INLINE_SPEAKER_LABEL_RE, '').trim())
       .join(' ');
     const fullTokens = tokenizeExactScript(cleanedFull);
-    const beatTokens = beats.flatMap((b) => tokenizeExactScript(getBeatSpokenText(b)));
+    const beatTokens = spokenBeats.flatMap((b) => tokenizeExactScript(getBeatSpokenText(b)));
     if (fullTokens.length > 0 && beatTokens.length > 0) {
       const missingNegations = fullTokens.filter(
         (t) => NEGATION_TOKENS.has(t) && !beatTokens.includes(t),
@@ -454,15 +456,25 @@ export function runPreExportQualityGate(params: {
  * Repairs common quality-gate defects in place while preserving exact script text.
  */
 export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[] {
-  void script;
   const sanitized = sanitizeBeats(Array.isArray(beats) ? beats : []);
+  const combinedScript = `${script || ''} ${sanitized.map((b) => getBeatSpokenText(b)).join(' ')}`.trim();
+  const isRomanticScript =
+    /\b(meisje|meisjes|vrouw|vrouwen|girl|girls|woman|women|she|her|liken|leuk\s+vind\w*|liefde|love|verliefd|crush|flirt\w*|dating|aanspreken|versieren|make\s+.*\s+like|like\s+you|hug|knuffel|kiss|kus)\b/i.test(
+      combinedScript,
+    );
   return sanitized.map((beat) => {
+    if (beat.sectionCard) {
+      return beat;
+    }
     const line = getBeatSpokenText(beat);
     const dialogue = detectDialogueInfo(beat);
     const intendedSpeaker = inferIntendedSpeaker(beat);
     let figs: BeatFigure[] = (Array.isArray(beat.figures) ? beat.figures : []).map((f) => ({
       ...f,
       isMain: f.who === 'a',
+      ...(isRomanticScript && (!f.gender || f.gender === 'neutral')
+        ? { gender: (f.who === 'b' ? 'girl' : 'boy') as 'boy' | 'girl' }
+        : {}),
     }));
 
     if (figs.length === 0) {
@@ -479,19 +491,27 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
       const hasB = figs.some((f) => f.who === 'b');
       if (!hasB) {
         figs = [
-          { ...figs[0], who: 'a', at: 'left', isMain: true },
+          { ...figs[0], who: 'a', at: 'left', isMain: true, ...(isRomanticScript ? { gender: 'boy' as const } : {}) },
           {
             who: 'b',
             at: 'right',
             pose: intendedSpeaker === 'b' ? 'talk' : 'point',
             emotion: intendedSpeaker === 'b' ? 'confident' : 'tense',
             isMain: false,
+            ...(isRomanticScript ? { gender: 'girl' as const } : {}),
           },
         ];
       } else if (!hasA) {
         figs = [
-          { who: 'a', at: 'left', pose: 'listen', emotion: 'neutral', isMain: true },
-          { ...figs[0], who: 'b', at: 'right', isMain: false },
+          {
+            who: 'a',
+            at: 'left',
+            pose: 'listen',
+            emotion: 'neutral',
+            isMain: true,
+            ...(isRomanticScript ? { gender: 'boy' as const } : {}),
+          },
+          { ...figs[0], who: 'b', at: 'right', isMain: false, ...(isRomanticScript ? { gender: 'girl' as const } : {}) },
         ];
       }
     }

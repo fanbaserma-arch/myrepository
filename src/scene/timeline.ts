@@ -1,4 +1,5 @@
 import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from './poses';
+import { SECTION_CARD_DURATION_SEC, splitScriptWithSections } from './sectionCard';
 import {
   ALLOWED_CAMERAS,
   ALLOWED_FIGURE_FX,
@@ -77,7 +78,7 @@ export function normalizeBeatTitle(raw: string): string {
 }
 
 export const GIRL_KEYWORD_RE = /\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b/i;
-export const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt|verliefd|in\s+love)\b/i;
+export const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde\w*|love|liken|liket|liking\w*|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|him|someone|them|people)\s+(?:to\s+)?like|get\s+(?:her|him|someone)\s+to\s+like|want\s+(?:her|him|someone)\s+to\s+like|if\s+(?:she|someone|they)\s+likes?|whether\s+(?:she|someone|they)\s+likes?|signs?\s+(?:she|someone)\s+likes?|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|iemand\s+leuk|aardig\s+vind\w*|gek\s+op\s+(?:haar|jou|iemand)|haar\s+(?:krijgen|veroveren)|het\s+meisje\s+krijgen|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+(?:her|someone)(?:\s+over)?|get\s+(?:the\s+)?girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b/i;
 
 const TWO_PERSON_RE = /\b(zij|ze|haar|hij|hem|vrouw|vrouwen|man|mannen|meisje|meisjes|vriend|vriendin|vriendinnen|dame|dames|ander|anderen|mensen|iedereen|iemand|elkaar|samen|collega|baas|vreemden|she|her|he|him|woman|women|girl|girls|lady|ladies|girlfriend|girlfriends|man|men|friend|friends|people|someone|anyone|everyone|everybody|they|them|their|others|other people|strangers|coworkers|colleagues|teammates|bullies|bully|critics|boss|partner|each other|other person)\b/i;
 
@@ -232,6 +233,8 @@ const SEMANTIC_INTENTS: IntentCue[] = [
   { prop: 'chain', emotion: 'tense', preferredPoses: ['arms_crossed', 'sit_think'], patterns: [/\b(ketting|vast|verslaaf\w*|gewoonte|chain|stuck|trapped|addict\w*)\b/i] },
   { prop: 'moon', emotion: 'curious', preferredPoses: ['sit_think', 'think'], patterns: [/\b(maan|nacht|slapen|wakker|night|sleep|awake|midnight|moon)\b/i] },
   { prop: 'phone', emotion: 'curious', preferredPoses: ['check_watch', 'listen'], patterns: [/\b(telefoon|bericht|appje|sms|phone|text|message|reply|ghost)\b/i] },
+  { prop: 'subscribe', emotion: 'happy', preferredPoses: ['point', 'wave'], patterns: [/\b(subscribe\w*|abonneer\w*|abonneren|sub\s+button|bell\s+icon)\b/i] },
+  { prop: 'like', emotion: 'happy', preferredPoses: ['nod', 'wave', 'clap'], patterns: [/\b(like\s+button|hit\s+(?:the\s+)?like|like[- ]knop|duim\s+omhoog|thumbs?\s+up|smash\s+like)\b/i] },
   { prop: 'check', emotion: 'happy', preferredPoses: ['nod', 'salute'], patterns: [/\b(bewezen|klaar|correct|check|proven|confirmed|exact rule)\b/i] },
   { prop: 'warning', emotion: 'shocked', preferredPoses: ['shield_pose', 'fall_shock'], patterns: [/\b(rode vlag\w*|red flag\w*|pas op|waarschuwing|gevaar|warning|danger)\b/i] },
   { prop: 'crown', emotion: 'confident', preferredPoses: ['salute', 'arms_crossed'], patterns: [/\b(respect|status|kroon|koning\w*|leider\w*|crown|alpha|authority)\b/i] },
@@ -650,8 +653,11 @@ function pickPartnerPose(
  * en tegenspelers zodat elke scène maximaal visueel spreekt en niet in herhaling valt.
  */
 export function splitScriptToBeats(script: string): Beat[] {
-  const clauses = splitIntoClauses(script);
-  if (clauses.length === 0) return [];
+  const segments = splitScriptWithSections(script, splitIntoClauses);
+  const clauses = segments
+    .filter((s): s is { kind: 'clause'; text: string } => s.kind === 'clause')
+    .map((s) => s.text);
+  if (segments.length === 0) return [];
 
   const soloPositions: FigureAt[] = ['center', 'left', 'right', 'center'];
   let soloPosCursor = 0;
@@ -664,8 +670,23 @@ export function splitScriptToBeats(script: string): Beat[] {
   let prevProp: BeatProp = 'none';
   let prevCamera: BeatCamera = 'normal';
   let consecutiveTitles = 0;
+  let spokenIdx = 0;
 
-  return clauses.map((say, idx) => {
+  return segments.map((seg) => {
+    if (seg.kind === 'card') {
+      const card = seg.card;
+      const cardTitle = card.number ? `${card.number}. ${card.title}` : card.title;
+      return {
+        say: '',
+        title: cardTitle.toUpperCase(),
+        lighting: 'spotlight' as SceneLighting,
+        figures: [{ who: 'a' as FigureWho, pose: 'idle' as PoseName, at: 'center' as FigureAt, emotion: 'confident' as BeatEmotion }],
+        sectionCard: card,
+      };
+    }
+
+    const say = seg.text;
+    const idx = spokenIdx++;
     const isFirst = idx === 0;
     const isLast = idx === clauses.length - 1;
     const isNl = false;
@@ -922,7 +943,9 @@ export function splitScriptToBeats(script: string): Beat[] {
     if (adjustedUseTwo) {
       const partner = pickPartnerPose(poseA, say, prevPoseB);
       poseB = speechCue?.who === 'b' ? 'talk' : speechCue?.who === 'a' ? 'listen' : partner.poseB;
+      const isGirlContext = isGirlScene || scriptHasGirl;
       const keepLeftSide =
+        isGirlContext ||
         mustPair ||
         Boolean(scenicAction) ||
         poseA === 'door_slam' ||
@@ -931,14 +954,13 @@ export function splitScriptToBeats(script: string): Beat[] {
         poseA === 'punch' ||
         poseA === 'walk_and_punch';
       const flipRoles = !keepLeftSide && idx % 2 === 1;
-      const isGirlContext = isGirlScene || scriptHasGirl;
       const figA: BeatFigure = {
         who: 'a',
         pose: poseA,
         at: flipRoles ? 'right' : 'left',
         emotion: emotionA,
         isMain: true,
-        gender: 'neutral',
+        gender: isGirlContext ? 'boy' : 'neutral',
         ...(scaleA ? { scale: scaleA } : {}),
         ...(fxA ? { fx: fxA } : {}),
       };
@@ -958,6 +980,7 @@ export function splitScriptToBeats(script: string): Beat[] {
         ? 'left'
         : soloPositions[soloPosCursor % soloPositions.length];
       soloPosCursor += 1;
+      const isGirlContext = isGirlScene || scriptHasGirl;
       figures = [
         {
           who: 'a',
@@ -965,7 +988,7 @@ export function splitScriptToBeats(script: string): Beat[] {
           at,
           emotion: emotionA,
           isMain: true,
-          gender: 'neutral',
+          gender: isGirlContext ? 'boy' : 'neutral',
           ...(scaleA ? { scale: scaleA } : {}),
           ...(fxA ? { fx: fxA } : {}),
         },
@@ -1183,6 +1206,14 @@ export function sanitizeBeats(beats: Beat[]): Beat[] {
     if (b.arrow && (b.arrow.from === 'a' || b.arrow.from === 'b') && (b.arrow.to === 'a' || b.arrow.to === 'b')) {
       out.arrow = { from: b.arrow.from, to: b.arrow.to };
     }
+    if (b.sectionCard && typeof b.sectionCard === 'object' && typeof b.sectionCard.title === 'string' && b.sectionCard.title.trim()) {
+      const num = typeof b.sectionCard.number === 'string' && b.sectionCard.number.trim()
+        ? b.sectionCard.number.trim().slice(0, 4)
+        : undefined;
+      out.sectionCard = num
+        ? { number: num, title: b.sectionCard.title.trim().slice(0, 90) }
+        : { title: b.sectionCard.title.trim().slice(0, 90) };
+    }
     return out;
   });
 }
@@ -1300,11 +1331,11 @@ const EMOTION_SYMBOL_ALLOWLIST: Record<BeatEmotion, BeatProp[]> = {
   angry: ['flame', 'warning', 'exclamation', 'fist', 'lightning', 'none', 'speech'],
   tense: ['warning', 'flame', 'shield', 'clock', 'hourglass', 'broken_heart', 'chain', 'exclamation', 'lock', 'phone', 'speech', 'none'],
   shocked: ['exclamation', 'warning', 'lightning', 'question', 'none', 'speech'],
-  curious: ['question', 'eye', 'lightbulb', 'brain', 'mirror', 'phone', 'mask', 'scale', 'speech', 'none', 'clock'],
-  confident: ['shield', 'crown', 'target', 'key', 'lightbulb', 'speech', 'check', 'compass', 'mic', 'stairs', 'steps', 'trophy', 'none', 'magnet', 'money', 'clock', 'hourglass'],
-  happy: ['heart', 'check', 'star', 'trophy', 'magnet', 'lightbulb', 'speech', 'none'],
+  curious: ['question', 'eye', 'lightbulb', 'brain', 'mirror', 'phone', 'mask', 'scale', 'speech', 'none', 'clock', 'like', 'subscribe'],
+  confident: ['shield', 'crown', 'target', 'key', 'lightbulb', 'speech', 'check', 'compass', 'mic', 'stairs', 'steps', 'trophy', 'none', 'magnet', 'money', 'clock', 'hourglass', 'like', 'subscribe'],
+  happy: ['heart', 'check', 'star', 'trophy', 'magnet', 'lightbulb', 'speech', 'none', 'like', 'subscribe'],
   in_love: ['heart', 'star', 'magnet', 'none', 'eye', 'speech'],
-  relaxed: ['check', 'heart', 'speech', 'compass', 'lightbulb', 'shield', 'crown', 'none'],
+  relaxed: ['check', 'heart', 'speech', 'compass', 'lightbulb', 'shield', 'crown', 'none', 'like', 'subscribe'],
   sad: ['moon', 'broken_heart', 'clock', 'hourglass', 'chain', 'none', 'speech'],
   ashamed: ['mask', 'warning', 'moon', 'chain', 'none', 'speech'],
   anxious: ['clock', 'hourglass', 'warning', 'brain', 'exclamation', 'none', 'speech'],
@@ -1426,7 +1457,11 @@ export function buildSceneTimeline(
   for (let i = 0; i < safeBeats.length; i++) {
     const beat = safeBeats[i];
     const hasReal = Array.isArray(realDurations) && typeof realDurations[i] === 'number' && realDurations[i] > 0;
-    const durSec = hasReal ? realDurations[i] : estimateBeatSeconds(beat.say, tempo);
+    const durSec = hasReal
+      ? realDurations[i]
+      : beat.sectionCard
+        ? SECTION_CARD_DURATION_SEC
+        : estimateBeatSeconds(beat.say, tempo);
     cumSec += durSec;
     const endFrame = Math.max(prevEndFrame + 1, Math.round(cumSec * FPS));
     items.push({

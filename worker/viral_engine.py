@@ -523,13 +523,13 @@ SMART_TOPIC_BLUEPRINTS: List[Dict[str, Any]] = [
 
 _THEME_CHOREOGRAPHY: Dict[str, List[Dict[str, Any]]] = {
     "liefde": [
-        {"prop": "heart", "lighting": "spotlight", "figures": [{"who": "a", "pose": "walk_toward", "at": "left", "emotion": "curious"}, {"who": "b", "pose": "idle", "at": "right", "emotion": "neutral"}]},
-        {"prop": "phone", "lighting": "dramatic", "figures": [{"who": "a", "pose": "check_watch", "at": "center", "emotion": "tense"}]},
-        {"prop": "broken_heart", "lighting": "dramatic", "figures": [{"who": "a", "pose": "step_back", "at": "left", "emotion": "shocked"}, {"who": "b", "pose": "walk_away", "at": "right", "emotion": "neutral"}]},
-        {"prop": "magnet", "lighting": "dual_spot", "figures": [{"who": "a", "pose": "whisper", "at": "left", "emotion": "confident"}, {"who": "b", "pose": "lean_in", "at": "right", "emotion": "curious"}]},
-        {"prop": "heart", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "hug", "at": "left", "emotion": "happy"}, {"who": "b", "pose": "hug", "at": "right", "emotion": "happy"}]},
-        {"prop": "star", "lighting": "spotlight", "figures": [{"who": "a", "pose": "lean_in", "at": "center", "emotion": "confident"}]},
-        {"prop": "key", "lighting": "halo", "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "confident"}]},
+        {"prop": "heart", "lighting": "spotlight", "figures": [{"who": "a", "pose": "walk_toward", "at": "left", "emotion": "curious", "gender": "boy"}, {"who": "b", "pose": "idle", "at": "right", "emotion": "neutral", "gender": "girl"}]},
+        {"prop": "phone", "lighting": "dramatic", "figures": [{"who": "a", "pose": "check_watch", "at": "center", "emotion": "tense", "gender": "boy"}]},
+        {"prop": "broken_heart", "lighting": "dramatic", "figures": [{"who": "a", "pose": "step_back", "at": "left", "emotion": "shocked", "gender": "boy"}, {"who": "b", "pose": "walk_away", "at": "right", "emotion": "neutral", "gender": "girl"}]},
+        {"prop": "magnet", "lighting": "dual_spot", "figures": [{"who": "a", "pose": "whisper", "at": "left", "emotion": "confident", "gender": "boy"}, {"who": "b", "pose": "lean_in", "at": "right", "emotion": "curious", "gender": "girl"}]},
+        {"prop": "heart", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "hug", "at": "left", "emotion": "happy", "gender": "boy"}, {"who": "b", "pose": "hug", "at": "right", "emotion": "happy", "gender": "girl"}]},
+        {"prop": "star", "lighting": "spotlight", "figures": [{"who": "a", "pose": "lean_in", "at": "center", "emotion": "confident", "gender": "boy"}]},
+        {"prop": "key", "lighting": "halo", "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "confident", "gender": "boy"}]},
     ],
     "gesprek": [
         {"prop": "speech", "lighting": "spotlight", "figures": [{"who": "a", "pose": "hands_up", "at": "left", "emotion": "shocked"}, {"who": "b", "pose": "step_back", "at": "right", "emotion": "tense"}]},
@@ -1318,6 +1318,7 @@ def build_viral_short_payload(
     def _assemble_beats(pairs: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
         out_beats: List[Dict[str, Any]] = []
         total_b = len(pairs)
+        is_romantic_pack = theme == "liefde" or bool(worker._ROMANTIC_GIRL_RE.search(f"{clean_topic} {title}"))
         for idx, (say_line, beat_title) in enumerate(pairs):
             is_first = idx == 0
             is_last = idx == total_b - 1
@@ -1327,6 +1328,10 @@ def build_viral_short_payload(
             if worker._OTHER_PEOPLE_RE.search(say_line) and len(figs) < 2:
                 figs[0]["at"] = "left"
                 figs.append({"who": "b", "pose": "listen", "at": "right", "emotion": "curious"})
+            if is_romantic_pack:
+                for fobj in figs:
+                    if not fobj.get("gender") or fobj.get("gender") == "neutral":
+                        fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
             out_beats.append({
                 "say": say_line,
                 "title": beat_title,
@@ -1487,11 +1492,11 @@ _EMOTION_SYMBOL_ALLOWLIST: Dict[str, Tuple[str, ...]] = {
     "angry": ("flame", "warning", "exclamation", "fist", "lightning", "none", "speech"),
     "tense": ("warning", "flame", "shield", "clock", "hourglass", "broken_heart", "chain", "exclamation", "lock", "phone", "speech", "none"),
     "shocked": ("exclamation", "warning", "lightning", "question", "none", "speech"),
-    "curious": ("question", "eye", "lightbulb", "brain", "mirror", "phone", "mask", "scale", "speech", "none", "clock"),
-    "confident": ("shield", "crown", "target", "key", "lightbulb", "speech", "check", "compass", "mic", "stairs", "steps", "trophy", "none", "magnet", "money", "clock", "hourglass"),
-    "happy": ("heart", "check", "star", "trophy", "magnet", "lightbulb", "speech", "none"),
+    "curious": ("question", "eye", "lightbulb", "brain", "mirror", "phone", "mask", "scale", "speech", "none", "clock", "like", "subscribe"),
+    "confident": ("shield", "crown", "target", "key", "lightbulb", "speech", "check", "compass", "mic", "stairs", "steps", "trophy", "none", "magnet", "money", "clock", "hourglass", "like", "subscribe"),
+    "happy": ("heart", "check", "star", "trophy", "magnet", "lightbulb", "speech", "none", "like", "subscribe"),
     "in_love": ("heart", "star", "magnet", "none", "eye", "speech"),
-    "relaxed": ("check", "heart", "speech", "compass", "lightbulb", "shield", "crown", "none"),
+    "relaxed": ("check", "heart", "speech", "compass", "lightbulb", "shield", "crown", "none", "like", "subscribe"),
 }
 
 

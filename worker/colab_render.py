@@ -30,13 +30,13 @@ def render_project_to_mp4(
     custom_music: Optional[Path] = None,
 ) -> Path:
     beats = worker.sanitize_beats(project.get("beats"))
-    if not beats or any(not b["say"] for b in beats):
+    if not beats or any((not b["say"] and not isinstance(b.get("sectionCard"), dict)) for b in beats):
         raise RuntimeError("Het JSON-project bevat geen geldige beats met ingesproken tekst.")
 
     fmt = "16:9" if project.get("format") == "16:9" else "9:16"
     tempo = str(project.get("tempo") or "normaal")
     music_spec = project.get("music_path")
-    script_text = str(project.get("script") or " ".join(b["say"] for b in beats))
+    script_text = str(project.get("script") or " ".join(b["say"] for b in beats if b["say"]))
     voice, detected_lang, switched = worker.ensure_voice_matches_script_language(
         script_text,
         str(project.get("voice") or "").strip() or None,
@@ -67,12 +67,25 @@ def render_project_to_mp4(
             "-c:a", "pcm_s16le", str(silence_dramatic_wav),
         ])
 
+        silence_card_wav = work / "silence_card.wav"
+        worker.run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", f"anullsrc=r=44100:cl=mono:d={worker.SECTION_CARD_DURATION_SEC:.3f}",
+            "-c:a", "pcm_s16le", str(silence_card_wav),
+        ])
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
         beat_boundaries: List[List[Dict[str, Any]]] = []
         beat_trim_leads: List[float] = []
         beat_gaps: List[float] = []
         for idx, beat in enumerate(beats):
+            if isinstance(beat.get("sectionCard"), dict):
+                beat_boundaries.append([])
+                beat_trim_leads.append(0.0)
+                concat_parts.append(silence_card_wav)
+                beat_durations.append(worker.SECTION_CARD_DURATION_SEC)
+                beat_gaps.append(worker.SECTION_CARD_DURATION_SEC)
+                continue
             prof = profiles[idx]
             speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
             spoken_text = worker._prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else prof["text"]
@@ -95,7 +108,7 @@ def render_project_to_mp4(
             if speech_dur <= 0:
                 raise RuntimeError(f"Beat {idx + 1} leverde een audioduur van 0s op.")
             concat_parts.append(wav_p)
-            if idx < len(beats) - 1:
+            if idx < len(beats) - 1 and not isinstance(beats[idx + 1].get("sectionCard"), dict):
                 use_dramatic = bool(profiles[idx + 1]["pause_before"])
                 gap_sec = 0.220 if use_dramatic else worker.GAP_SILENCE_SEC
                 concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)

@@ -133,6 +133,8 @@ export const ALLOWED_PROPS = [
   'moon',
   'phone',
   'check',
+  'like',
+  'subscribe',
 ] as const;
 
 export const ALLOWED_LIGHTINGS = [
@@ -210,6 +212,11 @@ export interface BeatArrow {
   to: FigureWho;
 }
 
+export interface SectionCard {
+  number?: string;
+  title: string;
+}
+
 export interface Beat {
   say: string;
   figures: BeatFigure[];
@@ -239,6 +246,8 @@ export interface Beat {
   hpcPhase?: 'H' | 'P' | 'C';
   /** 1-2 focus words to highlight in gold captions during this beat */
   captionFocus?: string;
+  /** Silent chapter transition card displayed between numbered script steps (big yellow number + title below) */
+  sectionCard?: SectionCard;
 }
 
 export interface WhisperWord {
@@ -473,6 +482,8 @@ export const PROP_LABELS: Record<BeatProp, string> = {
   moon: 'Maan (nacht / piekeren)',
   phone: 'Telefoon (bericht / stilte)',
   check: 'Vinkje (bewezen / klaar)',
+  like: 'Like-knop (duim omhoog)',
+  subscribe: 'Subscribe-knop (abonneren)',
 };
 
 export function videoStatusLabel(status: VideoStatus): { text: string; tone: string } {

@@ -16,12 +16,13 @@ import {
   BeatEmotion,
   BeatProp,
   EMOTION_LABELS,
+  FigureGender,
   POSE_LABELS,
   PoseName,
   PROP_LABELS,
   VideoFormat,
 } from '@/scene/types';
-import { Download, Image as ImageIcon, RotateCcw, Shuffle } from 'lucide-react';
+import { Download, Heart, Image as ImageIcon, Play, RotateCcw, Shuffle, ThumbsUp, UserPlus } from 'lucide-react';
 
 interface Props {
   title: string;
@@ -44,6 +45,11 @@ export default function CustomThumbnailCard({
   const [prop, setProp] = useState<BeatProp>(inferred.prop);
   const [pose, setPose] = useState<PoseName>(inferred.pose);
   const [emotion, setEmotion] = useState<BeatEmotion>(inferred.emotion);
+  const [gender, setGender] = useState<FigureGender>(inferred.gender);
+  const [showSecondPerson, setShowSecondPerson] = useState<boolean>(inferred.showSecondPerson);
+  const [secondGender, setSecondGender] = useState<FigureGender>(inferred.secondGender);
+  const [secondPose, setSecondPose] = useState<PoseName>(inferred.secondPose);
+  const [secondEmotion, setSecondEmotion] = useState<BeatEmotion>(inferred.secondEmotion);
   const [accentColor, setAccentColor] = useState<string>('#F4E34A');
   const [userTouchedStyle, setUserTouchedStyle] = useState(false);
   const [downloadedNotice, setDownloadedNotice] = useState(false);
@@ -58,6 +64,11 @@ export default function CustomThumbnailCard({
       setProp(inferred.prop);
       setPose(inferred.pose);
       setEmotion(inferred.emotion);
+      setGender(inferred.gender);
+      setShowSecondPerson(inferred.showSecondPerson);
+      setSecondGender(inferred.secondGender);
+      setSecondPose(inferred.secondPose);
+      setSecondEmotion(inferred.secondEmotion);
     }
   }, [inferred, userTouchedStyle]);
 
@@ -85,6 +96,11 @@ export default function CustomThumbnailCard({
         prop,
         pose,
         emotion,
+        gender,
+        showSecondPerson,
+        secondGender,
+        secondPose,
+        secondEmotion,
         accentColor,
         scriptHint: script,
       });
@@ -102,7 +118,7 @@ export default function CustomThumbnailCard({
       };
     }
     return undefined;
-  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, accentColor, script]);
+  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, showSecondPerson, secondGender, secondPose, secondEmotion, accentColor, script]);
 
   function handleDownloadPng() {
     const canvas = canvasRef.current;
@@ -129,6 +145,11 @@ export default function CustomThumbnailCard({
     setProp(inferred.prop);
     setPose(inferred.pose);
     setEmotion(inferred.emotion);
+    setGender(inferred.gender);
+    setShowSecondPerson(inferred.showSecondPerson);
+    setSecondGender(inferred.secondGender);
+    setSecondPose(inferred.secondPose);
+    setSecondEmotion(inferred.secondEmotion);
     setAccentColor('#F4E34A');
   }
 
@@ -140,11 +161,30 @@ export default function CustomThumbnailCard({
     const po = ALLOWED_POSES[Math.floor(Math.random() * ALLOWED_POSES.length)];
     const em = ALLOWED_EMOTIONS[Math.floor(Math.random() * ALLOWED_EMOTIONS.length)];
     const ac = THUMBNAIL_ACCENTS[Math.floor(Math.random() * THUMBNAIL_ACCENTS.length)];
+    const two = v.id === 'duel' || v.id === 'split_vs' || Math.random() < 0.45;
     setVariant(v.id);
     setProp(p);
     setPose(po);
     setEmotion(em);
+    setShowSecondPerson(two);
+    if (two) {
+      setGender('boy');
+      setSecondGender('girl');
+    }
     setAccentColor(ac.hex);
+  }
+
+  function applyGirlHugsBoyPreset() {
+    setUserTouchedStyle(true);
+    setVariant('halo');
+    setShowSecondPerson(true);
+    setGender('boy');
+    setPose('hug');
+    setEmotion('happy');
+    setSecondGender('girl');
+    setSecondPose('hug');
+    setSecondEmotion('in_love');
+    setProp('heart');
   }
 
   return (
@@ -261,12 +301,136 @@ export default function CustomThumbnailCard({
             </div>
           </div>
 
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-2.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={showSecondPerson}
+                  data-testid="toggle-second-person"
+                  onClick={() => {
+                    setUserTouchedStyle(true);
+                    const next = !showSecondPerson;
+                    setShowSecondPerson(next);
+                    if (next && gender === 'neutral') setGender('boy');
+                    if (next && secondGender === 'neutral') setSecondGender('girl');
+                  }}
+                  className={`min-h-[34px] rounded-xl border px-2.5 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    showSecondPerson
+                      ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                      : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                  }`}
+                >
+                  <UserPlus className="h-3.5 w-3.5 shrink-0" />
+                  {showSecondPerson ? '2 personen (actief)' : '+ 2e persoon invoegen'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="preset-girl-hug-boy"
+                  onClick={applyGirlHugsBoyPreset}
+                  className="min-h-[34px] rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Heart className="h-3 w-3 shrink-0" />
+                  Meisje knuffelt jongen
+                </button>
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                <span>Geel:</span>
+                <select
+                  aria-label="Geslacht hoofdpersoon"
+                  value={gender}
+                  onChange={(e) => {
+                    setUserTouchedStyle(true);
+                    setGender(e.target.value as FigureGender);
+                  }}
+                  className="min-h-[30px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] text-slate-900 dark:text-white"
+                >
+                  <option value="boy">Jongen</option>
+                  <option value="girl">Meisje</option>
+                  <option value="neutral">Neutraal</option>
+                </select>
+              </label>
+            </div>
+
+            {showSecondPerson && (
+              <div
+                className={`grid gap-2 pt-1 border-t border-slate-200 dark:border-slate-700/70 ${
+                  compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'
+                }`}
+              >
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    2e persoon (wit)
+                  </span>
+                  <select
+                    aria-label="Geslacht tweede persoon"
+                    value={secondGender}
+                    onChange={(e) => {
+                      setUserTouchedStyle(true);
+                      setSecondGender(e.target.value as FigureGender);
+                    }}
+                    className="w-full min-h-[34px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="girl">Meisje</option>
+                    <option value="boy">Jongen</option>
+                    <option value="neutral">Neutraal</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Pose 2e persoon
+                  </span>
+                  <select
+                    aria-label="Pose tweede persoon"
+                    value={secondPose}
+                    onChange={(e) => {
+                      setUserTouchedStyle(true);
+                      setSecondPose(e.target.value as PoseName);
+                    }}
+                    className="w-full min-h-[34px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs text-slate-900 dark:text-white"
+                  >
+                    {ALLOWED_POSES.map((p) => (
+                      <option key={p} value={p}>
+                        {POSE_LABELS[p]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Emotie 2e persoon
+                  </span>
+                  <select
+                    aria-label="Emotie tweede persoon"
+                    value={secondEmotion}
+                    onChange={(e) => {
+                      setUserTouchedStyle(true);
+                      setSecondEmotion(e.target.value as BeatEmotion);
+                    }}
+                    className="w-full min-h-[34px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs text-slate-900 dark:text-white"
+                  >
+                    {ALLOWED_EMOTIONS.map((em) => (
+                      <option key={em} value={em}>
+                        {EMOTION_LABELS[em]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-2.5">
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                 Symbool ({ALLOWED_PROPS.length - 1})
               </span>
               <select
+                aria-label="Thumbnail symbool"
                 value={prop}
                 onChange={(e) => {
                   setUserTouchedStyle(true);
@@ -301,6 +465,37 @@ export default function CustomThumbnailCard({
                 ))}
               </select>
             </label>
+
+            <div className="col-span-2 grid grid-cols-3 gap-1.5" role="group" aria-label="Snelle iconen thumbnail">
+              {(
+                [
+                  { id: 'like', label: 'Like', icon: <ThumbsUp className="h-3 w-3 shrink-0" /> },
+                  { id: 'subscribe', label: 'Subscribe', icon: <Play className="h-3 w-3 shrink-0" /> },
+                  { id: 'heart', label: 'Hart', icon: <Heart className="h-3 w-3 shrink-0" /> },
+                ] as const
+              ).map((item) => {
+                const active = prop === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setUserTouchedStyle(true);
+                      setProp(item.id);
+                    }}
+                    className={`min-h-[30px] rounded-lg border px-2 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                      active
+                        ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
 
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">

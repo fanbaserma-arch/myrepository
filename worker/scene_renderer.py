@@ -158,6 +158,8 @@ ALLOWED_PROPS = (
     "moon",
     "phone",
     "check",
+    "like",
+    "subscribe",
 )
 
 ALLOWED_LIGHTINGS = (
@@ -300,7 +302,7 @@ _GIRL_CONTEXT_RE = re.compile(
     re.IGNORECASE,
 )
 _DATING_APPROACH_RE = re.compile(
-    r"\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt|verliefd|in\s+love)\b",
+    r"\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde|love|liken|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|someone|them|people)\s+like|get\s+someone\s+to\s+like|want\s+(?:her|someone)\s+to\s+like|if\s+(?:she|someone|they)\s+likes?|whether\s+(?:she|someone|they)\s+likes?|signs?\s+(?:she|someone)\s+likes?|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+her|get\s+the\s+girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b",
     re.IGNORECASE,
 )
 _DIALOGUE_PREFIX_RE = re.compile(
@@ -1806,59 +1808,93 @@ def _lerp_pose_geo(a: Dict[str, Any], b: Dict[str, Any], t: float) -> Dict[str, 
     return out
 
 
-def _draw_girl_skirt_hi(
+_GIRL_SIDE_VIEW_POSES = {
+    "walk_toward",
+    "walk_away",
+    "walk_and_punch",
+    "lean_in",
+    "hug",
+    "kiss",
+    "climb_stairs",
+    "turn_away",
+    "punch",
+    "door_slam",
+    "open_door",
+    "whisper",
+    "gossip_whisper",
+    "litter_trash",
+    "scroll_phone",
+    "cower_small",
+    "pull_strings",
+    "slump_sad",
+    "fall_shock",
+}
+
+
+def _draw_girl_dress_hi(
     bd: Any,
     xform_torso: Any,
     body_rgba: Tuple[int, int, int, int],
     sc: float,
+    is_side_view: bool,
+    dir_sign: int = 1,
 ) -> None:
     dark = (7, 8, 12, 255)
-    pts: List[Tuple[float, float]] = [xform_torso(-24.0, -140.0), xform_torso(24.0, -140.0)]
-    pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((24.0, -140.0), (46.0, -116.0), (48.0, -90.0), 10)[1:])
-    pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((48.0, -90.0), (0.0, -84.0), (-48.0, -90.0), 10)[1:])
-    pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-48.0, -90.0), (-46.0, -116.0), (-24.0, -140.0), 10)[1:])
-    bd.polygon(pts, fill=body_rgba, outline=dark)
-    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.4 * sc), dark)
-    fold_col = (7, 8, 12, 65)
-    _draw_thick_round_polyline(bd, [xform_torso(x, y) for x, y in _sample_quad_pts((-10.0, -135.0), (-14.0, -112.0), (-18.0, -87.0), 6)], max(1.2, 1.8 * sc), fold_col)
-    _draw_thick_round_segment(bd, xform_torso(0.0, -136.0), xform_torso(0.0, -85.0), max(1.2, 1.8 * sc), fold_col)
-    _draw_thick_round_polyline(bd, [xform_torso(x, y) for x, y in _sample_quad_pts((10.0, -135.0), (14.0, -112.0), (18.0, -87.0), 6)], max(1.2, 1.8 * sc), fold_col)
-
-
-def _draw_girl_back_hair_hi(
-    bd: Any,
-    xform_head: Any,
-    body_rgba: Tuple[int, int, int, int],
-    sc: float,
-    local_frame: int,
-) -> None:
-    sway = math.sin(local_frame * 0.12) * 2.8
-    dark = (7, 8, 12, 255)
-    pts: List[Tuple[float, float]] = [xform_head(-36.0, -276.0)]
-    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-36.0, -276.0), (-52.0, -238.0), (-44.0, -196.0 + sway), 10)[1:])
-    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-44.0, -196.0 + sway), (-22.0, -188.0 + sway), (0.0, -192.0 + sway), 8)[1:])
-    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((0.0, -192.0 + sway), (22.0, -188.0 + sway), (44.0, -196.0 - sway), 8)[1:])
-    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((44.0, -196.0 - sway), (52.0, -238.0), (36.0, -276.0), 10)[1:])
-    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((36.0, -276.0), (0.0, -308.0), (-36.0, -276.0), 10)[1:])
+    d = float(dir_sign)
+    if is_side_view:
+        pts: List[Tuple[float, float]] = [xform_torso(-12.0 * d, -214.0)]
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-12.0 * d, -214.0), (0.0, -218.0), (11.0 * d, -213.0), 8)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((11.0 * d, -213.0), (22.0 * d, -195.0), (13.0 * d, -162.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((13.0 * d, -162.0), (25.0 * d, -127.0), (39.0 * d, -92.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((39.0 * d, -92.0), (0.0, -86.0), (-36.0 * d, -92.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-36.0 * d, -92.0), (-24.0 * d, -127.0), (-14.0 * d, -162.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-14.0 * d, -162.0), (-17.0 * d, -189.0), (-12.0 * d, -214.0), 10)[1:])
+    else:
+        pts = [xform_torso(-19.0, -213.0), xform_torso(-12.5, -215.0)]
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-12.5, -215.0), (-10.0, -194.0), (0.0, -191.0), 8)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((0.0, -191.0), (10.0, -194.0), (12.5, -215.0), 8)[1:])
+        pts.append(xform_torso(19.0, -213.0))
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((19.0, -213.0), (18.5, -184.0), (14.5, -162.0), 8)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((14.5, -162.0), (29.0, -127.0), (42.0, -92.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((42.0, -92.0), (0.0, -86.0), (-42.0, -92.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-42.0, -92.0), (-29.0, -127.0), (-14.5, -162.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-14.5, -162.0), (-18.5, -184.0), (-19.0, -213.0), 8)[1:])
     bd.polygon(pts, fill=body_rgba)
     _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.4 * sc), dark)
 
 
-def _draw_girl_front_hair_hi(
+def _draw_girl_ponytail_hi(
     bd: Any,
     xform_head: Any,
     body_rgba: Tuple[int, int, int, int],
     sc: float,
     local_frame: int,
+    is_side_view: bool,
+    dir_sign: int = 1,
 ) -> None:
-    sway = math.sin(local_frame * 0.12) * 2.8
+    sway = math.sin(local_frame * 0.12) * (3.0 if is_side_view else 2.0)
     dark = (7, 8, 12, 255)
-    l_pts = [xform_head(x, y) for x, y in _sample_quad_pts((-32.0, -282.0), (-44.0, -252.0), (-37.0, -214.0 + sway), 10)]
-    r_pts = [xform_head(x, y) for x, y in _sample_quad_pts((32.0, -282.0), (44.0, -252.0), (37.0, -214.0 - sway), 10)]
-    _draw_thick_round_polyline(bd, l_pts, 11.0 * sc, body_rgba)
-    _draw_thick_round_polyline(bd, r_pts, 11.0 * sc, body_rgba)
-    _draw_thick_round_polyline(bd, [xform_head(x, y) for x, y in _sample_quad_pts((-27.0, -272.0), (-38.0, -250.0), (-31.0, -216.0 + sway), 8)], max(1.2, 2.0 * sc), dark)
-    _draw_thick_round_polyline(bd, [xform_head(x, y) for x, y in _sample_quad_pts((27.0, -272.0), (38.0, -250.0), (31.0, -216.0 - sway), 8)], max(1.2, 2.0 * sc), dark)
+    d = float(dir_sign)
+    if is_side_view:
+        pts: List[Tuple[float, float]] = [xform_head(-41.0 * d, -280.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.0 * d, -280.0), (-65.0 * d, -284.0), (-64.0 * d, -248.0), 10)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-64.0 * d, -248.0), (-65.0 * d, -225.0), (-90.0 * d, -216.0 + sway), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-90.0 * d, -216.0 + sway), (-74.0 * d, -217.0 + sway * 0.9), (-68.0 * d, -225.0 + sway * 0.8), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-68.0 * d, -225.0 + sway * 0.8), (-67.0 * d, -214.0 + sway), (-73.0 * d, -206.0 + sway), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-73.0 * d, -206.0 + sway), (-51.0 * d, -219.0 + sway * 0.5), (-49.0 * d, -248.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-49.0 * d, -248.0), (-48.0 * d, -262.0), (-41.5 * d, -267.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.5 * d, -267.0), (-43.5 * d, -274.0), (-41.0 * d, -280.0), 5)[1:])
+    else:
+        pts = [xform_head(-36.0, -282.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-36.0, -282.0), (-54.0, -279.0), (-53.0, -246.0), 10)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-53.0, -246.0), (-54.0, -226.0), (-74.0, -214.0 + sway), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-74.0, -214.0 + sway), (-61.0, -216.0 + sway * 0.9), (-56.0, -223.0 + sway * 0.8), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-56.0, -223.0 + sway * 0.8), (-56.0, -213.0 + sway), (-61.0, -206.0 + sway), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-61.0, -206.0 + sway), (-43.0, -219.0 + sway * 0.5), (-42.0, -246.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-42.0, -246.0), (-42.0, -261.0), (-38.0, -268.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-38.0, -268.0), (-39.5, -275.0), (-36.0, -282.0), 5)[1:])
+    bd.polygon(pts, fill=body_rgba)
+    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.2 * sc), dark)
 
 
 def _draw_yellow_scarf_hi(
@@ -1914,7 +1950,8 @@ def _render_figure_sprite(
     fx = sanitize_figure_fx(fig.get("fx"))
     # Hoofdpersoon ('a') is ALTIJD geel (#F4E34A), alle andere poppetjes ('b') zijn ALTIJD wit (#FFFFFF)
     is_main = fig.get("who") != "b"
-    is_girl = (not is_main) and fig.get("gender") == "girl"
+    is_girl = fig.get("gender") == "girl"
+    is_girl_side_view = is_girl and pose in _GIRL_SIDE_VIEW_POSES
     body_rgb = ACCENT_RGB if is_main else (255, 255, 255)
     body_rgba = (*body_rgb, 255)
     geo = geo_override if geo_override is not None else get_pose_geometry(pose, local_frame)
@@ -1954,7 +1991,13 @@ def _render_figure_sprite(
             bd.ellipse((cx - sr, cy - sr + bob, cx + sr, cy + sr + bob), outline=(*ACCENT_RGB, 255), width=max(2, int(round(10.0 * sc))))
             bd.polygon([(cx - 24 * sc, cy + 16 * sc + bob), (cx - 56 * sc, cy + 48 * sc + bob + sway), (cx - 40 * sc, cy + 54 * sc + bob + sway), (cx - 12 * sc, cy + 22 * sc + bob)], fill=(*ACCENT_RGB, 255))
         if is_girl:
-            bd.ellipse((cx - 42.0 * sc, cy - 34.0 * sc + bob, cx + 42.0 * sc, cy + 44.0 * sc + bob), fill=body_rgba, outline=(7, 8, 12, 255), width=max(1, int(round(2.0 * sc))))
+            hair_sway = math.sin(local_frame * 0.12) * 3.0
+            oh_pts = [(cx + x * sc, cy + y * sc + bob) for x, y in _sample_quad_pts((-26.0, -12.0), (-56.0, -2.0), (-62.0, 30.0 + hair_sway), 8)]
+            oh_pts.extend((cx + x * sc, cy + y * sc + bob) for x, y in _sample_quad_pts((-62.0, 30.0 + hair_sway), (-48.0, 22.0 + hair_sway), (-42.0, 16.0 + hair_sway), 5)[1:])
+            oh_pts.extend((cx + x * sc, cy + y * sc + bob) for x, y in _sample_quad_pts((-42.0, 16.0 + hair_sway), (-40.0, 28.0 + hair_sway), (-42.0, 38.0 + hair_sway), 5)[1:])
+            oh_pts.extend((cx + x * sc, cy + y * sc + bob) for x, y in _sample_quad_pts((-42.0, 38.0 + hair_sway), (-28.0, 20.0 + hair_sway), (-24.0, 6.0), 6)[1:])
+            bd.polygon(oh_pts, fill=body_rgba)
+            _draw_thick_round_polyline(bd, oh_pts + [oh_pts[0]], max(1.5, 3.0 * sc), (7, 8, 12, 255))
         # Head crown on top
         hr = 38.0 * sc
         bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=body_rgba)
@@ -2010,14 +2053,15 @@ def _render_figure_sprite(
         _draw_thick_round_polyline(
             bd,
             [to_px(hip_x, hip_y), to_px(knee_x, knee_y), to_px(clamped_fx, clamped_fy)],
-            21 * sc,
+            (17.0 if is_girl else 21.0) * sc,
             body_rgba,
         )
 
+    girl_leg_off = 6.0 if is_girl_side_view else 10.0
     lx2, ly2 = geo["leftLeg"][2], geo["leftLeg"][3]
     rx2, ry2 = geo["rightLeg"][2], geo["rightLeg"][3]
-    draw_articulated_leg(-13.0, lx2, ly2, "left")
-    draw_articulated_leg(13.0, rx2, ry2, "right")
+    draw_articulated_leg(-girl_leg_off if is_girl else -13.0, lx2, ly2, "left")
+    draw_articulated_leg(girl_leg_off if is_girl else 13.0, rx2, ry2, "right")
 
     def xform_torso(lx: float, ly: float) -> Tuple[float, float]:
         rx_pt, ry_pt = _rotate_pt(lx, ly, 0.0, -114.0, torso_rot)
@@ -2036,14 +2080,11 @@ def _render_figure_sprite(
                 pts_c.append(xform_torso(ccx + math.cos(ang) * rad, ccy + math.sin(ang) * rad))
         bd.polygon(pts_c, fill=body_rgba)
 
-    # Natuurlijke nek tussen romp en hoofd
-    draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
-    # Romp
-    draw_rounded_capsule(-29.0, -214.0, 58.0, 106.0, 28.0)
-    if is_girl:
-        _draw_girl_skirt_hi(bd, xform_torso, body_rgba, sc)
+    arm_w = 14.5 if is_girl else 17.0
+    eye_off = geo["eyeOffsetX"] if geo["eyeOffsetX"] is not None else partner_bias_x
+    girl_facing_dir = -1 if (is_girl_side_view and eye_off < -3.5) else 1
 
-    def draw_forearm_edges(arm: Tuple[float, ...], t_start: float, arm_w: float = 17.0, edge_w: float = 2.6) -> None:
+    def draw_forearm_edges(arm: Tuple[float, ...], t_start: float, edge_w: float = 2.6) -> None:
         ax1, ay1, ax2, ay2, ax3, ay3 = arm
         r = arm_w / 2.0 + edge_w * 0.45
         upper_pts: List[Tuple[float, float]] = []
@@ -2078,33 +2119,84 @@ def _render_figure_sprite(
     def draw_smooth_arm(arm: Tuple[float, ...], outline_forearm: bool, t_start: float = 0.42) -> None:
         ax1, ay1, ax2, ay2, ax3, ay3 = arm
         full_pts = [xform_torso(x, y) for x, y in _sample_quad_pts((ax1, ay1), (ax2, ay2), (ax3, ay3), 16)]
-        _draw_thick_round_polyline(bd, full_pts, 17 * sc, body_rgba)
+        _draw_thick_round_polyline(bd, full_pts, arm_w * sc, body_rgba)
         if outline_forearm:
             draw_forearm_edges(arm, t_start)
 
+    def draw_outlined_girl_arm(arm: Tuple[float, ...]) -> None:
+        pts_a = [xform_torso(x, y) for x, y in _sample_quad_pts((arm[0], arm[1]), (arm[2], arm[3]), (arm[4], arm[5]), 16)]
+        _draw_thick_round_polyline(bd, pts_a, (arm_w + 5.2) * sc, (7, 8, 12, 255))
+        draw_smooth_arm(arm, False)
+
     hand_in_front = pose in ("think", "facepalm", "whisper", "gossip_whisper", "salute", "wear_mask")
-    draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
-    draw_smooth_arm(geo["rightArm"], False if hand_in_front else bool(geo["outlineRightArm"]))
+    if is_girl:
+        if is_girl_side_view and not bool(geo["outlineLeftArm"]):
+            far_arm = (
+                4.0 * girl_facing_dir,
+                -197.0,
+                geo["leftArm"][2] * 0.5 + 8.0 * girl_facing_dir,
+                geo["leftArm"][3],
+                geo["leftArm"][4] * 0.72,
+                geo["leftArm"][5],
+            )
+            draw_smooth_arm(far_arm, False)
+        _draw_girl_dress_hi(bd, xform_torso, body_rgba, sc, is_girl_side_view, girl_facing_dir)
+        if is_girl_side_view:
+            if bool(geo["outlineLeftArm"]):
+                draw_outlined_girl_arm(geo["leftArm"])
+            shift_sx = (4.0 if abs(geo["rightArm"][4] - geo["rightArm"][0]) > 46.0 else 2.0) * girl_facing_dir
+            shift_ex = geo["rightArm"][2] * (0.82 if pose in ("hug", "point", "punch", "door_slam", "open_door") else 0.38)
+            shift_hx = geo["rightArm"][4] * (0.48 if pose in ("walk_toward", "walk_away", "walk_and_punch") else 1.0)
+            near_arm = (shift_sx, -197.0, shift_ex, geo["rightArm"][3], shift_hx, geo["rightArm"][5])
+            if not hand_in_front:
+                draw_outlined_girl_arm(near_arm)
+            else:
+                draw_smooth_arm(near_arm, False)
+        else:
+            front_left = (
+                -24.5,
+                -198.0,
+                geo["leftArm"][2] - 2.0 if geo["leftArm"][2] < -20.0 else geo["leftArm"][2],
+                geo["leftArm"][3],
+                geo["leftArm"][4],
+                geo["leftArm"][5],
+            )
+            front_right = (
+                24.5,
+                -198.0,
+                geo["rightArm"][2] + 2.0 if geo["rightArm"][2] > 20.0 else geo["rightArm"][2],
+                geo["rightArm"][3],
+                geo["rightArm"][4],
+                geo["rightArm"][5],
+            )
+            draw_outlined_girl_arm(front_left)
+            if not hand_in_front:
+                draw_outlined_girl_arm(front_right)
+            else:
+                draw_smooth_arm(front_right, False)
+    else:
+        # Natuurlijke nek tussen romp en hoofd
+        draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
+        # Romp (klassieke stickman voor jongen / neutraal)
+        draw_rounded_capsule(-29.0, -214.0, 58.0, 106.0, 28.0)
+        draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
+        draw_smooth_arm(geo["rightArm"], False if hand_in_front else bool(geo["outlineRightArm"]))
     # Stickmen hebben GEEN handen: nooit aparte handvormen tekenen
     if accessory == "yellow_scarf":
         _draw_yellow_scarf_hi(bd, xform_torso, sc, local_frame)
 
     hdx, hdy, hrot = geo["headDx"], geo["headDy"], geo["headRotate"]
-    eye_off = geo["eyeOffsetX"] if geo["eyeOffsetX"] is not None else partner_bias_x
 
     def xform_head(lx: float, ly: float) -> Tuple[float, float]:
         hrx, hry = _rotate_pt(lx, ly, 0.0, -254.0, hrot)
         return xform_torso(hrx + hdx, hry + hdy)
 
     if is_girl:
-        _draw_girl_back_hair_hi(bd, xform_head, body_rgba, sc, local_frame)
+        _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, is_girl_side_view, girl_facing_dir)
 
     hx, hy = xform_head(0.0, -262.0)
     hr = 37.0 * sc
     bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=body_rgba)
-
-    if is_girl:
-        _draw_girl_front_hair_hi(bd, xform_head, body_rgba, sc, local_frame)
 
     _draw_facial_features(
         bd,
@@ -2142,7 +2234,7 @@ def _render_figure_sprite(
             qx = mt * mt * ax1 + 2.0 * mt * t * ax2 + t * t * ax3
             qy = mt * mt * ay1 + 2.0 * mt * t * ay2 + t * t * ay3
             chin_pts.append(xform_torso(qx, qy))
-        _draw_thick_round_polyline(bd, chin_pts, 17 * sc, body_rgba)
+        _draw_thick_round_polyline(bd, chin_pts, arm_w * sc, body_rgba)
         draw_forearm_edges(geo["rightArm"], 0.54)
 
     _draw_figure_fx_hi(bd, fx, xform_head, sc, local_frame)
@@ -2390,7 +2482,8 @@ class FastStageRenderer:
         if cached is not None:
             return cached
 
-        out_size = max(64, int(round(136 * target_scale)))
+        base_px = 168 if kind in ("like", "subscribe") else 136
+        out_size = max(64, int(round(base_px * target_scale)))
         ss = 2
         hi_size = out_size * ss
         sc = target_scale * ss
@@ -2403,9 +2496,10 @@ class FastStageRenderer:
         hi = Image.new("RGBA", (hi_size, hi_size), (0, 0, 0, 0))
         dr = ImageDraw.Draw(hi)
 
-        # Subtiele warme halo en zachte vulling
-        halo_r = 46.0 * sc
-        dr.ellipse((ox - halo_r, oy - halo_r, ox + halo_r, oy + halo_r), fill=(*ACCENT_RGB, 18))
+        # Subtiele warme halo en zachte vulling (geen cirkel achter Like/Subscribe-knop)
+        if kind not in ("like", "subscribe"):
+            halo_r = 46.0 * sc
+            dr.ellipse((ox - halo_r, oy - halo_r, ox + halo_r, oy + halo_r), fill=(*ACCENT_RGB, 18))
 
         stroke = (*ACCENT_RGB, 255)
         soft_fill = (*ACCENT_RGB, 22)
@@ -2700,6 +2794,29 @@ class FastStageRenderer:
             r_ck = 28.0 * sc
             dr.ellipse((ox - r_ck, oy - r_ck, ox + r_ck, oy + r_ck), fill=soft_fill, outline=stroke, width=max(1, int(round(sw))))
             _draw_thick_round_polyline(dr, [p(-12, 1), p(-3, 11), p(14, -10)], 6.2 * sc, stroke)
+        elif kind == "like":
+            px0, py0 = p(-48, -23)
+            px1, py1 = p(48, 23)
+            dr.rounded_rectangle((px0, py0, px1, py1), radius=23 * sc, fill=(*ACCENT_RGB, 56), outline=stroke, width=max(1, int(round(4.2 * sc))))
+            cx0, cy0 = p(-35, -2)
+            cx1, cy1 = p(-26.5, 14)
+            dr.rounded_rectangle((cx0, cy0, cx1, cy1), radius=2.5 * sc, fill=stroke)
+            thumb_poly = [
+                p(-24, -2), p(-17, -14), p(-12, -16), p(-12, -4),
+                p(-3, -4), p(-1, 0), p(-3.5, 12), p(-8, 14), p(-23, 14),
+            ]
+            dr.polygon(thumb_poly, fill=stroke)
+            fnt_like = self._get_font(max(11, int(round(15 * sc))))
+            tx, ty = p(19, 1)
+            dr.text((tx, ty), "LIKE", fill=(255, 255, 255, 255), font=fnt_like, anchor="mm")
+        elif kind == "subscribe":
+            px0, py0 = p(-66, -23)
+            px1, py1 = p(66, 23)
+            dr.rounded_rectangle((px0, py0, px1, py1), radius=23 * sc, fill=(*ACCENT_RGB, 255), outline=(7, 8, 12, 255), width=max(1, int(round(3.2 * sc))))
+            dr.polygon([p(-51, -7.5), p(-51, 7.5), p(-39, 0)], fill=(7, 8, 12, 255))
+            fnt_sub = self._get_font(max(11, int(round(15 * sc))))
+            tx, ty = p(10, 1)
+            dr.text((tx, ty), "SUBSCRIBE", fill=(7, 8, 12, 255), font=fnt_sub, anchor="mm")
 
         sprite = hi.resize((out_size, out_size), Image.Resampling.BILINEAR)
         self._prop_base_cache[cache_key] = sprite
@@ -3597,6 +3714,9 @@ class FastStageRenderer:
         beat_idx, beat, local_frame = find_beat_at_frame(self.items, frame_idx)
         beat_item = self.items[beat_idx] if self.items else None
         beat_dur_frames = max(1, (beat_item["end_frame"] - beat_item["start_frame"])) if beat_item else 60
+        sc = beat.get("sectionCard")
+        if isinstance(sc, dict) and str(sc.get("title") or "").strip():
+            return self._render_section_card_rgb_bytes(sc, local_frame, beat_dur_frames)
         raw_figs = list(beat.get("figures") or [])
         if len(raw_figs) == 1:
             f0 = dict(raw_figs[0])
@@ -3983,8 +4103,8 @@ class FastStageRenderer:
             no_slide = is_first_beat or prev_fig is not None or is_hug_pair or is_kiss_pair or is_approach_pair or is_walk_punch_pair or pose == "climb_stairs"
             slide_off = 0.0 if no_slide else (1.0 - slide_p) * 56.0 * sdir
             fig_for_sprite = dict(fig)
-            if who_id == "b" and not fig_for_sprite.get("gender") and beat_girl_ctx:
-                fig_for_sprite["gender"] = "girl"
+            if not fig_for_sprite.get("gender") and beat_girl_ctx:
+                fig_for_sprite["gender"] = "girl" if who_id == "b" else "boy"
             explicit_fx = sanitize_figure_fx(fig.get("fx"))
             if has_explicit_speech:
                 if is_dlg_speaker:
@@ -4092,6 +4212,131 @@ class FastStageRenderer:
         out_i16 = ((frame_u8.astype(np.uint16) * self.vig_fp) >> 8).astype(np.int16) + self.grain_i16
         out_u8 = np.clip(out_i16, 0, 255).astype(np.uint8)
         return out_u8.tobytes()
+
+    def _render_section_card_rgb_bytes(self, card: Dict[str, Any], local_frame: int, total_frames: int) -> bytes:
+        import numpy as np
+        from PIL import Image, ImageDraw
+
+        def _ease_out_cubic(t: float) -> float:
+            c = max(0.0, min(1.0, t))
+            return 1.0 - (1.0 - c) ** 3
+
+        def _ease_out_back(t: float) -> float:
+            c = max(0.0, min(1.0, t))
+            c1 = 1.6
+            c3 = c1 + 1.0
+            return 1.0 + c3 * ((c - 1.0) ** 3) + c1 * ((c - 1.0) ** 2)
+
+        def _wrap(text: str, max_chars: int) -> List[str]:
+            words = str(text or "").upper().strip().split()
+            if not words:
+                return []
+            lines: List[str] = []
+            cur = ""
+            for w in words:
+                if not cur:
+                    cur = w
+                elif len(cur) + 1 + len(w) <= max_chars:
+                    cur = f"{cur} {w}"
+                else:
+                    lines.append(cur)
+                    cur = w
+            if cur:
+                lines.append(cur)
+            if len(lines) >= 2 and len(lines[-1]) <= 6 and len(lines[-2].split()) >= 3:
+                pw = lines[-2].split()
+                moved = pw.pop()
+                cand_last = f"{moved} {lines[-1]}"
+                if len(cand_last) <= max_chars + 3:
+                    lines[-2] = " ".join(pw)
+                    lines[-1] = cand_last
+            return lines[:3]
+
+        safe_total = max(12, total_frames)
+        f = max(0, local_frame)
+        enter_t = _ease_out_cubic(f / 8.0)
+        pop_t = _ease_out_back(f / 11.0)
+        line_t = _ease_out_cubic((f - 3) / 10.0)
+        title_t = _ease_out_cubic((f - 5) / 9.0)
+        fade_out_f = min(6, max(3, safe_total // 6))
+        rem = safe_total - 1 - f
+        out_op = _ease_out_cubic(max(0.0, rem) / float(fade_out_f)) if rem < fade_out_f else 1.0
+        opacity = enter_t * out_op
+        num_scale = 0.72 + pop_t * 0.28
+        title_op = title_t * out_op
+        title_off_y = (1.0 - title_t) * 24.0
+
+        img = Image.new("RGB", (self.width, self.height), (0, 0, 0))
+        dr = ImageDraw.Draw(img, "RGBA")
+        center_y = int(round(self.height * (0.45 if self.is_vertical else 0.47)))
+        num_str = str(card.get("number") or "").strip()
+        title_lines = _wrap(str(card.get("title") or ""), 19 if self.is_vertical else 28)
+
+        # Subtiele gouden radiale glow achter het gele stapnummer
+        glow_cy = center_y - (40 if num_str else 0)
+        glow_r = int(round((430 if self.is_vertical else 380) * (0.85 + enter_t * 0.15)))
+        for step in range(4, 0, -1):
+            frac = step / 4.0
+            rr = int(glow_r * frac)
+            ga = int(round(46 * (1.0 - frac * 0.72) * opacity))
+            if ga > 0:
+                dr.ellipse((self.width // 2 - rr, glow_cy - rr, self.width // 2 + rr, glow_cy + rr), fill=(244, 227, 74, ga))
+
+        if num_str:
+            num_px = max(32, int(round((320 if self.is_vertical else 270) * num_scale)))
+            num_font = self._get_font(num_px)
+            num_y = center_y - (140 if self.is_vertical else 120)
+            dr.text(
+                (self.width // 2, num_y),
+                num_str,
+                font=num_font,
+                fill=(244, 227, 74, int(round(255 * opacity))),
+                anchor="mm",
+            )
+            bar_w = int(round((210 if self.is_vertical else 220) * line_t))
+            bar_y = center_y + (44 if self.is_vertical else 38)
+            if bar_w > 4:
+                dr.rounded_rectangle(
+                    (self.width // 2 - bar_w // 2, bar_y - 4, self.width // 2 + bar_w // 2, bar_y + 4),
+                    radius=4,
+                    fill=(244, 227, 74, int(round(255 * opacity))),
+                )
+            t_px = (58 if len(title_lines) >= 3 else 66 if len(title_lines) == 2 else 74) if self.is_vertical else (62 if len(title_lines) >= 2 else 74)
+            t_font = self._get_font(t_px)
+            t_lh = int(round(t_px * 1.16))
+            t_start_y = bar_y + (84 if self.is_vertical else 74) + int(round(title_off_y))
+            for i, ln in enumerate(title_lines):
+                dr.text(
+                    (self.width // 2, t_start_y + i * t_lh),
+                    ln,
+                    font=t_font,
+                    fill=(255, 255, 255, int(round(255 * title_op))),
+                    anchor="mm",
+                )
+        else:
+            t_px = 96 if self.is_vertical else 92
+            t_font = self._get_font(t_px)
+            t_lh = int(round(t_px * 1.16))
+            block_h = max(1, len(title_lines)) * t_lh
+            bar_w = int(round((140 if self.is_vertical else 160) * line_t))
+            if bar_w > 4:
+                for by in (center_y - block_h // 2 - 48, center_y + block_h // 2 + 48):
+                    dr.rounded_rectangle(
+                        (self.width // 2 - bar_w // 2, by - 3, self.width // 2 + bar_w // 2, by + 3),
+                        radius=3,
+                        fill=(244, 227, 74, int(round(255 * opacity))),
+                    )
+            for i, ln in enumerate(title_lines):
+                y_off = int(round((i - (len(title_lines) - 1) / 2.0) * t_lh + title_off_y * 0.6))
+                dr.text(
+                    (self.width // 2, center_y + y_off),
+                    ln,
+                    font=t_font,
+                    fill=(244, 227, 74, int(round(255 * title_op))),
+                    anchor="mm",
+                )
+
+        return np.asarray(img, dtype=np.uint8).tobytes()
 
     def _draw_negation_cross_onto(self, frame_u8: Any, current_sec: float) -> None:
         state = evaluate_negation_cross_state(self.negation_cues, current_sec)

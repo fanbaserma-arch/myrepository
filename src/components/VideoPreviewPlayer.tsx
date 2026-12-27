@@ -124,6 +124,9 @@ export default function VideoPreviewPlayer({
 
   // 3–5 woorden tegelijk in beeld: gesproken woord exact synchroon geel (#F4E34A), andere woorden wit (#FFFFFF), zwarte rand
   const activeCaptionChunk = useMemo(() => {
+    if (active?.item.beat.sectionCard) {
+      return null;
+    }
     if (whisperWords.length > 0) {
       return findActiveCaptionChunk(whisperWords, currentSec, 5);
     }

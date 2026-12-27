@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ALLOWED_CAMERAS, ALLOWED_EMOTIONS, ALLOWED_FIGURE_FX, ALLOWED_LIGHTINGS, ALLOWED_POSES, ALLOWED_PROPS } from './types';
 import { detectMusicMood, MUSIC_MOOD_OPTIONS } from './music';
-import { splitScriptToBeats } from './timeline';
+import { splitScriptToBeats, validateSceneStoryboard } from './timeline';
+import { buildUnspokenStandardPackage } from './unspokenStandard';
 import {
   computeContrastRatio,
   getThumbnailDimensions,
@@ -18,7 +19,7 @@ test('catalog exposes maximized poses, symbols, lightings, thumbnail styles, and
   assert.equal(ALLOWED_EMOTIONS.length, 15, `expected 15 emotions, got ${ALLOWED_EMOTIONS.length}`);
   assert.equal(ALLOWED_CAMERAS.length, 5, `expected 5 cameras, got ${ALLOWED_CAMERAS.length}`);
   assert.equal(ALLOWED_FIGURE_FX.length, 11, `expected 11 figure FX, got ${ALLOWED_FIGURE_FX.length}`);
-  assert.equal(ALLOWED_PROPS.filter((p) => p !== 'none').length, 35, 'expected 35 visible symbols');
+  assert.equal(ALLOWED_PROPS.filter((p) => p !== 'none').length, 37, 'expected 37 visible symbols');
   assert.equal(ALLOWED_LIGHTINGS.length, 6, `expected 6 lightings, got ${ALLOWED_LIGHTINGS.length}`);
   assert.equal(THUMBNAIL_VARIANTS.length, 10, `expected 10 thumbnail styles, got ${THUMBNAIL_VARIANTS.length}`);
   assert.deepEqual(
@@ -65,6 +66,13 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
   assert.equal(hug.pose, 'hug');
   assert.equal(hug.prop, 'heart');
 
+  const girlHugBoy = inferThumbnailDefaults('Een meisje die de jongen een knuffel geeft');
+  assert.equal(girlHugBoy.showSecondPerson, true);
+  assert.equal(girlHugBoy.gender, 'boy');
+  assert.equal(girlHugBoy.secondGender, 'girl');
+  assert.equal(girlHugBoy.pose, 'hug');
+  assert.equal(girlHugBoy.secondPose, 'hug');
+
   const fist = inferThumbnailDefaults('Waarom ruzie soms op de vuist gaat');
   assert.equal(fist.variant, 'split_vs');
   assert.equal(fist.pose, 'punch');
@@ -78,6 +86,66 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
   const broken = inferThumbnailDefaults('Na een pijnlijke breuk opnieuw beginnen');
   assert.equal(broken.prop, 'broken_heart');
   assert.equal(broken.pose, 'facepalm');
+
+  const sub = inferThumbnailDefaults('Don’t forget to subscribe');
+  assert.equal(sub.prop, 'subscribe');
+
+  const likeBtn = inferThumbnailDefaults('Hit the like button now');
+  assert.equal(likeBtn.prop, 'like');
+
+  // Romantic / like / love topics ALWAYS default to boy (yellow) + girl (white)
+  const loveDef = inferThumbnailDefaults('How to make someone like you');
+  assert.equal(loveDef.showSecondPerson, true);
+  assert.equal(loveDef.gender, 'boy');
+  assert.equal(loveDef.secondGender, 'girl');
+
+  const loveBeats = splitScriptToBeats(
+    'Als je iemand leuk vindt, blijf rustig ademhalen. Observeer het moment. Zet dan een kleine stap vooruit.',
+  );
+  for (const lb of loveBeats) {
+    const aFig = lb.figures.find((f) => f.who === 'a');
+    const bFig = lb.figures.find((f) => f.who === 'b');
+    assert.equal(aFig?.gender, 'boy');
+    if (bFig) {
+      assert.equal(bFig.gender, 'girl');
+      assert.equal(aFig?.at, 'left');
+      assert.equal(bFig?.at, 'right');
+    }
+  }
+
+  const pkg = buildUnspokenStandardPackage({
+    topicOrTitle: 'How to make a girl like you',
+    lockedVoice: 'en-US-AndrewMultilingualNeural',
+    language: 'en',
+  });
+  const pairBeat = pkg.beats.find((b) => b.figures.length === 2);
+  assert.ok(pairBeat, 'expected paired beat in liefde package');
+  assert.equal(pairBeat?.figures.find((f) => f.who === 'a')?.gender, 'boy');
+  assert.equal(pairBeat?.figures.find((f) => f.who === 'b')?.gender, 'girl');
+
+  const likeScene = validateSceneStoryboard(
+    {
+      say: 'Tap like if you noticed this.',
+      title: 'HIT LIKE NOW',
+      prop: 'like',
+      figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'happy' }],
+    },
+    0,
+    'snel',
+  );
+  assert.equal(likeScene.ok, true, `unexpected like validation issues: ${likeScene.issues.join('; ')}`);
+
+  const subScene = validateSceneStoryboard(
+    {
+      say: 'Keep watching every week.',
+      title: 'JOIN THE CHANNEL',
+      prop: 'subscribe',
+      figures: [{ who: 'a', pose: 'point', at: 'center', emotion: 'confident' }],
+    },
+    0,
+    'snel',
+  );
+  assert.equal(subScene.ok, true, `unexpected subscribe validation issues: ${subScene.issues.join('; ')}`);
 });
 
 test('wrapThumbnailTitle preserves EVERY word of long Dutch titles with zero truncation', () => {

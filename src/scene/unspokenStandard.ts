@@ -999,14 +999,14 @@ function buildChoreographyStep(
     Array<{ prop: BeatProp; lighting: SceneLighting; figures: BeatFigure[]; arrow?: { from: 'a' | 'b'; to: 'a' | 'b' } }>
   > = {
     liefde: [
-      { prop: 'broken_heart', lighting: 'spotlight', figures: [{ who: 'a', pose: 'lean_in', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'step_back', at: 'right', emotion: 'neutral' }] },
-      { prop: 'question', lighting: 'dual_spot', figures: [{ who: 'a', pose: 'think', at: 'left', emotion: 'curious' }, { who: 'b', pose: 'arms_crossed', at: 'right', emotion: 'tense' }], arrow: { from: 'a', to: 'b' } },
-      { prop: 'phone', lighting: 'dramatic', figures: [{ who: 'a', pose: 'facepalm', at: 'center', emotion: 'tense' }] },
-      { prop: 'warning', lighting: 'spotlight', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'walk_away', at: 'right', emotion: 'tense' }] },
-      { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious' }] },
-      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }], arrow: { from: 'b', to: 'a' } },
-      { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'happy' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'happy' }] },
-      { prop: 'magnet', lighting: 'halo', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'wave', at: 'right', emotion: 'happy' }] },
+      { prop: 'broken_heart', lighting: 'spotlight', figures: [{ who: 'a', pose: 'lean_in', at: 'left', emotion: 'tense', gender: 'boy' }, { who: 'b', pose: 'step_back', at: 'right', emotion: 'neutral', gender: 'girl' }] },
+      { prop: 'question', lighting: 'dual_spot', figures: [{ who: 'a', pose: 'think', at: 'left', emotion: 'curious', gender: 'boy' }, { who: 'b', pose: 'arms_crossed', at: 'right', emotion: 'tense', gender: 'girl' }], arrow: { from: 'a', to: 'b' } },
+      { prop: 'phone', lighting: 'dramatic', figures: [{ who: 'a', pose: 'facepalm', at: 'center', emotion: 'tense', gender: 'boy' }] },
+      { prop: 'warning', lighting: 'spotlight', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'tense', gender: 'boy' }, { who: 'b', pose: 'walk_away', at: 'right', emotion: 'tense', gender: 'girl' }] },
+      { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', gender: 'girl' }] },
+      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident', gender: 'girl' }], arrow: { from: 'b', to: 'a' } },
+      { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'happy', gender: 'boy' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'happy', gender: 'girl' }] },
+      { prop: 'magnet', lighting: 'halo', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'wave', at: 'right', emotion: 'happy', gender: 'girl' }] },
     ],
     gesprek: [
       { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'talk', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'check_watch', at: 'right', emotion: 'neutral' }] },
@@ -1324,10 +1324,24 @@ export function buildUnspokenStandardPackage(params: {
         if (!chunkText) continue;
         const choreo = buildChoreographyStep(theme, stepCursor, sec.section);
         const mentionsOthers = /\b(people|they|them|their|others|someone|he|she|her|him|room|mensen|ander|anderen|iemand|zij|ze|hij)\b/i.test(chunkText);
-        const figs = choreo.figures.map((f) => ({ ...f, isMain: f.who === 'a' }));
+        const isRomanticPack = theme === 'liefde' || /\b(like\s+you|make\s+.*\s+like|leuk\s+vind|liken|liefde|love|crush|flirt|dating|girl|meisje|attract|knuffel|hug)\b/i.test(`${rawTitle} ${chunkText}`);
+        const figs: BeatFigure[] = choreo.figures.map((f) => ({
+          ...f,
+          isMain: f.who === 'a',
+          ...(isRomanticPack && (!f.gender || f.gender === 'neutral')
+            ? { gender: (f.who === 'b' ? 'girl' : 'boy') as 'boy' | 'girl' }
+            : {}),
+        }));
         if (mentionsOthers && figs.length < 2) {
           figs[0].at = 'left';
-          figs.push({ who: 'b', pose: 'listen', at: 'right', emotion: 'curious', isMain: false });
+          figs.push({
+            who: 'b',
+            pose: 'listen',
+            at: 'right',
+            emotion: 'curious',
+            isMain: false,
+            ...(isRomanticPack ? { gender: 'girl' as const } : {}),
+          });
         }
         const isSpokenExact = sec.section === 'alternative' && /["“”]/.test(chunkText);
         if (isSpokenExact) {

@@ -41,6 +41,11 @@ export interface ThumbnailRenderOptions {
   prop?: BeatProp;
   pose?: PoseName;
   emotion?: BeatEmotion;
+  gender?: FigureGender;
+  showSecondPerson?: boolean;
+  secondGender?: FigureGender;
+  secondPose?: PoseName;
+  secondEmotion?: BeatEmotion;
   accentColor?: string;
   scriptHint?: string;
 }
@@ -55,6 +60,11 @@ export interface ThumbnailDefaults {
   prop: BeatProp;
   pose: PoseName;
   emotion: BeatEmotion;
+  gender: FigureGender;
+  showSecondPerson: boolean;
+  secondGender: FigureGender;
+  secondPose: PoseName;
+  secondEmotion: BeatEmotion;
 }
 
 export interface WrappedThumbnailTitle {
@@ -156,6 +166,8 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
   let pose: PoseName = 'point';
   let variant: ThumbnailVariant = 'spotlight';
 
+  const isRomanticTopic = GIRL_KEYWORD_RE.test(text) || DATING_APPROACH_RE.test(text);
+
   if (/(knuffel|kus|zoen|hug|kiss|romant)/.test(text)) {
     variant = 'halo';
   } else if (/(trap|groei|niveau|stairs|climb|level up)/.test(text)) {
@@ -229,6 +241,12 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
   } else if (/(applaus|clap)/.test(text)) {
     prop = 'star';
     pose = 'clap';
+  } else if (/(subscribe|abonneer|abonneren|sub button)/.test(title.toLowerCase())) {
+    prop = 'subscribe';
+    pose = 'point';
+  } else if (/(like button|like[- ]knop|duim omhoog|thumbs? up)/.test(title.toLowerCase())) {
+    prop = 'like';
+    pose = 'nod';
   } else if (/(saluut|salute|honor)/.test(text)) {
     prop = 'crown';
     pose = 'salute';
@@ -316,7 +334,32 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
   }
 
   const emotion = defaultEmotionForPose(pose);
-  return { variant, prop, pose, emotion };
+  const showSecondPerson =
+    isRomanticTopic || variant === 'duel' || variant === 'split_vs';
+  const gender: FigureGender = isRomanticTopic ? 'boy' : 'neutral';
+  const secondGender: FigureGender = isRomanticTopic ? 'girl' : 'neutral';
+  const secondPose: PoseName =
+    pose === 'hug' || pose === 'kiss'
+      ? pose
+      : isRomanticTopic
+        ? 'hug'
+        : pose === 'arms_crossed'
+          ? 'point'
+          : pose === 'argue'
+            ? 'argue'
+            : 'listen';
+  const secondEmotion = isRomanticTopic ? 'in_love' : defaultEmotionForPose(secondPose);
+  return {
+    variant,
+    prop,
+    pose,
+    emotion,
+    gender,
+    showSecondPerson,
+    secondGender,
+    secondPose,
+    secondEmotion,
+  };
 }
 
 function greedyWrapWords(words: string[], maxChars: number): string[] {
@@ -511,23 +554,37 @@ function drawPropBadge(
   ringRadius: number,
   isVertical: boolean,
   accentColor: string = STAGE_ACCENT,
+  canvasWidth?: number,
 ): void {
   if (prop === 'none') return;
-  ctx.save();
-  ctx.fillStyle = hexToRgba(accentColor, 0.13);
-  ctx.strokeStyle = hexToRgba(accentColor, 0.46);
-  ctx.lineWidth = isVertical ? 5 : 4;
-  ctx.beginPath();
-  ctx.arc(propX, propY, ringRadius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
+  const isButtonPill = prop === 'like' || prop === 'subscribe';
+  const effScale = isButtonPill
+    ? Math.min(propScale, prop === 'subscribe' ? (isVertical ? 1.85 : 1.95) : (isVertical ? 2.0 : 2.1))
+    : propScale;
+  let safeX = propX;
+  if (canvasWidth && isButtonPill) {
+    const halfPillW = (prop === 'subscribe' ? 68 : 50) * effScale;
+    const edgeMargin = isVertical ? 40 : 48;
+    safeX = Math.max(halfPillW + edgeMargin, Math.min(canvasWidth - halfPillW - edgeMargin, propX));
+  }
+
+  if (!isButtonPill) {
+    ctx.save();
+    ctx.fillStyle = hexToRgba(accentColor, 0.13);
+    ctx.strokeStyle = hexToRgba(accentColor, 0.46);
+    ctx.lineWidth = isVertical ? 5 : 4;
+    ctx.beginPath();
+    ctx.arc(safeX, propY, ringRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 
   drawCanvasProp(ctx, {
     kind: prop,
-    x: propX,
+    x: safeX,
     y: propY,
-    scale: propScale,
+    scale: effScale,
     opacity: 1,
   }, accentColor);
 }
@@ -547,6 +604,16 @@ export function renderCustomThumbnail(
   const prop = options.prop ?? inferred.prop;
   const pose = options.pose ?? inferred.pose;
   const emotion = options.emotion ?? defaultEmotionForPose(pose);
+  const isGirlTopic =
+    GIRL_KEYWORD_RE.test(options.title) ||
+    DATING_APPROACH_RE.test(options.title) ||
+    (options.scriptHint ? GIRL_KEYWORD_RE.test(options.scriptHint) || DATING_APPROACH_RE.test(options.scriptHint) : false);
+  const primaryGender: FigureGender = options.gender ?? (isGirlTopic ? 'boy' : inferred.gender);
+  const showSecond = options.showSecondPerson ?? (variant === 'duel' || variant === 'split_vs' || inferred.showSecondPerson);
+  const secondGender: FigureGender = options.secondGender ?? (isGirlTopic ? 'girl' : inferred.secondGender);
+  const secondPose: PoseName = options.secondPose ?? inferred.secondPose;
+  const secondEmotion: BeatEmotion = options.secondEmotion ?? defaultEmotionForPose(secondPose);
+  const isPairClose = showSecond && (pose === 'hug' || pose === 'kiss' || secondPose === 'hug' || secondPose === 'kiss');
   const rawAccent = (options.accentColor || STAGE_ACCENT).toUpperCase();
   const accent = rawAccent === '#FFFFFF' ? '#FFFFFF' : STAGE_ACCENT;
   const wrapped = wrapThumbnailTitle(options.title, options.format, variant);
@@ -778,58 +845,98 @@ export function renderCustomThumbnail(
     ctx.restore();
   }
 
+  // Helper to draw either a single protagonist or a coordinated boy+girl / two-person pair
+  const drawPairOnStage = (
+    centerX: number,
+    baseY: number,
+    scaleVal: number,
+    spreadPx: number,
+  ): void => {
+    const close = pose === 'hug' || pose === 'kiss' || secondPose === 'hug' || secondPose === 'kiss';
+    const isPunch = pose === 'punch' || pose === 'walk_and_punch';
+    const effSpread = close
+      ? (isVertical ? 76 : 66)
+      : isPunch
+        ? (isVertical ? 168 : 175)
+        : spreadPx;
+    const lx = centerX - effSpread;
+    const rx = centerX + effSpread;
+    const sFace: 1 | -1 = close || poseShouldMirrorOnRight(secondPose) ? -1 : 1;
+    const effectivePrimaryPose: PoseName =
+      secondPose === 'hug' && (pose === 'point' || pose === 'idle' || pose === 'explain')
+        ? 'hug'
+        : secondPose === 'kiss' && (pose === 'point' || pose === 'idle' || pose === 'explain')
+          ? 'kiss'
+          : pose;
+    const framePose = close ? 28 : isPunch ? 18 : 22;
+    drawStaticFigure(ctx, effectivePrimaryPose, emotion, lx, baseY, scaleVal, 1, 4.2, framePose, true, primaryGender);
+    drawStaticFigure(
+      ctx,
+      secondPose,
+      secondEmotion,
+      rx,
+      baseY,
+      scaleVal,
+      sFace,
+      sFace === -1 ? 4.2 : -4.2,
+      framePose,
+      false,
+      secondGender,
+    );
+    if (close || emotion === 'in_love' || secondEmotion === 'in_love') {
+      drawFigureFx(ctx, 'love_hearts', centerX, baseY - (isVertical ? 44 : 32), scaleVal * 0.94, 1, framePose);
+    }
+  };
+
   // Characters & props per style
   if (variant === 'duel' || variant === 'split_vs') {
-    const isCloseCouple = pose === 'hug' || pose === 'kiss';
+    const isCloseCouple = isPairClose;
     const isPunchPose = pose === 'punch' || pose === 'walk_and_punch';
     const leftX = isCloseCouple
-      ? width * 0.5 - (isVertical ? 100 : 88)
+      ? width * 0.5 - (isVertical ? 76 : 66)
       : isPunchPose
         ? width * 0.5 - (isVertical ? 175 : 185)
         : isVertical
           ? width * 0.27
           : width * 0.28;
     const rightX = isCloseCouple
-      ? width * 0.5 + (isVertical ? 100 : 88)
+      ? width * 0.5 + (isVertical ? 76 : 66)
       : isPunchPose
         ? width * 0.5 + (isVertical ? 175 : 185)
         : isVertical
           ? width * 0.73
           : width * 0.72;
     const figScale = isVertical ? 1.88 : 1.52;
-    const secondPose: PoseName = isCloseCouple
-      ? pose
-      : pose === 'arms_crossed'
-        ? 'point'
-        : pose === 'argue'
-          ? 'argue'
-          : pose === 'walk_toward'
-            ? 'walk_toward'
-            : 'step_back';
-    const secondEmotion: BeatEmotion = defaultEmotionForPose(secondPose);
-    const secondFacing: 1 | -1 = poseShouldMirrorOnRight(secondPose) ? -1 : 1;
+    const secondFacing: 1 | -1 = isCloseCouple || poseShouldMirrorOnRight(secondPose) ? -1 : 1;
+    const effectivePrimaryPose: PoseName =
+      showSecond && secondPose === 'hug' && (pose === 'point' || pose === 'idle' || pose === 'explain')
+        ? 'hug'
+        : showSecond && secondPose === 'kiss' && (pose === 'point' || pose === 'idle' || pose === 'explain')
+          ? 'kiss'
+          : pose;
+    const framePose = isCloseCouple ? 28 : isPunchPose ? 18 : 22;
 
-    const isGirlTopic =
-      GIRL_KEYWORD_RE.test(options.title) ||
-      DATING_APPROACH_RE.test(options.title) ||
-      (options.scriptHint ? GIRL_KEYWORD_RE.test(options.scriptHint) || DATING_APPROACH_RE.test(options.scriptHint) : false);
+    drawStaticFigure(ctx, effectivePrimaryPose, emotion, leftX, floorY, figScale, 1, 4.2, framePose, true, primaryGender);
+    if (showSecond) {
+      drawStaticFigure(
+        ctx,
+        secondPose,
+        secondEmotion,
+        rightX,
+        floorY,
+        figScale,
+        secondFacing,
+        secondFacing === -1 ? 4.2 : -4.2,
+        framePose,
+        false,
+        secondGender,
+      );
+      if (isCloseCouple || emotion === 'in_love' || secondEmotion === 'in_love') {
+        drawFigureFx(ctx, 'love_hearts', width * 0.5, floorY - (isVertical ? 44 : 32), figScale * 0.94, 1, framePose);
+      }
+    }
 
-    drawStaticFigure(ctx, pose, emotion, leftX, floorY, figScale, 1, 4.2, isPunchPose ? 18 : 22, true, 'neutral');
-    drawStaticFigure(
-      ctx,
-      secondPose,
-      secondEmotion,
-      rightX,
-      floorY,
-      figScale,
-      secondFacing,
-      secondFacing === -1 ? 4.2 : -4.2,
-      isPunchPose ? 18 : 22,
-      false,
-      isGirlTopic ? 'girl' : 'neutral',
-    );
-
-    if (!isCloseCouple) {
+    if (showSecond && !isCloseCouple) {
       ctx.save();
       ctx.strokeStyle = STAGE_ACCENT;
       ctx.lineWidth = isVertical ? 12 : 10;
@@ -868,32 +975,48 @@ export function renderCustomThumbnail(
     const figX = isVertical ? width * 0.5 : width * 0.74;
     const figY = isVertical ? height * 1.08 : height * 1.09;
     const figScale = isVertical ? 2.42 : 2.1;
-    drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 0);
+    if (showSecond) {
+      drawPairOnStage(figX, figY, figScale * 0.84, isVertical ? 170 : 155);
+    } else {
+      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 0, 22, true, primaryGender);
+    }
   } else if (variant === 'cinema') {
     const figX = isVertical ? width * 0.44 : width * 0.34;
     const figScale = isVertical ? 2.06 : 1.66;
-    drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 3.5);
+    if (showSecond) {
+      drawPairOnStage(isVertical ? width * 0.46 : width * 0.36, floorY, figScale * 0.9, isVertical ? 158 : 148);
+    } else {
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 3.5, 22, true, primaryGender);
+    }
     drawPropBadge(
       ctx,
       prop,
-      isVertical ? width * 0.77 : width * 0.72,
-      isVertical ? floorY - 510 : floorY - 370,
-      isVertical ? 2.55 : 2.4,
-      isVertical ? 132 : 124,
+      isVertical ? width * 0.80 : width * 0.74,
+      isVertical ? floorY - 560 : floorY - 370,
+      isVertical ? 2.3 : 2.35,
+      isVertical ? 118 : 120,
       isVertical,
+      accent,
+      width,
     );
   } else if (variant === 'editorial') {
     const figX = isVertical ? width * 0.38 : width * 0.77;
     const figScale = isVertical ? 2.05 : 1.72;
-    drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, isVertical ? 1 : -1, isVertical ? 3.5 : 3.5);
+    if (showSecond) {
+      drawPairOnStage(isVertical ? width * 0.45 : width * 0.74, floorY, figScale * 0.88, isVertical ? 150 : 138);
+    } else {
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, isVertical ? 1 : -1, 3.5, 22, true, primaryGender);
+    }
     drawPropBadge(
       ctx,
       prop,
-      isVertical ? width * 0.76 : width * 0.56,
-      isVertical ? floorY - 490 : floorY - 440,
-      isVertical ? 2.45 : 2.05,
-      isVertical ? 128 : 110,
+      isVertical ? width * 0.78 : width * 0.56,
+      isVertical ? floorY - 580 : floorY - 460,
+      isVertical ? 2.25 : 2.0,
+      isVertical ? 116 : 108,
       isVertical,
+      accent,
+      width,
     );
   } else if (variant === 'halo') {
     const figX = isVertical ? width * 0.5 : width * 0.58;
@@ -902,18 +1025,24 @@ export function renderCustomThumbnail(
       drawPropBadge(
         ctx,
         prop,
-        isVertical ? width * 0.79 : width * 0.82,
-        isVertical ? floorY - 540 : floorY - 420,
-        isVertical ? 2.35 : 2.15,
-        isVertical ? 122 : 112,
+        isVertical ? width * 0.80 : width * 0.83,
+        isVertical ? floorY - 620 : floorY - 455,
+        isVertical ? 2.2 : 2.05,
+        isVertical ? 112 : 106,
         isVertical,
+        accent,
+        width,
       );
     }
-    drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 2.5);
+    if (showSecond) {
+      drawPairOnStage(figX, floorY, figScale * 0.92, isVertical ? 168 : 152);
+    } else {
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 2.5, 22, true, primaryGender);
+    }
   } else {
     // Spotlight / stairs / noir / frame — upgrade angry/shout, litter_trash, brag_tall into rich situational scenes!
-    const isAngryGroup = emotion === 'angry' || pose === 'shout';
-    const isLitter = pose === 'litter_trash';
+    const isAngryGroup = !showSecond && (emotion === 'angry' || pose === 'shout');
+    const isLitter = !showSecond && pose === 'litter_trash';
     const isBrag = pose === 'brag_tall';
     if (isAngryGroup) {
       drawScenicProp(ctx, {
@@ -927,7 +1056,7 @@ export function renderCustomThumbnail(
       });
       const giantX = isVertical ? width * 0.25 : width * 0.28;
       const giantScale = isVertical ? 2.48 : 2.1;
-      drawStaticFigure(ctx, 'shout', 'angry', giantX, floorY, giantScale, 1, 6, 22);
+      drawStaticFigure(ctx, 'shout', 'angry', giantX, floorY, giantScale, 1, 6, 22, true, primaryGender);
       drawFigureFx(ctx, 'dragon_shout', giantX, floorY, giantScale, 1, 22);
     } else if (isLitter) {
       drawScenicProp(ctx, {
@@ -941,7 +1070,7 @@ export function renderCustomThumbnail(
       });
       const figX = isVertical ? width * 0.30 : width * 0.34;
       const figScale = isVertical ? 2.1 : 1.72;
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 5, 22);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 5, 22, true, primaryGender);
     } else {
       const figX = isVertical ? width * 0.44 : width * 0.34;
       const figY = isBrag
@@ -953,8 +1082,27 @@ export function renderCustomThumbnail(
       if (isBrag) {
         drawScenicProp(ctx, { kind: 'pedestal', x: figX, y: floorY, scale: isVertical ? 1.18 : 1.0, facing: 1, progress: 1 });
       }
-      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 3.5);
-      if (emotion === 'in_love') {
+      if (showSecond && !isBrag) {
+        drawPairOnStage(isVertical ? width * 0.45 : width * 0.36, figY, figScale * 0.9, isVertical ? 165 : 150);
+      } else {
+        drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 3.5, 22, true, primaryGender);
+        if (showSecond && isBrag) {
+          drawStaticFigure(
+            ctx,
+            secondPose,
+            secondEmotion,
+            isVertical ? width * 0.72 : width * 0.60,
+            floorY,
+            figScale * 0.88,
+            -1,
+            4.2,
+            22,
+            false,
+            secondGender,
+          );
+        }
+      }
+      if (emotion === 'in_love' && !(showSecond && !isBrag)) {
         drawFigureFx(ctx, 'love_hearts', figX, figY, figScale, 1, 22);
       } else if (emotion === 'sad') {
         drawFigureFx(ctx, 'gloom_lines', figX, figY, figScale, 1, 22);
@@ -966,12 +1114,13 @@ export function renderCustomThumbnail(
       drawPropBadge(
         ctx,
         prop,
-        isVertical ? width * 0.78 : width * 0.73,
-        isVertical ? floorY - 560 : floorY - 395,
-        isVertical ? 2.65 : 2.45,
-        isVertical ? 138 : 128,
+        isVertical ? width * 0.79 : width * 0.74,
+        isVertical ? floorY - (showSecond ? 640 : 560) : floorY - 415,
+        isVertical ? (showSecond ? 2.2 : 2.65) : 2.45,
+        isVertical ? (showSecond ? 114 : 138) : 128,
         isVertical,
         accent,
+        width,
       );
     }
   }

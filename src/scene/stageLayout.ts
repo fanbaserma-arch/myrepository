@@ -29,7 +29,7 @@ import {
 } from './types';
 
 const GIRL_CONTEXT_RE = /\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b/i;
-const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt|verliefd|in\s+love)\b/i;
+const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde|love|liken|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|someone|them|people)\s+like|get\s+someone\s+to\s+like|want\s+(?:her|someone)\s+to\s+like|if\s+(?:she|someone|they)\s+likes?|whether\s+(?:she|someone|they)\s+likes?|signs?\s+(?:she|someone)\s+likes?|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+her|get\s+the\s+girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b/i;
 
 const POSE_TRANSITION_FRAMES = 10;
 
@@ -609,7 +609,8 @@ export function computeStageFrame(
     const isMain = fig.who === 'a';
     const beatSay = beat?.say ?? '';
     const isGirlContext = GIRL_CONTEXT_RE.test(beatSay) || DATING_APPROACH_RE.test(beatSay);
-    const gender: FigureGender = fig.gender ?? (fig.who === 'b' && isGirlContext ? 'girl' : 'neutral');
+    const gender: FigureGender =
+      fig.gender ?? (isGirlContext ? (fig.who === 'b' ? 'girl' : 'boy') : 'neutral');
 
     const speakingWhoSet = new Set<'a' | 'b'>();
     if (dlg) speakingWhoSet.add(dlg.who);
