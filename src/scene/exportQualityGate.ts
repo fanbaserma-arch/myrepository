@@ -484,7 +484,7 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
       combinedScript,
     );
   return sanitized.map((beat) => {
-    if (beat.sectionCard) {
+    if (beat.sectionCard || beat.manualOverride) {
       return beat;
     }
     const line = getBeatSpokenText(beat);

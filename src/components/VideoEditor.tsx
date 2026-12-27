@@ -48,6 +48,7 @@ import {
   BeatEmotion,
   BeatFigure,
   BeatProp,
+  BeatSpeechBubble,
   CAMERA_LABELS,
   EDGE_TTS_VOICES,
   EMOTION_LABELS,
@@ -62,6 +63,7 @@ import {
   SCENIC_ACTION_LABELS,
   SceneLighting,
   ScenicAction,
+  SpeechBubbleStyle,
   VideoFormat,
   VideoTempo,
   videoStatusLabel,
@@ -494,13 +496,29 @@ export default function VideoEditor({
     handleSplitSentences(text);
   }
 
-  function updateBeat(idx: number, patch: Partial<Beat>) {
+  function updateBeat(idx: number, patch: Partial<Beat>, markManual = false) {
+    const visualKeys: Array<keyof Beat> = [
+      'prop',
+      'lighting',
+      'camera',
+      'cameraFocus',
+      'arrow',
+      'speechBubbles',
+      'scenicAction',
+      'barrier',
+      'contrastTone',
+      'figures',
+    ];
+    const touchesVisual = markManual || visualKeys.some((k) => k in patch);
     setBeats((prev) =>
       prev.map((b, i) => {
         if (i !== idx) return b;
-        const merged = { ...b, ...patch };
+        const merged: Beat = { ...b, ...patch };
         if (typeof patch.title === 'string') {
           merged.title = normalizeBeatTitle(patch.title);
+        }
+        if (touchesVisual && !b.sectionCard) {
+          merged.manualOverride = true;
         }
         return merged;
       }),
@@ -538,7 +556,7 @@ export default function VideoEditor({
         let nextCamera = b.camera;
         if (patch.pose !== undefined) {
           const chosenPose = sanitizePose(patch.pose);
-          // Auto-pair figure B when selecting an action that visually requires an opponent or partner
+          // Voeg alleen automatisch een tegenspeler toe als er nog geen poppetje B is
           const partnerTemplates: Partial<Record<PoseName, Omit<BeatFigure, 'who' | 'at'>>> = {
             punch: { pose: 'fall_shock', emotion: 'shocked' },
             walk_and_punch: { pose: 'fall_shock', emotion: 'shocked' },
@@ -552,7 +570,7 @@ export default function VideoEditor({
             open_door: { pose: 'walk_toward', emotion: 'curious' },
           };
           const partnerSpec = partnerTemplates[chosenPose];
-          if (partnerSpec && nextFigs.length === 1 && figIdx === 0) {
+          if (partnerSpec && nextFigs.length === 1 && figIdx === 0 && !b.manualOverride) {
             const f0 = nextFigs[0];
             const mainAt: FigureAt = f0.at === 'right' ? 'right' : 'left';
             const partnerAt: FigureAt = mainAt === 'right' ? 'left' : 'right';
@@ -560,12 +578,6 @@ export default function VideoEditor({
               { ...f0, at: mainAt },
               { who: 'b', ...partnerSpec, at: partnerAt },
             ];
-          } else if (chosenPose === 'walk_and_punch' || chosenPose === 'punch') {
-            nextFigs = nextFigs.map((f, j) =>
-              j !== figIdx && f.pose === 'idle'
-                ? { ...f, pose: 'fall_shock', emotion: 'shocked' }
-                : f,
-            );
           }
 
           const poseScenicMap: Partial<Record<PoseName, ScenicAction>> = {
@@ -595,7 +607,109 @@ export default function VideoEditor({
           figures: nextFigs,
           ...(nextScenic !== undefined ? { scenicAction: nextScenic } : {}),
           ...(nextCamera !== undefined ? { camera: nextCamera } : {}),
+          manualOverride: true,
         };
+      }),
+    );
+  }
+
+  function swapFigures(beatIdx: number) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx || b.figures.length < 2) return b;
+        const [fA, fB] = b.figures;
+        const nextA: BeatFigure = {
+          ...fA,
+          pose: fB.pose,
+          emotion: fB.emotion,
+          ...(fB.fx ? { fx: fB.fx } : { fx: undefined }),
+          ...(fB.scale !== undefined ? { scale: fB.scale } : { scale: undefined }),
+        };
+        const nextB: BeatFigure = {
+          ...fB,
+          pose: fA.pose,
+          emotion: fA.emotion,
+          ...(fA.fx ? { fx: fA.fx } : { fx: undefined }),
+          ...(fA.scale !== undefined ? { scale: fA.scale } : { scale: undefined }),
+        };
+        const nextBubbles = Array.isArray(b.speechBubbles)
+          ? b.speechBubbles.map((sb) => ({ ...sb, who: (sb.who === 'b' ? 'a' : 'b') as FigureWho }))
+          : undefined;
+        const nextArrow: BeatArrow | undefined = b.arrow
+          ? {
+              from: b.arrow.from === 'b' ? 'a' : 'b',
+              to: b.arrow.to === 'b' ? 'a' : 'b',
+            }
+          : undefined;
+        return {
+          ...b,
+          figures: [nextA, nextB],
+          ...(nextBubbles ? { speechBubbles: nextBubbles } : {}),
+          ...(nextArrow ? { arrow: nextArrow } : {}),
+          manualOverride: true,
+        };
+      }),
+    );
+  }
+
+  function addSpeechBubble(beatIdx: number, who: FigureWho) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx) return b;
+        const cur = Array.isArray(b.speechBubbles) ? b.speechBubbles : [];
+        if (cur.length >= 2) return b;
+        let nextFigs = b.figures;
+        if (who === 'b' && !nextFigs.some((f) => f.who === 'b')) {
+          nextFigs = [
+            nextFigs[0] ? { ...nextFigs[0], at: nextFigs[0].at === 'center' ? 'left' : nextFigs[0].at } : { who: 'a', pose: 'listen', at: 'left', emotion: 'curious' },
+            { who: 'b', pose: 'think', at: 'right', emotion: 'curious', gender: 'girl' },
+          ];
+        }
+        const nextBubbles: BeatSpeechBubble[] = [
+          ...cur,
+          { who, text: who === 'b' ? 'Hmm...' : 'Echt?', style: who === 'b' ? 'thought' : 'normal' },
+        ];
+        return { ...b, figures: nextFigs, speechBubbles: nextBubbles, manualOverride: true };
+      }),
+    );
+  }
+
+  function updateSpeechBubble(beatIdx: number, bubbleIdx: number, patch: Partial<BeatSpeechBubble>) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx) return b;
+        const cur = Array.isArray(b.speechBubbles) ? b.speechBubbles : [];
+        const nextBubbles = cur.map((sb, j) => (j === bubbleIdx ? { ...sb, ...patch } : sb));
+        return { ...b, speechBubbles: nextBubbles, manualOverride: true };
+      }),
+    );
+  }
+
+  function removeSpeechBubble(beatIdx: number, bubbleIdx: number) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx) return b;
+        const cur = Array.isArray(b.speechBubbles) ? b.speechBubbles : [];
+        const nextBubbles = cur.filter((_, j) => j !== bubbleIdx);
+        return { ...b, speechBubbles: nextBubbles, manualOverride: true };
+      }),
+    );
+  }
+
+  function resetBeatToAuto(beatIdx: number) {
+    setBeats((prev) =>
+      prev.map((b, i) => {
+        if (i !== beatIdx) return b;
+        if (!b.sectionCard) {
+          const auto = splitScriptToBeats(b.say);
+          if (auto.length > 0) {
+            return { ...auto[0], say: b.say };
+          }
+        }
+        const rest: Beat = { ...b };
+        delete rest.manualOverride;
+        const [realigned] = sanitizeBeats([{ ...rest, speechBubbles: undefined }]);
+        return realigned ?? rest;
       }),
     );
   }
@@ -606,7 +720,16 @@ export default function VideoEditor({
         if (i !== beatIdx) return b;
         if (b.figures.length >= 2) {
           const onlyA = b.figures.slice(0, 1);
-          return { ...b, figures: onlyA, arrow: undefined };
+          const keptBubbles = Array.isArray(b.speechBubbles)
+            ? b.speechBubbles.filter((sb) => sb.who !== 'b')
+            : undefined;
+          return {
+            ...b,
+            figures: onlyA,
+            arrow: undefined,
+            ...(keptBubbles ? { speechBubbles: keptBubbles } : {}),
+            manualOverride: true,
+          };
         }
         return {
           ...b,
@@ -614,6 +737,7 @@ export default function VideoEditor({
             b.figures[0] ?? { who: 'a', pose: 'idle', at: 'left', emotion: 'neutral' },
             { who: 'b', pose: 'nod', at: 'right', emotion: 'curious' },
           ],
+          manualOverride: true,
         };
       }),
     );
@@ -1776,11 +1900,37 @@ export default function VideoEditor({
                 }
                 return (
                   <div key={idx} className="py-4 first:pt-0 last:pb-0 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
-                        Beat {idx + 1} · {estSec.toFixed(1)} s
-                      </span>
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
+                          Beat {idx + 1} · {estSec.toFixed(1)} s
+                        </span>
+                        {b.manualOverride && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                            Handmatig
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {!isWorkerActive && b.manualOverride && (
+                          <button
+                            type="button"
+                            onClick={() => resetBeatToAuto(idx)}
+                            className="text-xs font-medium text-amber-700 dark:text-amber-300 hover:underline"
+                          >
+                            Herstel auto
+                          </button>
+                        )}
+                        {!isWorkerActive && b.figures.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() => swapFigures(idx)}
+                            aria-label={`Wissel acties van A en B in beat ${idx + 1}`}
+                            className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                          >
+                            Wissel A ↔ B
+                          </button>
+                        )}
                         {!isWorkerActive && (
                           <button
                             type="button"
@@ -1959,73 +2109,171 @@ export default function VideoEditor({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                       {b.figures.map((fig, figIdx) => {
                         const resolvedEmotion = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
+                        const isA = fig.who !== 'b';
                         return (
-                          <div key={figIdx} className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-mono font-bold uppercase w-5 text-slate-500 shrink-0">
-                              {fig.who}
-                            </span>
-                            <select
-                              disabled={isWorkerActive}
-                              value={fig.pose}
-                              onChange={(e) =>
-                                updateFigure(idx, figIdx, { pose: e.target.value as PoseName })
-                              }
-                              aria-label={`Pose poppetje ${fig.who}`}
-                              className="flex-1 min-w-[125px] min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                            >
-                              {ALLOWED_POSES.map((p) => (
-                                <option key={p} value={p}>
-                                  {POSE_LABELS[p]}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              disabled={isWorkerActive}
-                              value={resolvedEmotion}
-                              onChange={(e) =>
-                                updateFigure(idx, figIdx, { emotion: e.target.value as BeatEmotion })
-                              }
-                              aria-label={`Emotie poppetje ${fig.who}`}
-                              className="w-32 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                            >
-                              {ALLOWED_EMOTIONS.map((em) => (
-                                <option key={em} value={em}>
-                                  {EMOTION_LABELS[em]}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              disabled={isWorkerActive}
-                              value={fig.at}
-                              onChange={(e) =>
-                                updateFigure(idx, figIdx, { at: e.target.value as FigureAt })
-                              }
-                              aria-label={`Plek poppetje ${fig.who}`}
-                              className="w-24 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                            >
-                              <option value="left">Links</option>
-                              <option value="center">Midden</option>
-                              <option value="right">Rechts</option>
-                            </select>
-                            <select
-                              disabled={isWorkerActive}
-                              value={fig.gender ?? 'neutral'}
-                              onChange={(e) =>
-                                updateFigure(idx, figIdx, { gender: e.target.value as FigureGender })
-                              }
-                              aria-label={`Geslacht poppetje ${fig.who}`}
-                              className="w-24 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
-                            >
-                              <option value="boy">Jongen</option>
-                              <option value="girl">Meisje</option>
-                              <option value="neutral">Neutraal</option>
-                            </select>
+                          <div
+                            key={figIdx}
+                            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-2.5 space-y-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${isA ? 'bg-amber-400' : 'bg-white border border-slate-400'}`}
+                              />
+                              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                {isA ? 'Poppetje A (Geel · Hoofdpersoon)' : 'Poppetje B (Wit · Ander / Meisje)'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                disabled={isWorkerActive}
+                                value={fig.pose}
+                                onChange={(e) =>
+                                  updateFigure(idx, figIdx, { pose: e.target.value as PoseName })
+                                }
+                                aria-label={`Pose poppetje ${fig.who}`}
+                                className="flex-1 min-w-[135px] min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs disabled:opacity-60"
+                              >
+                                {ALLOWED_POSES.map((p) => (
+                                  <option key={p} value={p}>
+                                    {POSE_LABELS[p]}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                disabled={isWorkerActive}
+                                value={resolvedEmotion}
+                                onChange={(e) =>
+                                  updateFigure(idx, figIdx, { emotion: e.target.value as BeatEmotion })
+                                }
+                                aria-label={`Emotie poppetje ${fig.who}`}
+                                className="w-32 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs disabled:opacity-60"
+                              >
+                                {ALLOWED_EMOTIONS.map((em) => (
+                                  <option key={em} value={em}>
+                                    {EMOTION_LABELS[em]}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                disabled={isWorkerActive}
+                                value={fig.at}
+                                onChange={(e) =>
+                                  updateFigure(idx, figIdx, { at: e.target.value as FigureAt })
+                                }
+                                aria-label={`Plek poppetje ${fig.who}`}
+                                className="w-24 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs disabled:opacity-60"
+                              >
+                                <option value="left">Links</option>
+                                <option value="center">Midden</option>
+                                <option value="right">Rechts</option>
+                              </select>
+                              <select
+                                disabled={isWorkerActive}
+                                value={fig.gender ?? 'neutral'}
+                                onChange={(e) =>
+                                  updateFigure(idx, figIdx, { gender: e.target.value as FigureGender })
+                                }
+                                aria-label={`Geslacht poppetje ${fig.who}`}
+                                className="w-24 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs disabled:opacity-60"
+                              >
+                                <option value="boy">Jongen</option>
+                                <option value="girl">Meisje</option>
+                                <option value="neutral">Neutraal</option>
+                              </select>
+                            </div>
                           </div>
                         );
                       })}
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 p-2.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          Tekst- &amp; gedachtewolkjes
+                        </span>
+                        {!isWorkerActive && (b.speechBubbles?.length ?? 0) < 2 && (
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => addSpeechBubble(idx, 'a')}
+                              className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline"
+                            >
+                              + Wolkje A
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => addSpeechBubble(idx, 'b')}
+                              className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+                            >
+                              + Wolkje B
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {(b.speechBubbles?.length ?? 0) === 0 ? (
+                        <p className="text-[11px] text-slate-400">
+                          Geen wolkje in beeld{b.manualOverride ? ' (handmatig leeggehaald)' : ''}.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {(b.speechBubbles ?? []).map((sb, sbIdx) => (
+                            <div key={sbIdx} className="flex flex-wrap items-center gap-2">
+                              <select
+                                disabled={isWorkerActive}
+                                value={sb.who}
+                                onChange={(e) =>
+                                  updateSpeechBubble(idx, sbIdx, { who: e.target.value as FigureWho })
+                                }
+                                aria-label={`Wie zegt/denkt wolkje ${sbIdx + 1} in beat ${idx + 1}`}
+                                className="w-28 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs disabled:opacity-60"
+                              >
+                                <option value="a">A (Geel)</option>
+                                <option value="b">B (Wit)</option>
+                              </select>
+                              <select
+                                disabled={isWorkerActive}
+                                value={sb.style ?? 'normal'}
+                                onChange={(e) =>
+                                  updateSpeechBubble(idx, sbIdx, { style: e.target.value as SpeechBubbleStyle })
+                                }
+                                aria-label={`Type wolkje ${sbIdx + 1} in beat ${idx + 1}`}
+                                className="w-28 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs disabled:opacity-60"
+                              >
+                                <option value="normal">Spraak</option>
+                                <option value="thought">Gedachte</option>
+                                <option value="shout">Roep</option>
+                                <option value="question">Vraag</option>
+                                <option value="check">Vinkje</option>
+                              </select>
+                              <input
+                                type="text"
+                                disabled={isWorkerActive}
+                                maxLength={32}
+                                value={sb.text}
+                                onChange={(e) =>
+                                  updateSpeechBubble(idx, sbIdx, { text: e.target.value })
+                                }
+                                placeholder="Korte tekst in wolkje…"
+                                aria-label={`Tekst wolkje ${sbIdx + 1} in beat ${idx + 1}`}
+                                className="flex-1 min-w-[140px] min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs disabled:opacity-60"
+                              />
+                              {!isWorkerActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeSpeechBubble(idx, sbIdx)}
+                                  aria-label={`Verwijder wolkje ${sbIdx + 1} in beat ${idx + 1}`}
+                                  className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline px-1"
+                                >
+                                  Verwijder
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

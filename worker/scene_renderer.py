@@ -429,10 +429,19 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if m_other_thought:
         subj = m_other_thought.group(1).strip()
         verb = m_other_thought.group(2).lower().strip()
-        tail = m_other_thought.group(3) or ""
-        is_q = verb.startswith(("decid", "wonder", "twijfel", "vraagt")) or ("whether" in tail.lower()) or ("?" in raw_say)
-        snippet = _trim_bubble_snippet(tail, is_question=is_q)
-        return {"who": "b", "text": snippet, "label": subj, "kind": "thought"}
+        is_feel_with_retreat = bool(
+            re.match(r"^(?:feels?|feeling|felt|voelt)$", verb)
+            and re.search(
+                r"\b(?:pull(?:s|ed|ing)?\s+away|step(?:s|ped|ping)?\s+back|walk(?:s|ed|ing)?\s+away|turn(?:s|ed|ing)?\s+away|trekt?\s+weg|loopt?\s+weg|stapt?\s+terug|draait?\s+weg|deinst?\s+terug)\b",
+                raw_say,
+                re.I,
+            )
+        )
+        if not is_feel_with_retreat:
+            tail = m_other_thought.group(3) or ""
+            is_q = verb.startswith(("decid", "wonder", "twijfel", "vraagt")) or ("whether" in tail.lower()) or ("?" in raw_say)
+            snippet = _trim_bubble_snippet(tail, is_question=is_q)
+            return {"who": "b", "text": snippet, "label": subj, "kind": "thought"}
 
     return None
 
@@ -3873,8 +3882,11 @@ class FastStageRenderer:
                 figs = raw_figs
         else:
             figs = raw_figs
+        is_manual = beat.get("manualOverride") is True
         dlg = detect_dialogue_info(beat)
-        if dlg and dlg.get("who") == "b" and not any(f.get("who") == "b" for f in figs) and len(figs) > 0:
+        if is_manual:
+            figs = raw_figs
+        elif dlg and dlg.get("who") == "b" and not any(f.get("who") == "b" for f in figs) and len(figs) > 0:
             f0_mod = dict(figs[0])
             f0_mod["at"] = "left"
             figs = [
@@ -3908,7 +3920,7 @@ class FastStageRenderer:
                         "text": str(sb.get("text")).strip()[:32],
                         "style": sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check", "thought") else "normal",
                     })
-        elif dlg:
+        elif dlg and not is_manual:
             active_bubbles.append({
                 "who": dlg["who"],
                 "text": dlg["text"],
@@ -4218,7 +4230,7 @@ class FastStageRenderer:
         thinking_bubbles = [b for b in active_bubbles if b.get("style") == "thought"]
         speaking_who_set = {b["who"] for b in speaking_bubbles}
         thinking_who_set = {b["who"] for b in thinking_bubbles}
-        if dlg:
+        if dlg and not is_manual:
             if dlg.get("kind") == "thought":
                 thinking_who_set.add(dlg["who"])
             elif not speaking_who_set:

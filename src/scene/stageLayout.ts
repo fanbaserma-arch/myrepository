@@ -277,16 +277,21 @@ export function detectDialogueInfo(
   if (mOtherThought) {
     const subj = mOtherThought[1].trim();
     const verb = mOtherThought[2].toLowerCase().trim();
-    const tail = mOtherThought[3] || '';
-    const isQ =
-      verb.startsWith('decid') ||
-      verb.startsWith('wonder') ||
-      verb.startsWith('twijfel') ||
-      verb.startsWith('vraagt') ||
-      tail.toLowerCase().includes('whether') ||
-      rawSay.includes('?');
-    const snippet = trimBubbleSnippet(tail, isQ);
-    return { who: 'b', text: snippet, label: subj, isFullDialogue: false, kind: 'thought' };
+    const isFeelWithRetreat =
+      /^(?:feels?|feeling|felt|voelt)$/.test(verb) &&
+      /\b(?:pull(?:s|ed|ing)?\s+away|step(?:s|ped|ping)?\s+back|walk(?:s|ed|ing)?\s+away|turn(?:s|ed|ing)?\s+away|trekt?\s+weg|loopt?\s+weg|stapt?\s+terug|draait?\s+weg|deinst?\s+terug)\b/i.test(rawSay);
+    if (!isFeelWithRetreat) {
+      const tail = mOtherThought[3] || '';
+      const isQ =
+        verb.startsWith('decid') ||
+        verb.startsWith('wonder') ||
+        verb.startsWith('twijfel') ||
+        verb.startsWith('vraagt') ||
+        tail.toLowerCase().includes('whether') ||
+        rawSay.includes('?');
+      const snippet = trimBubbleSnippet(tail, isQ);
+      return { who: 'b', text: snippet, label: subj, isFullDialogue: false, kind: 'thought' };
+    }
   }
 
   return null;
@@ -486,9 +491,10 @@ export function computeStageFrame(
   const beat = active?.item.beat ?? null;
   const localFrame = active?.localFrame ?? 0;
 
+  const isManual = Boolean(beat?.manualOverride);
   const dlg = detectDialogueInfo(beat);
-  let rawFigures = ensureInteractivePartner(beat?.figures ?? []);
-  if (dlg?.who === 'b' && !rawFigures.some((f) => f.who === 'b') && rawFigures.length > 0) {
+  let rawFigures = isManual ? (beat?.figures ?? []) : ensureInteractivePartner(beat?.figures ?? []);
+  if (!isManual && dlg?.who === 'b' && !rawFigures.some((f) => f.who === 'b') && rawFigures.length > 0) {
     rawFigures = [
       { ...rawFigures[0], at: 'left' },
       {
@@ -719,7 +725,7 @@ export function computeStageFrame(
 
     const speakingWhoSet = new Set<'a' | 'b'>();
     const thinkingWhoSet = new Set<'a' | 'b'>();
-    if (dlg) {
+    if (!isManual && dlg) {
       if (dlg.kind === 'thought') thinkingWhoSet.add(dlg.who);
       else speakingWhoSet.add(dlg.who);
     }
@@ -1054,7 +1060,7 @@ export function computeStageFrame(
   const rawBubbles =
     Array.isArray(beat?.speechBubbles) && beat.speechBubbles.length > 0
       ? beat.speechBubbles
-      : dlg
+      : !isManual && dlg
         ? [{ who: dlg.who, text: dlg.text, style: (dlg.kind === 'thought' ? 'thought' : 'normal') as SpeechBubbleStyle }]
         : [];
 

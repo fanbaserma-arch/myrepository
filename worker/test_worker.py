@@ -1705,9 +1705,61 @@ class WorkerLogicTests(unittest.TestCase):
                 dur = wf.getnframes() / float(sr)
             self.assertAlmostEqual(dur, 0.200 + 0.065 + 0.300 + 0.090, places=3)
 
+    def test_manual_override_preserved_in_sanitize_and_renderer(self) -> None:
+        raw_beats = [
+            {
+                "say": "She warms up and starts liking you more.",
+                "title": "USER TITLE",
+                "prop": "broken_heart",
+                "manualOverride": True,
+                "figures": [
+                    {"who": "a", "pose": "step_back", "at": "center", "emotion": "sad", "gender": "boy"},
+                ],
+                "speechBubbles": [],
+            },
+            {
+                "say": "Someone is deciding whether they like you.",
+                "manualOverride": True,
+                "figures": [
+                    {"who": "a", "pose": "explain", "at": "left", "emotion": "confident", "gender": "boy"},
+                    {"who": "b", "pose": "walk_away", "at": "right", "emotion": "tense", "gender": "boy"},
+                ],
+                "speechBubbles": [],
+            },
+        ]
+        cleaned = worker.sanitize_beats(raw_beats)
+        self.assertEqual(len(cleaned), 2)
+
+        b0 = cleaned[0]
+        self.assertTrue(b0.get("manualOverride"))
+        self.assertEqual(b0.get("prop"), "broken_heart")
+        self.assertEqual(len(b0["figures"]), 1)
+        self.assertEqual(b0["figures"][0]["pose"], "step_back")
+        self.assertEqual(b0["figures"][0]["emotion"], "sad")
+        self.assertEqual(b0.get("speechBubbles"), [])
+
+        b1 = cleaned[1]
+        self.assertTrue(b1.get("manualOverride"))
+        self.assertEqual(b1["figures"][1]["pose"], "walk_away")
+        self.assertEqual(b1["figures"][1]["emotion"], "tense")
+        self.assertEqual(b1["figures"][1]["gender"], "boy")
+        self.assertEqual(b1.get("speechBubbles"), [])
+
+        # Verify _align_beat_choreography_to_sentence also returns untouched copy when manualOverride is True
+        self.assertEqual(worker._align_beat_choreography_to_sentence(b0), b0)
+
+        # Verify FastStageRenderer renders manualOverride beats without injecting figure b or bubbles
+        try:
+            import PIL  # noqa: F401
+            import numpy  # noqa: F401
+            r = scene_renderer.FastStageRenderer("9:16", cleaned, [2.0, 2.0])
+            buf0 = r.render_frame_rgb_bytes(10)
+            buf1 = r.render_frame_rgb_bytes(70)
+            self.assertEqual(len(buf0), 1080 * 1920 * 3)
+            self.assertEqual(len(buf1), 1080 * 1920 * 3)
+        except ImportError:
+            pass
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-
-
-

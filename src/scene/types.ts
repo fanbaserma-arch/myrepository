@@ -248,6 +248,8 @@ export interface Beat {
   captionFocus?: string;
   /** Silent chapter transition card displayed between numbered script steps (big yellow number + title below) */
   sectionCard?: SectionCard;
+  /** When true, the user manually edited this beat and auto-choreography MUST NOT overwrite their choices */
+  manualOverride?: boolean;
 }
 
 export interface WhisperWord {

@@ -728,10 +728,19 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if m_other_thought:
         subj = m_other_thought.group(1).strip()
         verb = m_other_thought.group(2).lower().strip()
-        tail = m_other_thought.group(3) or ""
-        is_q = verb.startswith(("decid", "wonder", "twijfel", "vraagt")) or ("whether" in tail.lower()) or ("?" in raw_say)
-        snippet = _trim_bubble_snippet(tail, is_question=is_q)
-        return {"who": "b", "text": snippet, "label": subj, "is_full_dialogue": False, "kind": "thought"}
+        is_feel_with_retreat = bool(
+            re.match(r"^(?:feels?|feeling|felt|voelt)$", verb)
+            and re.search(
+                r"\b(?:pull(?:s|ed|ing)?\s+away|step(?:s|ped|ping)?\s+back|walk(?:s|ed|ing)?\s+away|turn(?:s|ed|ing)?\s+away|trekt?\s+weg|loopt?\s+weg|stapt?\s+terug|draait?\s+weg|deinst?\s+terug)\b",
+                raw_say,
+                re.I,
+            )
+        )
+        if not is_feel_with_retreat:
+            tail = m_other_thought.group(3) or ""
+            is_q = verb.startswith(("decid", "wonder", "twijfel", "vraagt")) or ("whether" in tail.lower()) or ("?" in raw_say)
+            snippet = _trim_bubble_snippet(tail, is_question=is_q)
+            return {"who": "b", "text": snippet, "label": subj, "is_full_dialogue": False, "kind": "thought"}
 
     return None
 
@@ -1452,7 +1461,7 @@ _CONTRADICTED_POSITIVE_POSES = {
 
 def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool = False) -> Dict[str, Any]:
     """Garandeert dat elke houding, emotie, prop en gedachtewolk 100% overeenkomt met wat er gezegd wordt."""
-    if isinstance(item.get("sectionCard"), dict):
+    if isinstance(item.get("sectionCard"), dict) or item.get("manualOverride") is True:
         return item
     say = str(item.get("say") or "").strip()
     if not say:
@@ -1526,7 +1535,14 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
         for fobj in figs:
             if fobj.get("who") == target_who:
                 if kind == "thought":
-                    if fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away", "nod", "listen", "idle", "explain"):
+                    is_explicit_retreat = fobj.get("who") == "b" and bool(
+                        re.search(
+                            r"\b(?:pull(?:s|ed|ing)?\s+away|step(?:s|ped|ping)?\s+back|walk(?:s|ed|ing)?\s+away|turn(?:s|ed|ing)?\s+away|trekt?\s+weg|loopt?\s+weg|stapt?\s+terug|draait?\s+weg|deinst?\s+terug)\b",
+                            say,
+                            re.I,
+                        )
+                    )
+                    if not is_explicit_retreat and fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away", "nod", "listen", "idle", "explain"):
                         fobj["pose"] = "think"
                     if not is_positive_warm and fobj.get("emotion") == "happy":
                         fobj["emotion"] = "curious"
@@ -1595,8 +1611,9 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
             figs.append(fig_obj)
         if not figs:
             figs = [{"who": "a", "pose": "idle", "at": "center"}]
+        is_manual = b.get("manualOverride") is True
         is_love_or_girl = script_has_girl or bool(_ROMANTIC_GIRL_RE.search(say))
-        if is_love_or_girl:
+        if is_love_or_girl and not is_manual:
             for fobj in figs:
                 if not fobj.get("gender") or fobj.get("gender") == "neutral":
                     fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
@@ -1633,7 +1650,7 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
         if isinstance(silent_visual, str) and silent_visual.strip():
             item["silentVisual"] = silent_visual.strip()
         raw_bubbles = b.get("speechBubbles")
-        if isinstance(raw_bubbles, list) and len(raw_bubbles) > 0:
+        if isinstance(raw_bubbles, list):
             bubbles: List[Dict[str, str]] = []
             for sb in raw_bubbles[:2]:
                 if isinstance(sb, dict) and str(sb.get("text") or "").strip():
@@ -1645,6 +1662,8 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
                     })
             if bubbles:
                 item["speechBubbles"] = bubbles
+            elif is_manual:
+                item["speechBubbles"] = []
         arrow = b.get("arrow")
         if isinstance(arrow, dict) and arrow.get("from") in ("a", "b") and arrow.get("to") in ("a", "b"):
             item["arrow"] = {"from": arrow["from"], "to": arrow["to"]}
@@ -1655,7 +1674,11 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
             if sc_num:
                 sc_obj["number"] = sc_num
             item["sectionCard"] = sc_obj
-        out.append(_align_beat_choreography_to_sentence(item, is_romantic=is_love_or_girl) if auto_align else item)
+        if is_manual:
+            item["manualOverride"] = True
+            out.append(item)
+        else:
+            out.append(_align_beat_choreography_to_sentence(item, is_romantic=is_love_or_girl) if auto_align else item)
     return out
 
 

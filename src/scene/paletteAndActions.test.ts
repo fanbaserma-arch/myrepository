@@ -6,8 +6,15 @@ import { computeArticulatedLegJoints, getPoseGeometry } from './poses';
 import { drawPictogramFigureToContext, renderStageToCanvas } from './canvasRenderer';
 import { computeStageFrame } from './stageLayout';
 import { THUMBNAIL_ACCENTS } from './thumbnailGenerator';
-import { buildSceneTimeline, splitScriptToBeats, writeGrammaticalSceneHeadline } from './timeline';
-import { ALLOWED_POSES, ALLOWED_SCENIC_ACTIONS } from './types';
+import {
+  alignBeatChoreographyToSentence,
+  buildSceneTimeline,
+  sanitizeBeats,
+  splitScriptToBeats,
+  writeGrammaticalSceneHeadline,
+} from './timeline';
+import { repairBeatsForQualityGate } from './exportQualityGate';
+import { ALLOWED_POSES, ALLOWED_SCENIC_ACTIONS, Beat } from './types';
 
 const ALLOWED_HEX = new Set(['#F4E34A', '#FFFFFF', '#07080C', '#181818', '#262626', '#000000']);
 
@@ -470,5 +477,101 @@ test('their brain asks routes to person b as thought cloud, and 5-habits cues ma
   assert.notEqual(noReject?.figures.find((f) => f.who === 'a')?.pose, 'step_back');
   assert.notEqual(noReject?.figures.find((f) => f.who === 'a')?.pose, 'cower_small');
 });
+
+test('manualOverride preserves user edits across sanitizeBeats, alignBeatChoreographyToSentence, repairBeatsForQualityGate, and computeStageFrame', () => {
+  const manualBeat: Beat = {
+    say: 'She warms up and starts liking you more.',
+    title: 'CUSTOM USER TITLE',
+    prop: 'broken_heart',
+    manualOverride: true,
+    figures: [
+      { who: 'a', pose: 'step_back', at: 'center', emotion: 'sad', gender: 'boy' },
+    ],
+    speechBubbles: [],
+  };
+
+  // alignBeatChoreographyToSentence must leave manualOverride untouched
+  const aligned = alignBeatChoreographyToSentence(manualBeat);
+  assert.deepEqual(aligned, manualBeat);
+
+  // sanitizeBeats must preserve manualOverride, solo figure A, custom pose/emotion/prop, and empty speechBubbles
+  const sanitized = sanitizeBeats([manualBeat]);
+  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized[0].manualOverride, true);
+  assert.equal(sanitized[0].prop, 'broken_heart');
+  assert.equal(sanitized[0].figures.length, 1);
+  assert.equal(sanitized[0].figures[0].pose, 'step_back');
+  assert.equal(sanitized[0].figures[0].emotion, 'sad');
+  assert.deepEqual(sanitized[0].speechBubbles, []);
+
+  // repairBeatsForQualityGate must NOT overwrite manualOverride beats
+  const repaired = repairBeatsForQualityGate([manualBeat]);
+  assert.equal(repaired[0].manualOverride, true);
+  assert.equal(repaired[0].figures.length, 1);
+  assert.equal(repaired[0].figures[0].pose, 'step_back');
+  assert.equal(repaired[0].prop, 'broken_heart');
+  assert.deepEqual(repaired[0].speechBubbles, []);
+
+  // computeStageFrame must NOT auto-spawn figure B or re-add speech bubbles when manualOverride is true
+  const tl = buildSceneTimeline(sanitized, 'normaal');
+  const stage = computeStageFrame('9:16', tl, 6);
+  assert.equal(stage.figures.length, 1);
+  assert.equal(stage.figures[0].fig.who, 'a');
+  assert.equal(stage.figures[0].fig.pose, 'step_back');
+  assert.deepEqual(stage.bubbles, []);
+
+  // Also test solo A with explicit dialogue text + manualOverride keeps bubbles cleared & no B spawned
+  const manualDlg: Beat = {
+    say: 'Someone says, "I just got back from Japan."',
+    manualOverride: true,
+    figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'relaxed', gender: 'boy' }],
+    speechBubbles: [],
+  };
+  const stageDlg = computeStageFrame('9:16', buildSceneTimeline(sanitizeBeats([manualDlg]), 'normaal'), 6);
+  assert.equal(stageDlg.figures.length, 1);
+  assert.deepEqual(stageDlg.bubbles, []);
+});
+
+test('Automatic Person B detection assigns actions/thoughts to b and never misparses "steps back" as stairs', () => {
+  const pullsAway = splitScriptToBeats('She pulls away and looks uneasy.')[0];
+  const bPull = pullsAway?.figures.find((f) => f.who === 'b');
+  assert.ok(bPull, 'Expected figure b for "She pulls away"');
+  assert.ok(['step_back', 'walk_away', 'turn_away'].includes(bPull.pose), `Unexpected b pose: ${bPull.pose}`);
+
+  const stepsBack = splitScriptToBeats('The other person feels pressured and steps back.')[0];
+  assert.notEqual(stepsBack?.prop, 'stairs', '"steps back" must never trigger stairs prop');
+  assert.ok(stepsBack?.figures.every((f) => f.pose !== 'climb_stairs'), '"steps back" must never trigger climb_stairs');
+  const bStep = stepsBack?.figures.find((f) => f.who === 'b');
+  assert.ok(bStep, 'Expected figure b for "The other person ... steps back"');
+  assert.ok(['step_back', 'walk_away', 'turn_away'].includes(bStep.pose), `Expected retreat pose for b, got ${bStep.pose}`);
+
+  const listener = splitScriptToBeats('Your listener may connect that word with you.')[0];
+  assert.ok(listener?.figures.some((f) => f.who === 'b'), 'Expected figure b for "Your listener"');
+
+  const warmsUp = splitScriptToBeats('She warms up and starts smiling.')[0];
+  const bWarm = warmsUp?.figures.find((f) => f.who === 'b');
+  assert.ok(bWarm, 'Expected figure b for "She warms up"');
+  assert.ok(!['step_back', 'walk_away', 'turn_away', 'arms_crossed'].includes(bWarm.pose), `Unexpected retreat pose ${bWarm.pose}`);
+
+  const theyThink = splitScriptToBeats('They think you are confident.')[0];
+  const aThink = theyThink?.figures.find((f) => f.who === 'a');
+  const bThink = theyThink?.figures.find((f) => f.who === 'b');
+  assert.ok(bThink, 'Expected figure b for "They think"');
+  assert.equal(bThink.pose, 'think');
+  assert.notEqual(aThink?.pose, 'think', 'Person A must not steal think pose when B is thinking');
+
+  const talking = splitScriptToBeats("And once they're talking, don't waste it.")[0];
+  const aTalk = talking?.figures.find((f) => f.who === 'a');
+  const bTalk = talking?.figures.find((f) => f.who === 'b');
+  assert.ok(bTalk, 'Expected figure b for "they\'re talking"');
+  assert.equal(bTalk.pose, 'talk');
+  assert.equal(aTalk?.pose, 'listen');
+
+  const nlWalk = splitScriptToBeats('Zij loopt weg omdat je te veel praat.')[0];
+  const bNl = nlWalk?.figures.find((f) => f.who === 'b');
+  assert.ok(bNl, 'Expected figure b for "Zij loopt weg"');
+  assert.equal(bNl.pose, 'walk_away');
+});
+
 
 
