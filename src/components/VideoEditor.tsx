@@ -50,7 +50,6 @@ import {
   BeatProp,
   BeatSpeechBubble,
   CAMERA_LABELS,
-  EDGE_TTS_VOICES,
   EMOTION_LABELS,
   ExplainerVideoRow,
   FigureAt,
@@ -162,6 +161,7 @@ export default function VideoEditor({
   const [unspokenTable, setUnspokenTable] = useState<UnspokenProductionRow[]>([]);
   const [unspokenClaims, setUnspokenClaims] = useState<UnspokenFactualClaim[]>([]);
   const [viralVariantIdx, setViralVariantIdx] = useState<number>(0);
+  const [partnerGender, setPartnerGender] = useState<'girl' | 'boy'>('girl');
 
   const [musicSignedUrl, setMusicSignedUrl] = useState<string | null>(null);
   const [voiceoverSignedUrl, setVoiceoverSignedUrl] = useState<string | null>(null);
@@ -464,7 +464,10 @@ export default function VideoEditor({
 
   function handleSplitSentences(sourceScript = script) {
     setError(null);
-    const next = splitScriptToBeats(sourceScript);
+    const next = splitScriptToBeats(sourceScript, {
+      defaultPrimaryGender: 'boy',
+      defaultSecondaryGender: partnerGender,
+    });
     if (next.length === 0) {
       setError('Plak of upload eerst een script om te analyseren.');
       return;
@@ -1621,18 +1624,21 @@ export default function VideoEditor({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Stem (edge-tts)</span>
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">2e personage (wit)</span>
               <select
                 disabled={isWorkerActive}
-                value={voice.startsWith('en-') ? voice : 'en-US-AndrewNeural'}
-                onChange={(e) => setVoice(e.target.value)}
+                value={partnerGender}
+                onChange={(e) => {
+                  const nextGen = e.target.value as 'girl' | 'boy';
+                  setPartnerGender(nextGen);
+                  if (script.trim()) {
+                    handleSplitSentences(script);
+                  }
+                }}
                 className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
               >
-                {EDGE_TTS_VOICES.filter((v) => v.id.startsWith('en-')).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
+                <option value="girl">Meisje (wit)</option>
+                <option value="boy">Jongen (wit)</option>
               </select>
             </label>
           </div>

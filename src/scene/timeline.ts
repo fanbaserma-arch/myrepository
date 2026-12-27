@@ -1086,22 +1086,12 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
               ? 'listen'
               : partner.poseB;
       const isGirlContext = isGirlScene || scriptHasGirl;
-      const keepLeftSide =
-        isGirlContext ||
-        mustPair ||
-        Boolean(scenicAction) ||
-        poseA === 'door_slam' ||
-        poseA === 'open_door' ||
-        poseA === 'climb_stairs' ||
-        poseA === 'punch' ||
-        poseA === 'walk_and_punch';
-      const flipRoles = !keepLeftSide && idx % 2 === 1;
       const resolvedPrimaryGender: FigureGender = options?.defaultPrimaryGender ?? (isGirlContext ? 'boy' : 'neutral');
       const resolvedSecondaryGender: FigureGender = options?.defaultSecondaryGender ?? (isGirlContext ? 'girl' : 'neutral');
       const figA: BeatFigure = {
         who: 'a',
         pose: poseA,
-        at: flipRoles ? 'right' : 'left',
+        at: 'left',
         emotion: emotionA,
         isMain: true,
         gender: resolvedPrimaryGender,
@@ -1111,7 +1101,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       const figB: BeatFigure = {
         who: 'b',
         pose: poseB,
-        at: flipRoles ? 'left' : 'right',
+        at: 'right',
         emotion:
           speechCue?.who === 'b'
             ? speechCue.kind === 'thought'

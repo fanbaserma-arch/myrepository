@@ -33,7 +33,7 @@ GAP_SILENCE_SEC = 0.080
 MAX_SILENCE_SEC = 0.250
 SECTION_CARD_DURATION_SEC = 1.45
 SILENCE_TRIM_FILTER = "silenceremove=start_periods=1:start_duration=0.0:start_threshold=-48dB"
-MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
+MAX_STORAGE_FILE_BYTES = 150 * 1024 * 1024
 MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
 
@@ -766,16 +766,23 @@ def _distinct_partner_voice(narrator_voice: str, is_female: bool) -> str:
     if nv.startswith("nl-"):
         if is_female:
             return "nl-BE-DenaNeural" if nv == "nl-NL-FennaNeural" else "nl-NL-FennaNeural"
-        return "nl-BE-ArnaudNeural" if nv == "nl-NL-MaartenNeural" else "nl-NL-MaartenNeural"
+        return "nl-NL-BartNeural" if nv != "nl-NL-BartNeural" else "nl-BE-ArnaudNeural"
     if is_female:
         return "en-US-EmmaNeural" if nv == "en-US-AvaNeural" else "en-US-AvaNeural"
-    return "en-US-DavisNeural" if nv == "en-US-GuyNeural" else "en-US-GuyNeural"
+    # Distinct male voice for second boy partner (not narrator, not Steffan/Davis)
+    candidates = ["en-US-RyanNeural", "en-US-ChristopherNeural", "en-US-EricNeural"]
+    for c in candidates:
+        if c != nv and c != "en-US-SteffanNeural" and c != "en-US-DavisNeural":
+            return c
+    return "en-US-RyanNeural"
 
 
 def _is_partner_female(beat: Dict[str, Any], label: str, raw_say: str) -> bool:
     """Geeft True als partner/personage 'b' een vrouwenstem moet krijgen."""
     figs = beat.get("figures") or []
     fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), {})
+    if fig_b.get("gender") == "boy":
+        return False
     if fig_b.get("gender") == "girl":
         return True
     lbl = str(label or "")
