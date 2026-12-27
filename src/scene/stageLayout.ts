@@ -131,17 +131,46 @@ export function quadBezierLength(
 }
 
 const DIALOGUE_PREFIX_RE =
-  /^\s*(you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|her|him|they|them|someone|partner)\s*:\s*(.+)$/i;
-const INLINE_SPEAKER_QUOTE_RE =
-  /\b(you|protagonist|viewer|ik|jij|je|hij|zij|ze|he|she|they|someone|partner|person\s*[ab])\s+(?:say|says|said|ask|asks|asked|reply|replies|replied|whisper|whispers|shout|shouts|zegt|zeg|vraagt|antwoordt)\s*[:,]?\s*["“”]([^"“”]{2,})["“”]/i;
+  /^\s*(you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$/i;
+const INLINE_ATTR_QUOTE_RE =
+  /\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|your\s+brain\s+(?:asks?|answers?|thinks?|says?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*:?\s*["“”]([^"“”]{2,})["“”]/i;
+const OTHER_PERSON_THOUGHT_RE =
+  /\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|underestimates?|underestimated|connects?|connecting|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)/i;
+const OTHER_PERSON_SPEECH_RE =
+  /\b(someone|somebody|she|they|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|was\s+)?(asks?|asking|asked|says?|saying|said|tells?|telling|replies|replied|whispers?|calls?|complains?|mentions?|answers?|vraagt|zegt|roept|antwoordt|fluistert)\b([^.!?]*)/i;
 const FULL_QUOTE_RE = /^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$/;
-const PROTAGONIST_LABELS = new Set(['you', 'me', 'protagonist', 'viewer', 'ik', 'jij', 'je']);
+const PROTAGONIST_LABELS = new Set(['you', 'me', 'zelf', 'protagonist', 'hoofdpersoon', 'viewer', 'ik', 'jij', 'je']);
+
+function trimBubbleSnippet(raw: string, isQuestion = false): string {
+  let txt = String(raw || '').replace(/^[\s,:"“”'—-]+|[\s"“”]+$/g, '').trim();
+  txt = txt.replace(/^(?:that|whether|if|about|how|to|of|dat)\s+/i, '').trim();
+  const words = txt.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return isQuestion ? '?' : '...';
+  const kept: string[] = [];
+  for (const w of words.slice(0, 4)) {
+    const cand = [...kept, w].join(' ');
+    if (cand.length <= 23) {
+      kept.push(w);
+    } else {
+      break;
+    }
+  }
+  if (kept.length === 0) {
+    kept.push(words[0].slice(0, 23));
+  }
+  let out = kept.join(' ').replace(/[,;:-]+$/, '');
+  if (isQuestion && !out.endsWith('?')) {
+    out = out.replace(/[.!]+$/, '') + '?';
+  }
+  return out.slice(0, 26);
+}
 
 export interface DialogueInfo {
   who: 'a' | 'b';
   text: string;
   label: string;
   isFullDialogue: boolean;
+  kind: 'speech' | 'thought';
 }
 
 export function detectDialogueInfo(
@@ -151,48 +180,114 @@ export function detectDialogueInfo(
   const rawSay = (beat.say ?? '').trim();
   if (!rawSay) return null;
   const figs = beat.figures ?? [];
-  const hasB = figs.some((f) => f.who === 'b');
-
-  const resolveSpeakerWho = (rawLabel: string, explicitAb: string): 'a' | 'b' => {
-    const low = rawLabel.toLowerCase().trim();
-    if (explicitAb === 'a' || PROTAGONIST_LABELS.has(low)) return 'a';
-    if (explicitAb === 'b') return hasB ? 'b' : 'a';
-    return hasB ? 'b' : 'a';
-  };
+  const figA = figs.find((f) => f.who !== 'b');
+  const figB = figs.find((f) => f.who === 'b');
+  const hasB = Boolean(figB);
 
   const mPref = DIALOGUE_PREFIX_RE.exec(rawSay);
   if (mPref) {
     const label = mPref[1].trim();
-    const abTok = (mPref[2] || mPref[3] || mPref[4] || '').toLowerCase();
-    const text = mPref[5].replace(/^["“”]+|["“”]+$/g, '').trim();
-    return { who: resolveSpeakerWho(label, abTok), text, label, isFullDialogue: true };
-  }
-
-  const mInline = INLINE_SPEAKER_QUOTE_RE.exec(rawSay);
-  if (mInline) {
-    const label = mInline[1].trim();
-    const abTok = label.toLowerCase().endsWith(' a') ? 'a' : label.toLowerCase().endsWith(' b') ? 'b' : '';
-    const text = mInline[2].trim();
-    return { who: resolveSpeakerWho(label, abTok), text, label, isFullDialogue: false };
+    const low = label.toLowerCase();
+    const abTok = (mPref[2] || mPref[3] || mPref[4] || mPref[5] || '').toLowerCase();
+    const text = mPref[6].replace(/^["“”]+|["“”]+$/g, '').trim();
+    let who: 'a' | 'b' = 'a';
+    if (abTok === 'a' || PROTAGONIST_LABELS.has(low)) {
+      who = 'a';
+    } else if (
+      abTok === 'b' ||
+      ['zij', 'ze', 'vrouw', 'vriendin', 'vriend', 'ander', 'baas', 'she', 'her', 'woman', 'girl', 'friend', 'other', 'they', 'them', 'boss', 'someone', 'partner'].includes(low)
+    ) {
+      who = 'b';
+    } else if (['hij', 'he', 'man', 'guy'].includes(low)) {
+      const bIsGirl = figB?.gender === 'girl';
+      const aPassive = Boolean(figA && ['idle', 'listen', 'step_back', 'arms_crossed'].includes(figA.pose));
+      const bActive = Boolean(figB && ['talk', 'explain', 'point', 'shout', 'argue', 'whisper', 'gossip_whisper'].includes(figB.pose));
+      who = hasB && !bIsGirl && aPassive && bActive ? 'b' : 'a';
+    } else {
+      who = hasB ? 'b' : 'a';
+    }
+    return { who, text, label, isFullDialogue: true, kind: 'speech' };
   }
 
   const mQuote = FULL_QUOTE_RE.exec(rawSay);
   if (mQuote) {
     const text = mQuote[1].trim();
     const bubbleSpeaker = (beat.speechBubbles ?? []).find((sb) => sb.style !== 'check')?.who;
-    const poseA = figs.find((f) => f.who === 'a')?.pose;
-    const poseB = figs.find((f) => f.who === 'b')?.pose;
+    const poseA = figA?.pose;
+    const poseB = figB?.pose;
     let who: 'a' | 'b' = 'a';
     if (bubbleSpeaker === 'a' || bubbleSpeaker === 'b') {
       who = bubbleSpeaker === 'b' && hasB ? 'b' : 'a';
-    } else if (hasB && (poseB === 'talk' || poseB === 'shout' || poseB === 'argue') && poseA !== 'talk' && poseA !== 'shout') {
+    } else if (
+      hasB &&
+      poseA &&
+      ['idle', 'listen', 'step_back', 'arms_crossed', 'sit_think', 'cower_small'].includes(poseA) &&
+      poseB &&
+      ['talk', 'explain', 'point', 'shout', 'argue', 'whisper', 'gossip_whisper'].includes(poseB)
+    ) {
       who = 'b';
     } else if (poseA === 'talk' || poseA === 'shout' || poseA === 'argue' || poseA === 'whisper') {
       who = 'a';
     } else {
-      who = hasB ? 'b' : 'a';
+      who = figA ? 'a' : hasB ? 'b' : 'a';
     }
-    return { who, text, label: '', isFullDialogue: true };
+    return { who, text, label: '', isFullDialogue: true, kind: 'speech' };
+  }
+
+  const mInline = INLINE_ATTR_QUOTE_RE.exec(rawSay);
+  if (mInline) {
+    const attr = mInline[1].toLowerCase().trim();
+    const text = mInline[2].trim();
+    const isThought = /\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b/.test(attr);
+    let who: 'a' | 'b' = 'a';
+    if (
+      attr.includes('she ') ||
+      attr.includes('they ') ||
+      attr.includes('someone ') ||
+      attr.includes('other person') ||
+      attr.includes('partner') ||
+      attr.includes('listener') ||
+      attr.includes('zij ')
+    ) {
+      who = 'b';
+    } else if (attr.startsWith('he ') || attr.startsWith('hij ')) {
+      const bIsGirl = figB?.gender === 'girl';
+      who = bIsGirl || !hasB ? 'a' : 'b';
+    }
+    return {
+      who,
+      text,
+      label: attr,
+      isFullDialogue: false,
+      kind: isThought ? 'thought' : 'speech',
+    };
+  }
+
+  const mOtherSpeech = OTHER_PERSON_SPEECH_RE.exec(rawSay);
+  if (mOtherSpeech) {
+    const subj = mOtherSpeech[1].trim();
+    const verb = mOtherSpeech[2].toLowerCase().trim();
+    const tail = mOtherSpeech[3] || '';
+    const snippet = trimBubbleSnippet(tail, verb.startsWith('ask') || verb.startsWith('vraagt'));
+    if (snippet) {
+      return { who: 'b', text: snippet, label: subj, isFullDialogue: false, kind: 'speech' };
+    }
+  }
+
+  const mOtherThought = OTHER_PERSON_THOUGHT_RE.exec(rawSay);
+  if (mOtherThought) {
+    const subj = mOtherThought[1].trim();
+    const verb = mOtherThought[2].toLowerCase().trim();
+    const tail = mOtherThought[3] || '';
+    const isQ =
+      verb.startsWith('decid') ||
+      verb.startsWith('wonder') ||
+      verb.startsWith('twijfel') ||
+      verb.startsWith('vraagt') ||
+      tail.toLowerCase().includes('whether') ||
+      rawSay.includes('?');
+    const snippet = trimBubbleSnippet(tail, isQ);
+    return { who: 'b', text: snippet, label: subj, isFullDialogue: false, kind: 'thought' };
   }
 
   return null;
@@ -392,7 +487,19 @@ export function computeStageFrame(
   const beat = active?.item.beat ?? null;
   const localFrame = active?.localFrame ?? 0;
 
-  const rawFigures = ensureInteractivePartner(beat?.figures ?? []);
+  const dlg = detectDialogueInfo(beat);
+  let rawFigures = ensureInteractivePartner(beat?.figures ?? []);
+  if (dlg?.who === 'b' && !rawFigures.some((f) => f.who === 'b') && rawFigures.length > 0) {
+    rawFigures = [
+      { ...rawFigures[0], at: 'left' },
+      {
+        who: 'b',
+        pose: dlg.kind === 'thought' ? 'think' : 'talk',
+        at: 'right',
+        emotion: dlg.kind === 'thought' ? 'curious' : 'confident',
+      },
+    ];
+  }
   const sameAt = rawFigures.length === 2 && rawFigures[0].at === rawFigures[1].at;
 
   const activeBeatIndex = active?.item.index ?? 0;
@@ -400,7 +507,6 @@ export function computeStageFrame(
   const slideProgress = isFirstBeat ? 1 : easeOutQuint(localFrame / SLIDE_IN_FRAMES);
   // Keep every scene crisp & readable — zero dark fade-in on frame 0, minimal crisp transition after
   const figOpacity = isFirstBeat ? 1 : 0.86 + slideProgress * 0.14;
-  const dlg = detectDialogueInfo(beat);
   const rawCamera: BeatCamera = sanitizeCamera(beat?.camera);
 
   const isPair = rawFigures.length === 2;
@@ -613,16 +719,25 @@ export function computeStageFrame(
       fig.gender ?? (isGirlContext ? (fig.who === 'b' ? 'girl' : 'boy') : 'neutral');
 
     const speakingWhoSet = new Set<'a' | 'b'>();
-    if (dlg) speakingWhoSet.add(dlg.who);
-    for (const sb of beat?.speechBubbles ?? []) {
-      if (sb && sb.style !== 'check') speakingWhoSet.add(sb.who);
+    const thinkingWhoSet = new Set<'a' | 'b'>();
+    if (dlg) {
+      if (dlg.kind === 'thought') thinkingWhoSet.add(dlg.who);
+      else speakingWhoSet.add(dlg.who);
     }
-    const isTalking =
-      speakingWhoSet.size > 0
+    for (const sb of beat?.speechBubbles ?? []) {
+      if (!sb || sb.style === 'check') continue;
+      if (sb.style === 'thought') thinkingWhoSet.add(sb.who);
+      else speakingWhoSet.add(sb.who);
+    }
+    const isThinking = thinkingWhoSet.has(fig.who) && !speakingWhoSet.has(fig.who);
+    const isTalking = isThinking
+      ? false
+      : speakingWhoSet.size > 0
         ? speakingWhoSet.has(fig.who)
         : Boolean(geo.forceTalking && (fig.pose === 'talk' || fig.pose === 'shout' || fig.pose === 'argue'));
     const fxKind =
-      speakingWhoSet.size > 0 && !speakingWhoSet.has(fig.who) && (rawFxKind === 'sound_waves' || rawFxKind === 'dragon_shout')
+      (isThinking || (speakingWhoSet.size > 0 && !speakingWhoSet.has(fig.who))) &&
+      (rawFxKind === 'sound_waves' || rawFxKind === 'dragon_shout')
         ? undefined
         : rawFxKind;
 
@@ -941,7 +1056,7 @@ export function computeStageFrame(
     Array.isArray(beat?.speechBubbles) && beat.speechBubbles.length > 0
       ? beat.speechBubbles
       : dlg
-        ? [{ who: dlg.who, text: dlg.text, style: 'normal' as SpeechBubbleStyle }]
+        ? [{ who: dlg.who, text: dlg.text, style: (dlg.kind === 'thought' ? 'thought' : 'normal') as SpeechBubbleStyle }]
         : [];
 
   const bubbles: ComputedBubble[] = [];
@@ -975,11 +1090,11 @@ export function computeStageFrame(
         camera === 'overhead'
           ? (isVertical ? 1050 : 590) - 96 * speakerFp.scale
           : speakerFp.y - 299 * speakerFp.scale;
-      const tailH = 28;
+      const tailH = style === 'thought' ? 48 : 28;
       // Stagger colliding bubbles slightly vertically for crisp visual tension
       const staggerY = isClash ? (bi === 0 ? -36 : 22) : 0;
       const bottom = headTopY - tailH - (isVertical ? 22 : 18) + floatY + staggerY;
-      const top = Math.max(titleCenterY + titleLineHeight + 24, bottom - bh);
+      const top = Math.max(titleCenterY + titleLineHeight + 12, bottom - bh);
       let cx = speakerFp.x;
       if (isClash) {
         cx = bi === 0 ? Math.min(speakerFp.x + 28, width * 0.28) : Math.max(speakerFp.x - 28, width * 0.72);
@@ -992,7 +1107,10 @@ export function computeStageFrame(
       const left = Math.max(marginX, Math.min(width - marginX - bw, cx - bw / 2));
       const right = left + bw;
       const tailTipX = Math.max(left + 32, Math.min(right - 32, speakerFp.x));
-      const tailTipY = Math.max(top + bh + 12, headTopY - (isVertical ? 8 : 6) + floatY);
+      const tailTipY = Math.max(
+        top + bh + (style === 'thought' ? 28 : 12),
+        headTopY - (style === 'thought' ? (isVertical ? 14 : 12) : (isVertical ? 8 : 6)) + floatY,
+      );
       bubbles.push({
         who: sb.who,
         style,

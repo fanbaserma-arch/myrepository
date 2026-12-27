@@ -177,3 +177,48 @@ Ask a little and listen closely.`;
   assert.equal(report.passedCount, 4);
 });
 
+test('runPreExportQualityGate flags warm lines paired with retreating poses and repairBeatsForQualityGate fixes them', () => {
+  const script =
+    'Someone is deciding whether they like you. She warms up and starts liking you more.';
+  const broken: Beat[] = [
+    {
+      say: 'Someone is deciding whether they like you.',
+      title: 'DECIDING IF THEY LIKE YOU',
+      figures: [
+        { who: 'a', at: 'left', pose: 'explain', emotion: 'curious', isMain: true },
+        { who: 'b', at: 'right', pose: 'talk', emotion: 'neutral', fx: 'sound_waves', gender: 'girl' },
+      ],
+      speechBubbles: [{ who: 'a', text: 'Deciding', style: 'normal' }],
+    },
+    {
+      say: 'She warms up and starts liking you more.',
+      title: 'WARMING UP TO YOU',
+      prop: 'broken_heart',
+      figures: [
+        { who: 'a', at: 'left', pose: 'explain', emotion: 'confident', isMain: true },
+        { who: 'b', at: 'right', pose: 'step_back', emotion: 'disgusted', gender: 'girl' },
+      ],
+    },
+  ];
+
+  const initialReport = runPreExportQualityGate({ script, beats: broken });
+  assert.equal(initialReport.blocked, true);
+
+  const repaired = repairBeatsForQualityGate(broken, script);
+  assert.equal(repaired[0].speechBubbles?.[0]?.who, 'b');
+  assert.equal(repaired[0].speechBubbles?.[0]?.style, 'thought');
+  const b0 = repaired[0].figures.find((f) => f.who === 'b');
+  assert.equal(b0?.pose, 'think');
+  assert.equal(b0?.fx, undefined);
+
+  const b1 = repaired[1].figures.find((f) => f.who === 'b');
+  assert.notEqual(b1?.pose, 'step_back');
+  assert.notEqual(b1?.pose, 'walk_away');
+  assert.notEqual(b1?.pose, 'arms_crossed');
+  assert.notEqual(repaired[1].prop, 'broken_heart');
+
+  const fixedReport = runPreExportQualityGate({ script, beats: repaired });
+  assert.equal(fixedReport.blocked, false, `Still blocked: ${fixedReport.blockerReasons.join('; ')}`);
+});
+
+

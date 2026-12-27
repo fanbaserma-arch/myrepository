@@ -519,7 +519,7 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(dlg_sr["who"], "b")
         self.assertEqual(dlg_sr["text"], "Stop explaining everything.")
 
-        # Gele hoofdpersoon ('a') krijgt ALTIJD een mannelijke stem die ANDERS is dan de verteller
+        # Gele hoofdpersoon ('a') krijgt ALTIJD een lichte mannelijke stem die ANDERS is dan de verteller
         main_char_beat = {
             "say": "You: Never back down cleanly.",
             "figures": [
@@ -528,14 +528,42 @@ class WorkerLogicTests(unittest.TestCase):
             ],
         }
         mv_en, is_ch_en, clean_en = worker.resolve_beat_speaker_voice(main_char_beat, "en-US-AndrewNeural")
-        self.assertEqual(mv_en, "en-US-ChristopherNeural")
+        self.assertEqual(mv_en, "en-US-SteffanNeural")
         self.assertNotEqual(mv_en, "en-US-AndrewNeural")
         self.assertTrue(is_ch_en)
         self.assertEqual(clean_en, "Never back down cleanly.")
+        mv_en2, _, _ = worker.resolve_beat_speaker_voice(main_char_beat, "en-US-SteffanNeural")
+        self.assertEqual(mv_en2, "en-US-DavisNeural")
         mv_nl, is_ch_nl, _ = worker.resolve_beat_speaker_voice(main_char_beat, "nl-NL-FennaNeural")
         self.assertEqual(mv_nl, "nl-NL-MaartenNeural")
         mv_nl2, _, _ = worker.resolve_beat_speaker_voice(main_char_beat, "nl-NL-MaartenNeural")
         self.assertEqual(mv_nl2, "nl-BE-ArnaudNeural")
+
+        # Gedachten en uitspraken van 'someone'/'she'/'they'/'the other person' worden aan persoon 'b' toegeschreven
+        thought_beat = {
+            "say": "Someone is deciding whether they like you.",
+            "figures": [{"who": "a", "pose": "walk_toward", "at": "center"}],
+        }
+        sanitized_thought = worker.sanitize_beats([thought_beat])[0]
+        self.assertEqual(len(sanitized_thought["figures"]), 2)
+        self.assertEqual(sanitized_thought["figures"][1]["who"], "b")
+        self.assertEqual(sanitized_thought["figures"][1]["pose"], "think")
+        self.assertEqual(sanitized_thought["speechBubbles"][0]["who"], "b")
+        self.assertEqual(sanitized_thought["speechBubbles"][0]["style"], "thought")
+
+        # Positieve gevoelens mogen NOOIT een terugdeinzende 'step_back'/'walk_away'/'broken_heart' actie krijgen
+        contradictory_beat = {
+            "say": "She warms up and starts liking you more.",
+            "prop": "broken_heart",
+            "figures": [
+                {"who": "a", "pose": "lean_in", "at": "left", "gender": "boy"},
+                {"who": "b", "pose": "step_back", "at": "right", "emotion": "tense", "gender": "girl"},
+            ],
+        }
+        sanitized_warm = worker.sanitize_beats([contradictory_beat])[0]
+        self.assertNotIn(sanitized_warm["figures"][1]["pose"], ("step_back", "walk_away", "arms_crossed", "turn_away"))
+        self.assertEqual(sanitized_warm["figures"][1]["emotion"], "happy")
+        self.assertEqual(sanitized_warm["prop"], "heart")
 
         prefix_beat = {
             "say": "Zij: Dat bedoelde ik niet.",

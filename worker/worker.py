@@ -218,6 +218,8 @@ _MALE_VOICES = {
     "nl-BE-ArnaudNeural",
     "en-US-AndrewNeural",
     "en-US-AndrewMultilingualNeural",
+    "en-US-SteffanNeural",
+    "en-US-EricNeural",
     "en-US-ChristopherNeural",
     "en-US-GuyNeural",
     "en-US-BrianNeural",
@@ -254,7 +256,15 @@ def ensure_voice_matches_script_language(
     prefer_male = raw_voice in _MALE_VOICES
 
     if lang == "en":
-        if raw_voice in ("en-US-AndrewNeural", "en-US-JennyNeural", "en-US-ChristopherNeural", "en-US-BrianNeural"):
+        if raw_voice in (
+            "en-US-AndrewNeural",
+            "en-US-JennyNeural",
+            "en-US-SteffanNeural",
+            "en-US-DavisNeural",
+            "en-US-EricNeural",
+            "en-US-ChristopherNeural",
+            "en-US-BrianNeural",
+        ):
             return raw_voice, "en", False
         if raw_voice.startswith("nl-"):
             next_voice = "en-US-AndrewNeural" if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-JennyNeural"
@@ -571,13 +581,21 @@ def _prepare_expressive_tts_text(say: str, mode: str) -> str:
 
 
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab]))\s*:\s*(.+)$",
+    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|someone|partner)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 # Alleen dubbele aanhalingstekens triggeren een personage-stem (enkele apostroffen niet!).
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells)|they\s+(?:say|ask)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|your\s+brain\s+(?:asks?|answers?|thinks?|says?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    re.IGNORECASE,
+)
+_OTHER_PERSON_THOUGHT_RE = re.compile(
+    r"\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|underestimates?|underestimated|connects?|connecting|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)",
+    re.IGNORECASE,
+)
+_OTHER_PERSON_SPEECH_RE = re.compile(
+    r"\b(someone|somebody|she|they|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|was\s+)?(asks?|asking|asked|says?|saying|said|tells?|telling|replies|replied|whispers?|calls?|complains?|mentions?|answers?|vraagt|zegt|roept|antwoordt|fluistert)\b([^.!?]*)",
     re.IGNORECASE,
 )
 _FEMALE_CONTEXT_RE = re.compile(
@@ -590,8 +608,29 @@ _MALE_LABEL_RE = re.compile(
 )
 
 
+def _trim_bubble_snippet(raw: str, is_question: bool = False) -> str:
+    txt = re.sub(r'^[\s,:"“”\'—-]+|[\s"“”]+$', "", str(raw or "")).strip()
+    txt = re.sub(r"^(?:that|whether|if|about|how|to|of|dat)\s+", "", txt, flags=re.IGNORECASE).strip()
+    words = [w for w in txt.split() if w]
+    if not words:
+        return "?" if is_question else "..."
+    kept: List[str] = []
+    for w in words[:4]:
+        cand = " ".join([*kept, w])
+        if len(cand) <= 23:
+            kept.append(w)
+        else:
+            break
+    if not kept:
+        kept = [words[0][:23]]
+    out = " ".join(kept).rstrip(",;:-")
+    if is_question and not out.endswith("?"):
+        out = out.rstrip(".!") + "?"
+    return out[:26]
+
+
 def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Deterministische dialoog-detectie: wijst elk spraakfragment aan exact de juiste spreker ('a' of 'b')."""
+    """Deterministische dialoog- en gedachtedetectie: wijst spraak & andermans gedachten aan exact de juiste figuur ('a' of 'b')."""
     raw_say = str(beat.get("say") or "").strip()
     if not raw_say:
         return None
@@ -608,7 +647,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         text = m_pref.group(6).strip()
         if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
-        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss"):
+        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
             who = "b" if has_b else "a"
         elif low_lbl in ("hij", "he", "man", "guy"):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
@@ -617,7 +656,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             who = "b" if (has_b and not b_is_girl and a_passive and b_active) else "a"
         else:
             who = "b" if has_b else "a"
-        return {"who": who, "text": text, "label": label, "is_full_dialogue": True}
+        return {"who": who, "text": text, "label": label, "is_full_dialogue": True, "kind": "speech"}
 
     m_quote = _FULL_QUOTE_RE.match(raw_say)
     if m_quote:
@@ -625,38 +664,63 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
         b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
         who = "b" if (has_b and a_passive and b_active) else ("a" if fig_a else ("b" if has_b else "a"))
-        return {"who": who, "text": text, "label": "", "is_full_dialogue": True}
+        return {"who": who, "text": text, "label": "", "is_full_dialogue": True, "kind": "speech"}
 
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
     if m_inline:
         attr = m_inline.group(1).lower().strip()
         text = m_inline.group(2).strip()
-        if any(attr.startswith(p) for p in ("she ", "they ", "zij ")) and has_b:
+        is_thought = bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
+        if any(p in attr for p in ("she ", "they ", "someone ", "other person", "partner", "listener", "zij ")):
             who = "b"
-        elif any(attr.startswith(p) for p in ("you ", "say", "ask", "tell ", "jij ")):
+        elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
             who = "a"
         elif attr.startswith(("he ", "hij ")):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
             who = "a" if (b_is_girl or not has_b) else "b"
         else:
             who = "a"
-        return {"who": who, "text": text, "label": attr, "is_full_dialogue": False}
+        return {
+            "who": who,
+            "text": text,
+            "label": attr,
+            "is_full_dialogue": False,
+            "kind": "thought" if is_thought else "speech",
+        }
+
+    m_other_speech = _OTHER_PERSON_SPEECH_RE.search(raw_say)
+    if m_other_speech:
+        subj = m_other_speech.group(1).strip()
+        verb = m_other_speech.group(2).lower().strip()
+        tail = m_other_speech.group(3) or ""
+        snippet = _trim_bubble_snippet(tail, is_question=verb.startswith(("ask", "vraagt")))
+        if snippet:
+            return {"who": "b", "text": snippet, "label": subj, "is_full_dialogue": False, "kind": "speech"}
+
+    m_other_thought = _OTHER_PERSON_THOUGHT_RE.search(raw_say)
+    if m_other_thought:
+        subj = m_other_thought.group(1).strip()
+        verb = m_other_thought.group(2).lower().strip()
+        tail = m_other_thought.group(3) or ""
+        is_q = verb.startswith(("decid", "wonder", "twijfel", "vraagt")) or ("whether" in tail.lower()) or ("?" in raw_say)
+        snippet = _trim_bubble_snippet(tail, is_question=is_q)
+        return {"who": "b", "text": snippet, "label": subj, "is_full_dialogue": False, "kind": "thought"}
 
     return None
 
 
 def _distinct_protagonist_male_voice(narrator_voice: str) -> str:
-    """Geeft ALTIJD een mannelijke stem voor de gele hoofdpersoon ('a') die anders is dan de verteller."""
+    """Geeft ALTIJD een lichte, heldere mannelijke stem voor de gele hoofdpersoon ('a') die anders is dan de verteller."""
     nv = str(narrator_voice or "en-US-AndrewNeural").strip()
     if nv.startswith("nl-"):
         if nv == "nl-NL-MaartenNeural":
             return "nl-BE-ArnaudNeural"
         return "nl-NL-MaartenNeural"
-    if nv == "en-US-ChristopherNeural":
-        return "en-US-AndrewNeural"
+    if nv == "en-US-SteffanNeural":
+        return "en-US-DavisNeural"
     if nv == "en-US-AndrewNeural":
-        return "en-US-ChristopherNeural"
-    return "en-US-ChristopherNeural" if nv != "en-US-ChristopherNeural" else "en-US-BrianNeural"
+        return "en-US-SteffanNeural"
+    return "en-US-SteffanNeural"
 
 
 def _distinct_partner_voice(narrator_voice: str, is_female: bool) -> str:
@@ -671,7 +735,7 @@ def _distinct_partner_voice(narrator_voice: str, is_female: bool) -> str:
 
 
 def resolve_beat_speaker_voice(beat: Dict[str, Any], narrator_voice: str) -> Tuple[str, bool, str]:
-    """Kiest de vertellerstem voor vertelling, een DISTINCT mannelijke stem voor hoofdpersoon 'a', en passende partnerstem voor 'b'."""
+    """Kiest de vertellerstem voor vertelling, een DISTINCT lichte mannelijke stem voor hoofdpersoon 'a', en passende partnerstem voor 'b'."""
     dlg = detect_dialogue_info(beat)
     raw_say = str(beat.get("say") or "").strip()
     if dlg and dlg.get("is_full_dialogue"):
@@ -836,7 +900,7 @@ async def _tts_to_mp3(
     volume: str = "+0%",
 ) -> List[Dict[str, Any]]:
     """Genereert MP3 én vangt exacte edge-tts WordBoundary woordtijden af in één stream."""
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch="+0Hz", volume="+0%")
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch or "+0Hz", volume=volume or "+0%")
     boundaries: List[Dict[str, Any]] = []
     audio_chunks: List[bytes] = []
 
@@ -871,7 +935,7 @@ def generate_beat_tts_mp3(
 ) -> List[Dict[str, Any]]:
     for attempt in range(4):
         try:
-            bounds = asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch="+0Hz", volume="+0%"))
+            bounds = asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%"))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
                 return bounds if isinstance(bounds, list) else []
         except Exception as exc:
@@ -895,7 +959,7 @@ async def _tts_batch_async(
         async with sem:
             for attempt in range(4):
                 try:
-                    bounds = await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch="+0Hz", volume="+0%")
+                    bounds = await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%")
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
                         all_bounds[idx] = bounds if isinstance(bounds, list) else []
                         done_count += 1
@@ -1102,7 +1166,105 @@ _ROMANTIC_GIRL_RE = re.compile(
 )
 
 
-def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
+_POSITIVE_WARMTH_RE = re.compile(
+    r"\b(warm\s+up|warmed\s+up|warms?\s+up|warmth|more\s+likeable|like\s+(?:you|her|him|them|someone|each\s+other)\s+better|liked\s+(?:them|you|him|her|better)|enjoy(?:ed|ing|s)?|feel(?:s|ing)?\s+(?:human|closer|safe|warm|heard|seen|valued)|rub\s+off|kind(?:ly|ness)?|generous|positive|friendly|smile[sd]?|smiling|trust(?:s|ed|ing)?|open(?:s|ed|ing)?\s+up|closer\s+to\s+you|warmer|appreciat\w*|positie\w*|warmte|warm\s+word\w*|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|glimlach\w*|dichterbij|openstellen|vertrouwen)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_RETREAT_RE = re.compile(
+    r"\b(pull\s+away|step\s+back|walk\s+away|walks?\s+away|turns?\s+away|trekt\s+weg|draait\s+weg|loopt\s+weg|terugdein\w*)\b",
+    re.IGNORECASE,
+)
+_CONTRADICTED_POSITIVE_POSES = {
+    "step_back", "walk_away", "arms_crossed", "turn_away", "cower_small",
+    "slump_sad", "fall_shock", "argue", "shout", "punch", "walk_and_punch",
+    "door_slam", "gossip_whisper", "pull_strings", "litter_trash",
+}
+
+
+def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool = False) -> Dict[str, Any]:
+    """Garandeert dat elke houding, emotie, prop en gedachtewolk 100% overeenkomt met wat er gezegd wordt."""
+    if isinstance(item.get("sectionCard"), dict):
+        return item
+    say = str(item.get("say") or "").strip()
+    if not say:
+        return item
+
+    figs = [dict(f) for f in (item.get("figures") or [])]
+    if not figs:
+        figs = [{"who": "a", "pose": "explain", "at": "center"}]
+
+    dlg = detect_dialogue_info(item)
+    if dlg and dlg.get("who") == "b" and not any(f.get("who") == "b" for f in figs):
+        figs[0]["at"] = "left"
+        figs.append({
+            "who": "b",
+            "pose": "think" if dlg.get("kind") == "thought" else "talk",
+            "at": "right",
+            "emotion": "curious" if dlg.get("kind") == "thought" else "confident",
+        })
+
+    if is_romantic or _ROMANTIC_GIRL_RE.search(say):
+        for fobj in figs:
+            if not fobj.get("gender") or fobj.get("gender") == "neutral":
+                fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
+
+    is_positive_warm = bool(_POSITIVE_WARMTH_RE.search(say)) and (
+        not _EXPLICIT_RETREAT_RE.search(say) or bool(_NEGATED_RETREAT_RE.search(say)) or bool(_NEGATED_WALK_AWAY_RE.search(say))
+    )
+    if is_positive_warm:
+        for fobj in figs:
+            pose = str(fobj.get("pose") or "idle")
+            if pose in _CONTRADICTED_POSITIVE_POSES or pose == "idle":
+                if dlg and dlg.get("who") == fobj.get("who"):
+                    fobj["pose"] = "think" if dlg.get("kind") == "thought" else "talk"
+                elif fobj.get("who") == "b":
+                    fobj["pose"] = "nod" if re.search(r"\b(warm|smile|like|enjoy|nod|friendly|positiv)\b", say, re.I) else "lean_in"
+                else:
+                    fobj["pose"] = "walk_toward" if re.search(r"\b(closer|warm|approach|dichterbij)\b", say, re.I) else "lean_in"
+            emo = str(fobj.get("emotion") or "neutral")
+            if emo in ("sad", "tense", "angry", "anxious", "disgusted", "ashamed", "fear", "overwhelmed", "neutral"):
+                fobj["emotion"] = "confident" if (fobj.get("who") == "a" and fobj.get("pose") in ("explain", "point")) else "happy"
+            if fobj.get("fx") in ("angry_steam", "dragon_shout", "gloom_lines", "sweat_drops", "overthink_spiral"):
+                fobj.pop("fx", None)
+        if item.get("prop") in ("broken_heart", "warning", "fist", "chain", "exclamation"):
+            item["prop"] = "heart" if (is_romantic or re.search(r"\b(like|warm|love|kind|heart|positiv|friend)\b", say, re.I)) else "star"
+        if item.get("lighting") == "dramatic":
+            item["lighting"] = "warm_glow"
+
+    # Vertaal andermans gedachten ('thought') & spraak ('speech') strikt naar de juiste figuur
+    if dlg:
+        target_who = dlg["who"]
+        kind = dlg.get("kind") or "speech"
+        b_style = "thought" if kind == "thought" else "normal"
+        existing_bubbles = list(item.get("speechBubbles") or [])
+        if not existing_bubbles or (len(existing_bubbles) == 1 and existing_bubbles[0].get("style") != "check" and existing_bubbles[0].get("who") != target_who):
+            item["speechBubbles"] = [{"who": target_who, "text": str(dlg["text"])[:32], "style": b_style}]
+        elif len(existing_bubbles) == 1 and existing_bubbles[0].get("who") == target_who and kind == "thought":
+            existing_bubbles[0]["style"] = "thought"
+            item["speechBubbles"] = existing_bubbles
+        for fobj in figs:
+            if fobj.get("who") == target_who:
+                if kind == "thought":
+                    if fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away"):
+                        fobj["pose"] = "think"
+                    if fobj.get("fx") in ("sound_waves", "dragon_shout"):
+                        fobj.pop("fx", None)
+                else:
+                    if fobj.get("pose") in ("idle", "listen", "step_back"):
+                        fobj["pose"] = "talk"
+                    if not fobj.get("fx"):
+                        fobj["fx"] = "sound_waves"
+            else:
+                if fobj.get("fx") in ("sound_waves", "dragon_shout"):
+                    fobj.pop("fx", None)
+                if fobj.get("pose") == "talk":
+                    fobj["pose"] = "listen"
+
+    item["figures"] = figs
+    return item
+
+
+def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, Any]]:
     if not isinstance(raw_beats, list):
         return []
     combined_say = " ".join(
@@ -1190,7 +1352,7 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
             bubbles: List[Dict[str, str]] = []
             for sb in raw_bubbles[:2]:
                 if isinstance(sb, dict) and str(sb.get("text") or "").strip():
-                    style = sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check") else "normal"
+                    style = sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check", "thought") else "normal"
                     bubbles.append({
                         "who": "b" if sb.get("who") == "b" else "a",
                         "text": str(sb.get("text")).strip()[:32],
@@ -1208,7 +1370,7 @@ def sanitize_beats(raw_beats: Any) -> List[Dict[str, Any]]:
             if sc_num:
                 sc_obj["number"] = sc_num
             item["sectionCard"] = sc_obj
-        out.append(item)
+        out.append(_align_beat_choreography_to_sentence(item, is_romantic=is_love_or_girl) if auto_align else item)
     return out
 
 
@@ -1298,7 +1460,7 @@ def run_pre_export_quality_gate(
     whisper_words: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Voert de verplichte 4-punts kwaliteitscheck uit en blokkeert export bij elk falend onderdeel."""
-    beats = sanitize_beats(video_or_project.get("beats"))
+    beats = sanitize_beats(video_or_project.get("beats"), auto_align=False)
     words = whisper_words if whisper_words is not None else (video_or_project.get("whisper_words") or [])
 
     # 1. Ondertiteling klopt woord-voor-woord met het script (incl. ontkenningen)
@@ -1352,7 +1514,11 @@ def run_pre_export_quality_gate(
                     speaker_issues.append(
                         f"Beat {idx + 1}: tekstwolkje staat op '{sb.get('who')}' i.p.v. spreker '{dlg['who']}'."
                     )
-        speaking_set = {dlg["who"]} if dlg else {sb.get("who") for sb in bubbles if sb.get("style") != "check"}
+        speaking_set = (
+            {dlg["who"]}
+            if (dlg and dlg.get("kind") != "thought")
+            else {sb.get("who") for sb in bubbles if sb.get("style") not in ("check", "thought")}
+        )
         if speaking_set:
             for f in figs:
                 if f.get("fx") in ("sound_waves", "dragon_shout") and f.get("who") not in speaking_set:
@@ -1382,6 +1548,13 @@ def run_pre_export_quality_gate(
             line_err.append("Ontkennend advies tegen schreeuwen toont schreeuwen.")
         if _NEGATED_WALK_AWAY_RE.search(say) and p0 == "walk_away" and contrast != "wrong":
             line_err.append("Ontkennend advies tegen weglopen toont weglopen.")
+        if (
+            _POSITIVE_WARMTH_RE.search(say)
+            and (not _EXPLICIT_RETREAT_RE.search(say) or _NEGATED_RETREAT_RE.search(say))
+            and any(f.get("pose") in _CONTRADICTED_POSITIVE_POSES for f in figs)
+            and contrast != "wrong"
+        ):
+            line_err.append("Tegenstrijdige beweging: positieve zin toont toch afwijzende of terugdeinzende houding.")
         if _OTHER_PEOPLE_RE.search(say) and len(figs) < 2 and scenic != "table_group":
             line_err.append("Script noemt andere personen, maar slechts 1 stickman is zichtbaar.")
         if idx == len(spoken_beats) - 1 and p0 == "idle" and not b.get("prop") and not b.get("speechBubbles"):
@@ -1497,9 +1670,10 @@ def step_voicing(video: Dict[str, Any]) -> None:
             dlg = detect_dialogue_info(b)
             speaker_voice, is_char, clean_spoken = resolve_beat_speaker_voice(b, voice)
             spoken_text = _prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else profiles[idx]["text"]
+            char_pitch = "+4Hz" if (is_char and dlg and dlg.get("who") == "a" and not speaker_voice.startswith("nl-")) else "+0Hz"
             if is_char and dlg:
                 print(
-                    f"[Worker] Beat {idx + 1} (personage '{dlg['who']}'): stemwissel -> {speaker_voice} + tekstwolkje.",
+                    f"[Worker] Beat {idx + 1} (personage '{dlg['who']}'): stemwissel -> {speaker_voice} (pitch={char_pitch}) + tekstwolkje.",
                     flush=True,
                 )
             else:
@@ -1509,7 +1683,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 speaker_voice,
                 spoken_text,
                 profiles[idx]["rate"],
-                "+0Hz",
+                char_pitch,
                 "+0%",
                 work / f"beat_{idx:03d}.mp3",
             ))

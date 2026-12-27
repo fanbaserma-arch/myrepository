@@ -1,6 +1,13 @@
 import { stripSectionHeaders } from './sectionCard';
 import { detectDialogueInfo } from './stageLayout';
-import { isHeadlineFragment, sanitizeBeats, writeGrammaticalSceneHeadline } from './timeline';
+import {
+  CONTRADICTED_POSITIVE_POSES,
+  EXPLICIT_RETREAT_RE,
+  isHeadlineFragment,
+  POSITIVE_WARMTH_RE,
+  sanitizeBeats,
+  writeGrammaticalSceneHeadline,
+} from './timeline';
 import { Beat, BeatFigure, PoseName, VideoFormat, WhisperWord } from './types';
 
 export interface QualityGateSampleFrame {
@@ -223,6 +230,10 @@ function checkSpeakerCharacterMatch(beats: Beat[]): QualityGateCheckItem {
     }
 
     const bubbles = Array.isArray(beat.speechBubbles) ? beat.speechBubbles : [];
+    const dlg = detectDialogueInfo(beat);
+    const hasThoughtBubbleOnly =
+      dlg?.kind === 'thought' ||
+      (bubbles.length > 0 && bubbles.every((b) => b.style === 'thought' || b.style === 'check'));
 
     if (expectedSpeaker) {
       const hasSpeakerFig = figs.some((f) => f.who === expectedSpeaker);
@@ -230,17 +241,19 @@ function checkSpeakerCharacterMatch(beats: Beat[]): QualityGateCheckItem {
         issues.push(`Shot ${idx + 1}: sprekend personage '${expectedSpeaker}' staat niet in beeld.`);
       }
       for (const bubble of bubbles) {
-        if (bubble.who && bubble.who !== expectedSpeaker && bubbles.length === 1) {
+        if (bubble.who && bubble.who !== expectedSpeaker && bubbles.length === 1 && bubble.style !== 'check') {
           issues.push(
             `Shot ${idx + 1}: tekstballon staat op '${bubble.who}' terwijl '${expectedSpeaker}' spreekt.`,
           );
         }
       }
-      for (const fig of figs) {
-        if (fig.who !== expectedSpeaker && (fig.fx === 'sound_waves' || fig.fx === 'dragon_shout')) {
-          issues.push(
-            `Shot ${idx + 1}: geluidsgolven ('${fig.fx}') staan op '${fig.who}' terwijl '${expectedSpeaker}' spreekt.`,
-          );
+      if (!hasThoughtBubbleOnly) {
+        for (const fig of figs) {
+          if (fig.who !== expectedSpeaker && (fig.fx === 'sound_waves' || fig.fx === 'dragon_shout')) {
+            issues.push(
+              `Shot ${idx + 1}: geluidsgolven ('${fig.fx}') staan op '${fig.who}' terwijl '${expectedSpeaker}' spreekt.`,
+            );
+          }
         }
       }
     } else if (bubbles.length > 0) {
@@ -253,7 +266,7 @@ function checkSpeakerCharacterMatch(beats: Beat[]): QualityGateCheckItem {
         const wrongWaveFig = figs.find(
           (f) => f.who !== bubbleWho && (f.fx === 'sound_waves' || f.fx === 'dragon_shout'),
         );
-        if (wrongWaveFig && bubbles.length === 1) {
+        if (wrongWaveFig && bubbles.length === 1 && bubble.style !== 'thought' && bubble.style !== 'check') {
           issues.push(
             `Shot ${idx + 1}: geluidsgolven staan op '${wrongWaveFig.who}' maar tekstballon staat op '${bubbleWho}'.`,
           );
@@ -316,6 +329,14 @@ function checkFramePerLineActions(beats: Beat[]): {
     }
     if (NEGATED_WALK_AWAY_RE.test(line) && mainFig && WALK_AWAY_POSES.has(mainFig.pose)) {
       issues.push(`Tegengestelde actie: '${mainFig.pose}' bij ontkenning ("niet weglopen").`);
+    }
+    if (
+      POSITIVE_WARMTH_RE.test(line) &&
+      (!EXPLICIT_RETREAT_RE.test(line) || NEGATED_RETREAT_RE.test(line)) &&
+      figs.some((f) => CONTRADICTED_POSITIVE_POSES.has(f.pose)) &&
+      beat.contrastTone !== 'wrong'
+    ) {
+      issues.push('Tegenstrijdige beweging: positieve zin toont afwijzende of terugdeinzende houding.');
     }
 
     // Mentioned people must appear on screen
@@ -553,12 +574,19 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
       }
     }
 
-    // Align speech bubbles & sound_waves strictly to the active speaker
+    // Align speech/thought bubbles & sound_waves strictly to the active speaker/thinker
     let bubbles = Array.isArray(beat.speechBubbles) ? beat.speechBubbles.map((b) => ({ ...b })) : undefined;
     if (intendedSpeaker) {
       const speaker = intendedSpeaker;
+      const isThought = dialogue?.kind === 'thought' || (bubbles?.length === 1 && bubbles[0].style === 'thought');
       figs = figs.map((f) => {
         if (f.who === speaker) {
+          if (isThought) {
+            const rest = { ...f };
+            if (rest.fx === 'sound_waves' || rest.fx === 'dragon_shout') delete rest.fx;
+            if (['talk', 'shout', 'argue', 'step_back', 'walk_away'].includes(rest.pose)) rest.pose = 'think';
+            return rest;
+          }
           return { ...f, fx: f.fx === 'dragon_shout' ? 'dragon_shout' : 'sound_waves' };
         }
         if (f.fx === 'sound_waves' || f.fx === 'dragon_shout') {
@@ -569,9 +597,15 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
         return f;
       });
       if (bubbles && bubbles.length === 1) {
-        bubbles = [{ ...bubbles[0], who: speaker }];
+        bubbles = [{ ...bubbles[0], who: speaker, style: isThought ? 'thought' : bubbles[0].style }];
       } else if (!bubbles || bubbles.length === 0) {
-        bubbles = [{ who: speaker, text: dialogue?.text || line.replace(SPEAKER_PREFIX_RE, '').trim(), style: 'normal' }];
+        bubbles = [
+          {
+            who: speaker,
+            text: dialogue?.text || line.replace(SPEAKER_PREFIX_RE, '').trim(),
+            style: isThought ? 'thought' : 'normal',
+          },
+        ];
       }
     } else if (bubbles && bubbles.length === 1) {
       const bWho = bubbles[0].who ?? 'a';

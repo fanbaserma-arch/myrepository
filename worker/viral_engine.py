@@ -1322,7 +1322,25 @@ def build_viral_short_payload(
         for idx, (say_line, beat_title) in enumerate(pairs):
             is_first = idx == 0
             is_last = idx == total_b - 1
-            c_idx = len(choreo) - 1 if is_last else (idx % max(1, len(choreo) - 1))
+            is_warm_line = bool(worker._POSITIVE_WARMTH_RE.search(say_line)) and not bool(worker._EXPLICIT_RETREAT_RE.search(say_line))
+            is_mistake_line = bool(re.search(r"\b(mistake|wrong|push|instant|drop|fake|argue|pull away|afstand|verkeerd|fout)\b", say_line, re.I)) and not is_warm_line
+            if is_last:
+                c_idx = len(choreo) - 1
+            elif is_warm_line:
+                warm_indices = [
+                    ci for ci, cp in enumerate(choreo)
+                    if cp.get("prop") not in ("broken_heart", "warning", "fist", "chain")
+                    and not any(f.get("pose") in worker._CONTRADICTED_POSITIVE_POSES for f in cp.get("figures", []))
+                ]
+                c_idx = warm_indices[idx % len(warm_indices)] if warm_indices else (len(choreo) - 1)
+            elif is_mistake_line:
+                mistake_indices = [
+                    ci for ci, cp in enumerate(choreo)
+                    if cp.get("lighting") == "dramatic" or cp.get("prop") in ("broken_heart", "warning", "phone", "chain")
+                ]
+                c_idx = mistake_indices[idx % len(mistake_indices)] if mistake_indices else (idx % max(1, len(choreo) - 1))
+            else:
+                c_idx = idx % max(1, len(choreo) - 1)
             preset = choreo[c_idx]
             figs = [dict(f) for f in preset["figures"]]
             if worker._OTHER_PEOPLE_RE.search(say_line) and len(figs) < 2:

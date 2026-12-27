@@ -14,6 +14,7 @@ import { shortenThumbnailTitle } from './thumbnailGenerator';
 import {
   estimateBeatSeconds,
   normalizeBeatTitle,
+  sanitizeBeats,
   SilentStoryCheckResult,
   StoryboardValidationReport,
   validateFullStoryboard,
@@ -1061,7 +1062,15 @@ function buildChoreographyStep(
   };
 
   const list = palettes[theme];
-  const base = list[stepIdx % list.length];
+  let idx = stepIdx % list.length;
+  if (section === 'mistake') {
+    const negPool = [0, 1, 2, 3].filter((i) => i < list.length);
+    idx = negPool[stepIdx % negPool.length] ?? idx;
+  } else if (section === 'alternative' || section === 'payoff') {
+    const posPool = [4, 5, 6, 7].filter((i) => i < list.length);
+    idx = posPool[stepIdx % posPool.length] ?? idx;
+  }
+  const base = list[idx];
   const safeProp: BeatProp = base.prop === ('salute' as never) ? 'trophy' : base.prop;
   return {
     prop: safeProp,
@@ -1395,20 +1404,22 @@ export function buildUnspokenStandardPackage(params: {
   }
 
   // Safety guarantee: split any residual beat > 2.35s (including 7-9w hooks) so max_shot_sec <= 2.5 ALWAYS holds
-  const enforcedBeats: Beat[] = [];
+  const rawEnforced: Beat[] = [];
   for (let i = 0; i < beats.length; i++) {
     const b = beats[i];
     const cleanSay = i === 0 ? clampWordsMax(b.say, 9) : b.say;
     const subChunks = chunkShotTexts(cleanSay, tempo, 2.35);
     subChunks.forEach((sc, sci) => {
-      const alt = buildChoreographyStep(theme, enforcedBeats.length + sci, i === 0 ? 'hook' : 'alternative');
-      enforcedBeats.push({
+      const isWarmChunk = /\b(warm|like|enjoy|trust|open|kind|friend|payoff|shift|smile)\b/i.test(sc);
+      const alt = buildChoreographyStep(theme, rawEnforced.length + sci, isWarmChunk ? 'payoff' : i === 0 ? 'hook' : 'alternative');
+      rawEnforced.push({
         ...b,
         say: sc,
         ...(sci > 0 ? { prop: alt.prop, lighting: alt.lighting, figures: alt.figures } : {}),
       });
     });
   }
+  const enforcedBeats = sanitizeBeats(rawEnforced);
 
   const finalScript = enforcedBeats.map((b) => b.say).join(' ').replace(/\s+/g, ' ').trim();
   const finalQc = runQualityCheckChecklist({

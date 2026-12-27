@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { computeArticulatedLegJoints, getPoseGeometry } from './poses';
+import { drawPictogramFigureToContext, renderStageToCanvas } from './canvasRenderer';
 import { computeStageFrame } from './stageLayout';
 import { THUMBNAIL_ACCENTS } from './thumbnailGenerator';
 import { buildSceneTimeline, splitScriptToBeats, writeGrammaticalSceneHeadline } from './timeline';
@@ -290,4 +291,132 @@ test('Multi-situation script chooses varied poses and camera angles instead of r
   const cameras = new Set(beats.map((b) => b.camera ?? 'normal'));
   assert.ok(cameras.size >= 2, `Expected varied camera angles, got: ${[...cameras].join(', ')}`);
 });
+
+test('Other-person speech & thoughts attribute to b with thought cloud on think lines and never emit contradicting retreat poses on warm beats', () => {
+  const thoughtBeat = splitScriptToBeats('Someone is deciding whether they like you.')[0];
+  assert.ok(thoughtBeat);
+  const tlThought = buildSceneTimeline([thoughtBeat], 'normaal');
+  const stageThought = computeStageFrame('9:16', tlThought, 6);
+  assert.equal(stageThought.figures.length, 2);
+  const bThought = stageThought.figures.find((f) => f.fig.who === 'b');
+  assert.ok(bThought, 'Expected b to be spawned on stage for someone thought');
+  assert.equal(bThought.isTalking, false, 'Thinking figure must not open mouth as talking');
+  assert.notEqual(bThought.fig.fx, 'sound_waves');
+  assert.equal(stageThought.bubbles[0]?.who, 'b');
+  assert.equal(stageThought.bubbles[0]?.style, 'thought');
+
+  const speechBeat = splitScriptToBeats('Someone says, "I just got back from Japan."')[0];
+  assert.ok(speechBeat);
+  const tlSpeech = buildSceneTimeline([speechBeat], 'normaal');
+  const stageSpeech = computeStageFrame('9:16', tlSpeech, 6);
+  const bSpeech = stageSpeech.figures.find((f) => f.fig.who === 'b');
+  assert.ok(bSpeech, 'Expected b to be spawned for someone speech');
+  assert.equal(bSpeech.isTalking, true);
+  assert.equal(bSpeech.fig.fx, 'sound_waves');
+  assert.equal(stageSpeech.bubbles[0]?.who, 'b');
+  assert.equal(stageSpeech.bubbles[0]?.style, 'normal');
+
+  for (const warmLine of [
+    'She warms up and starts liking you more.',
+    'A small mistake makes a skilled person feel human.',
+  ]) {
+    const warmBeats = splitScriptToBeats(warmLine);
+    assert.ok(warmBeats.length >= 1);
+    for (const warmBeat of warmBeats) {
+      for (const fig of warmBeat.figures) {
+        assert.ok(
+          !['step_back', 'walk_away', 'arms_crossed', 'turn_away'].includes(fig.pose),
+          `Unexpected retreating/closed pose ${fig.pose} on warm beat "${warmBeat.say}"`,
+        );
+      }
+      assert.notEqual(warmBeat.prop, 'broken_heart');
+    }
+  }
+});
+
+test('Canvas renderer draws all 4 girl silhouette views (front, left, right, back) and thought clouds without errors', () => {
+  const makeMockCtx = () =>
+    new Proxy(
+      {
+        canvas: { width: 1080, height: 1920 },
+        fillStyle: '#07080c',
+        strokeStyle: '#FFFFFF',
+        lineWidth: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        globalAlpha: 1,
+        font: '400 24px sans-serif',
+        textAlign: 'center',
+        textBaseline: 'middle',
+        createLinearGradient: () => ({ addColorStop: () => undefined }),
+        createRadialGradient: () => ({ addColorStop: () => undefined }),
+        measureText: (t: string) => ({ width: t.length * 14 }),
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return (target as Record<string | symbol, unknown>)[prop];
+          return () => undefined;
+        },
+        set(target, prop, value) {
+          (target as Record<string | symbol, unknown>)[prop] = value;
+          return true;
+        },
+      },
+    ) as unknown as CanvasRenderingContext2D;
+
+  const mockCtx = makeMockCtx();
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({
+      width: 1080,
+      height: 1920,
+      getContext: () => makeMockCtx(),
+    }),
+  };
+
+  try {
+    const views = [
+      { pose: 'explain' as const, facing: 1 as const, bubble: { who: 'b' as const, text: 'Deciding...', style: 'thought' as const } },
+      { pose: 'walk_toward' as const, facing: 1 as const, bubble: { who: 'b' as const, text: 'Japan!', style: 'normal' as const } },
+      { pose: 'lean_in' as const, facing: -1 as const, bubble: { who: 'a' as const, text: 'Tell me more', style: 'question' as const } },
+      { pose: 'turn_away' as const, facing: -1 as const, bubble: { who: 'b' as const, text: 'Walking away', style: 'thought' as const } },
+    ];
+
+    for (const v of views) {
+      drawPictogramFigureToContext(mockCtx, {
+        x: 540,
+        y: 1100,
+        scale: 1,
+        pose: v.pose,
+        emotion: 'curious',
+        gender: 'girl',
+        facing: v.facing,
+        isMain: false,
+      });
+
+      const tl = buildSceneTimeline(
+        [
+          {
+            say: 'Someone thinks quietly.',
+            title: 'TESTING ALL VIEWS',
+            figures: [
+              { who: 'a', at: 'left', pose: 'explain', emotion: 'confident', gender: 'boy' },
+              { who: 'b', at: 'right', pose: v.pose, emotion: 'curious', gender: 'girl' },
+            ],
+            speechBubbles: [v.bubble],
+          },
+        ],
+        'normaal',
+      );
+      renderStageToCanvas(mockCtx, '9:16', tl, 8);
+    }
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
+
 

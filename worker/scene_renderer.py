@@ -306,18 +306,47 @@ _DATING_APPROACH_RE = re.compile(
     re.IGNORECASE,
 )
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab]))\s*:\s*(.+)$",
+    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|someone|partner)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells)|they\s+(?:say|ask)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|your\s+brain\s+(?:asks?|answers?|thinks?|says?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    re.IGNORECASE,
+)
+_OTHER_PERSON_THOUGHT_RE = re.compile(
+    r"\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|underestimates?|underestimated|connects?|connecting|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)",
+    re.IGNORECASE,
+)
+_OTHER_PERSON_SPEECH_RE = re.compile(
+    r"\b(someone|somebody|she|they|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|was\s+)?(asks?|asking|asked|says?|saying|said|tells?|telling|replies|replied|whispers?|calls?|complains?|mentions?|answers?|vraagt|zegt|roept|antwoordt|fluistert)\b([^.!?]*)",
     re.IGNORECASE,
 )
 
 
+def _trim_bubble_snippet(raw: str, is_question: bool = False) -> str:
+    txt = re.sub(r'^[\s,:"“”\'—-]+|[\s"“”]+$', "", str(raw or "")).strip()
+    txt = re.sub(r"^(?:that|whether|if|about|how|to|of|dat)\s+", "", txt, flags=re.IGNORECASE).strip()
+    words = [w for w in txt.split() if w]
+    if not words:
+        return "?" if is_question else "..."
+    kept: List[str] = []
+    for w in words[:4]:
+        cand = " ".join([*kept, w])
+        if len(cand) <= 23:
+            kept.append(w)
+        else:
+            break
+    if not kept:
+        kept = [words[0][:23]]
+    out = " ".join(kept).rstrip(",;:-")
+    if is_question and not out.endswith("?"):
+        out = out.rstrip(".!") + "?"
+    return out[:26]
+
+
 def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """Deterministische dialoog-detectie: wijst elk spraakfragment aan exact de juiste spreker ('a' of 'b')."""
+    """Deterministische dialoog- en gedachtedetectie: wijst spraak & andermans gedachten aan exact de juiste figuur ('a' of 'b')."""
     raw_say = str(beat.get("say") or "").strip()
     if not raw_say:
         return None
@@ -334,17 +363,16 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
         text = m_pref.group(6).strip()
         if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
-        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss"):
-            who = "b" if has_b else "a"
+        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
+            who = "b"
         elif low_lbl in ("hij", "he", "man", "guy"):
-            # Als B een vrouw is of A actief spreekt, hoort 'He:'/'Hij:' bij hoofdpersoon A
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
             a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed"))
             b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
             who = "b" if (has_b and not b_is_girl and a_passive and b_active) else "a"
         else:
             who = "b" if has_b else "a"
-        return {"who": who, "text": text, "label": label}
+        return {"who": who, "text": text, "label": label, "kind": "speech"}
 
     m_quote = _FULL_QUOTE_RE.match(raw_say)
     if m_quote:
@@ -352,22 +380,41 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
         a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
         b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
         who = "b" if (has_b and a_passive and b_active) else ("a" if fig_a else ("b" if has_b else "a"))
-        return {"who": who, "text": text, "label": ""}
+        return {"who": who, "text": text, "label": "", "kind": "speech"}
 
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
     if m_inline:
         attr = m_inline.group(1).lower().strip()
         text = m_inline.group(2).strip()
-        if any(attr.startswith(p) for p in ("she ", "they ", "zij ")) and has_b:
+        is_thought = bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
+        if any(p in attr for p in ("she ", "they ", "someone ", "other person", "partner", "listener", "zij ")):
             who = "b"
-        elif any(attr.startswith(p) for p in ("you ", "say", "ask", "tell ", "jij ")):
+        elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
             who = "a"
         elif attr.startswith(("he ", "hij ")):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
             who = "a" if (b_is_girl or not has_b) else "b"
         else:
             who = "a"
-        return {"who": who, "text": text, "label": attr}
+        return {"who": who, "text": text, "label": attr, "kind": "thought" if is_thought else "speech"}
+
+    m_other_speech = _OTHER_PERSON_SPEECH_RE.search(raw_say)
+    if m_other_speech:
+        subj = m_other_speech.group(1).strip()
+        verb = m_other_speech.group(2).lower().strip()
+        tail = m_other_speech.group(3) or ""
+        snippet = _trim_bubble_snippet(tail, is_question=verb.startswith(("ask", "vraagt")))
+        if snippet:
+            return {"who": "b", "text": snippet, "label": subj, "kind": "speech"}
+
+    m_other_thought = _OTHER_PERSON_THOUGHT_RE.search(raw_say)
+    if m_other_thought:
+        subj = m_other_thought.group(1).strip()
+        verb = m_other_thought.group(2).lower().strip()
+        tail = m_other_thought.group(3) or ""
+        is_q = verb.startswith(("decid", "wonder", "twijfel", "vraagt")) or ("whether" in tail.lower()) or ("?" in raw_say)
+        snippet = _trim_bubble_snippet(tail, is_question=is_q)
+        return {"who": "b", "text": snippet, "label": subj, "kind": "thought"}
 
     return None
 
@@ -1816,7 +1863,6 @@ _GIRL_SIDE_VIEW_POSES = {
     "hug",
     "kiss",
     "climb_stairs",
-    "turn_away",
     "punch",
     "door_slam",
     "open_door",
@@ -1838,29 +1884,31 @@ def _draw_girl_dress_hi(
     sc: float,
     is_side_view: bool,
     dir_sign: int = 1,
+    is_back_view: bool = False,
 ) -> None:
     dark = (7, 8, 12, 255)
     d = float(dir_sign)
     if is_side_view:
-        pts: List[Tuple[float, float]] = [xform_torso(-12.0 * d, -214.0)]
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-12.0 * d, -214.0), (0.0, -218.0), (11.0 * d, -213.0), 8)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((11.0 * d, -213.0), (22.0 * d, -195.0), (13.0 * d, -162.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((13.0 * d, -162.0), (25.0 * d, -127.0), (39.0 * d, -92.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((39.0 * d, -92.0), (0.0, -86.0), (-36.0 * d, -92.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-36.0 * d, -92.0), (-24.0 * d, -127.0), (-14.0 * d, -162.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-14.0 * d, -162.0), (-17.0 * d, -189.0), (-12.0 * d, -214.0), 10)[1:])
+        pts: List[Tuple[float, float]] = [xform_torso(-11.0 * d, -213.0)]
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-11.0 * d, -213.0), (0.0, -217.0), (11.0 * d, -213.0), 8)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((11.0 * d, -213.0), (23.0 * d, -191.0), (11.0 * d, -162.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((11.0 * d, -162.0), (24.0 * d, -127.0), (37.0 * d, -91.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((37.0 * d, -91.0), (0.0, -85.0), (-34.0 * d, -91.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-34.0 * d, -91.0), (-24.0 * d, -127.0), (-15.0 * d, -162.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-15.0 * d, -162.0), (-17.0 * d, -192.0), (-11.0 * d, -213.0), 10)[1:])
     else:
-        pts = [xform_torso(-19.0, -213.0), xform_torso(-12.5, -215.0)]
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-12.5, -215.0), (-10.0, -194.0), (0.0, -191.0), 8)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((0.0, -191.0), (10.0, -194.0), (12.5, -215.0), 8)[1:])
-        pts.append(xform_torso(19.0, -213.0))
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((19.0, -213.0), (18.5, -184.0), (14.5, -162.0), 8)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((14.5, -162.0), (29.0, -127.0), (42.0, -92.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((42.0, -92.0), (0.0, -86.0), (-42.0, -92.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-42.0, -92.0), (-29.0, -127.0), (-14.5, -162.0), 10)[1:])
-        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-14.5, -162.0), (-18.5, -184.0), (-19.0, -213.0), 8)[1:])
+        neck_depth = -203.0 if is_back_view else -186.0
+        pts = [xform_torso(-20.0, -213.0), xform_torso(-13.0, -215.0)]
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-13.0, -215.0), (-9.5, neck_depth), (0.0, neck_depth), 8)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((0.0, neck_depth), (9.5, neck_depth), (13.0, -215.0), 8)[1:])
+        pts.append(xform_torso(20.0, -213.0))
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((20.0, -213.0), (19.0, -184.0), (15.5, -162.0), 8)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((15.5, -162.0), (29.0, -127.0), (41.0, -91.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((41.0, -91.0), (0.0, -85.0), (-41.0, -91.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-41.0, -91.0), (-29.0, -127.0), (-15.5, -162.0), 10)[1:])
+        pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-15.5, -162.0), (-19.0, -184.0), (-20.0, -213.0), 8)[1:])
     bd.polygon(pts, fill=body_rgba)
-    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.4 * sc), dark)
+    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.6 * sc), dark)
 
 
 def _draw_girl_ponytail_hi(
@@ -1871,30 +1919,40 @@ def _draw_girl_ponytail_hi(
     local_frame: int,
     is_side_view: bool,
     dir_sign: int = 1,
+    is_back_view: bool = False,
 ) -> None:
-    sway = math.sin(local_frame * 0.12) * (3.0 if is_side_view else 2.0)
+    sway = math.sin(local_frame * 0.1) * 1.2 if is_back_view else math.sin(local_frame * 0.12) * (3.0 if is_side_view else 2.0)
     dark = (7, 8, 12, 255)
     d = float(dir_sign)
-    if is_side_view:
-        pts: List[Tuple[float, float]] = [xform_head(-41.0 * d, -280.0)]
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.0 * d, -280.0), (-65.0 * d, -284.0), (-64.0 * d, -248.0), 10)[1:])
+    if is_back_view:
+        pts: List[Tuple[float, float]] = [xform_head(-8.5, -278.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-8.5, -278.0), (0.0, -286.0), (8.5, -278.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((8.5, -278.0), (14.5, -260.0), (10.0, -234.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((10.0, -234.0), (14.5, -200.0), (13.0 + sway, -169.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((13.0 + sway, -169.0), (5.0 + sway * 0.7, -173.0), (-1.0 + sway * 0.6, -177.0), 5)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-1.0 + sway * 0.6, -177.0), (-6.0 + sway * 0.7, -168.0), (-13.0 + sway, -160.0), 5)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-13.0 + sway, -160.0), (-9.0 + sway * 0.4, -196.0), (-14.5, -232.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-14.5, -232.0), (-15.5, -258.0), (-8.5, -278.0), 8)[1:])
+    elif is_side_view:
+        pts = [xform_head(-40.0 * d, -280.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-40.0 * d, -280.0), (-66.0 * d, -284.0), (-64.0 * d, -248.0), 10)[1:])
         pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-64.0 * d, -248.0), (-65.0 * d, -225.0), (-90.0 * d, -216.0 + sway), 8)[1:])
         pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-90.0 * d, -216.0 + sway), (-74.0 * d, -217.0 + sway * 0.9), (-68.0 * d, -225.0 + sway * 0.8), 6)[1:])
         pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-68.0 * d, -225.0 + sway * 0.8), (-67.0 * d, -214.0 + sway), (-73.0 * d, -206.0 + sway), 6)[1:])
         pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-73.0 * d, -206.0 + sway), (-51.0 * d, -219.0 + sway * 0.5), (-49.0 * d, -248.0), 8)[1:])
         pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-49.0 * d, -248.0), (-48.0 * d, -262.0), (-41.5 * d, -267.0), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.5 * d, -267.0), (-43.5 * d, -274.0), (-41.0 * d, -280.0), 5)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.5 * d, -267.0), (-43.5 * d, -274.0), (-40.0 * d, -280.0), 5)[1:])
     else:
-        pts = [xform_head(-36.0, -282.0)]
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-36.0, -282.0), (-54.0, -279.0), (-53.0, -246.0), 10)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-53.0, -246.0), (-54.0, -226.0), (-74.0, -214.0 + sway), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-74.0, -214.0 + sway), (-61.0, -216.0 + sway * 0.9), (-56.0, -223.0 + sway * 0.8), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-56.0, -223.0 + sway * 0.8), (-56.0, -213.0 + sway), (-61.0, -206.0 + sway), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-61.0, -206.0 + sway), (-43.0, -219.0 + sway * 0.5), (-42.0, -246.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-42.0, -246.0), (-42.0, -261.0), (-38.0, -268.0), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-38.0, -268.0), (-39.5, -275.0), (-36.0, -282.0), 5)[1:])
+        pts = [xform_head(36.5, -282.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((36.5, -282.0), (55.0, -278.0), (54.0, -245.0), 10)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((54.0, -245.0), (55.0, -225.0), (77.0, -214.0 + sway), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((77.0, -214.0 + sway), (63.0, -216.0 + sway * 0.9), (57.0, -223.0 + sway * 0.8), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((57.0, -223.0 + sway * 0.8), (57.0, -213.0 + sway), (62.0, -206.0 + sway), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((62.0, -206.0 + sway), (43.0, -219.0 + sway * 0.5), (42.0, -245.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((42.0, -245.0), (42.0, -261.0), (38.0, -268.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((38.0, -268.0), (39.5, -275.0), (36.5, -282.0), 5)[1:])
     bd.polygon(pts, fill=body_rgba)
-    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.2 * sc), dark)
+    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, (3.2 if is_back_view else 2.4) * sc), dark)
 
 
 def _draw_yellow_scarf_hi(
@@ -1951,7 +2009,8 @@ def _render_figure_sprite(
     # Hoofdpersoon ('a') is ALTIJD geel (#F4E34A), alle andere poppetjes ('b') zijn ALTIJD wit (#FFFFFF)
     is_main = fig.get("who") != "b"
     is_girl = fig.get("gender") == "girl"
-    is_girl_side_view = is_girl and pose in _GIRL_SIDE_VIEW_POSES
+    is_girl_back_view = is_girl and pose == "turn_away"
+    is_girl_side_view = is_girl and (not is_girl_back_view) and pose in _GIRL_SIDE_VIEW_POSES
     body_rgb = ACCENT_RGB if is_main else (255, 255, 255)
     body_rgba = (*body_rgb, 255)
     geo = geo_override if geo_override is not None else get_pose_geometry(pose, local_frame)
@@ -2018,7 +2077,7 @@ def _render_figure_sprite(
 
     torso_dx = geo["torsoDx"]
     torso_dy = geo["torsoDy"]
-    torso_rot = geo["torsoRotate"]
+    torso_rot = 0.0 if is_girl_back_view else geo["torsoRotate"]
     torso_rad = math.radians(torso_rot)
     cos_t = math.cos(torso_rad)
     sin_t = math.sin(torso_rad)
@@ -2053,15 +2112,27 @@ def _render_figure_sprite(
         _draw_thick_round_polyline(
             bd,
             [to_px(hip_x, hip_y), to_px(knee_x, knee_y), to_px(clamped_fx, clamped_fy)],
-            (17.0 if is_girl else 21.0) * sc,
+            (18.5 if is_girl else 21.0) * sc,
             body_rgba,
         )
 
-    girl_leg_off = 6.0 if is_girl_side_view else 10.0
+    def draw_straight_leg(lx_s: float, top_y: float, bot_y: float) -> None:
+        _draw_thick_round_polyline(bd, [to_px(lx_s, top_y), to_px(lx_s, bot_y)], 17.5 * sc, body_rgba)
+
     lx2, ly2 = geo["leftLeg"][2], geo["leftLeg"][3]
     rx2, ry2 = geo["rightLeg"][2], geo["rightLeg"][3]
-    draw_articulated_leg(-girl_leg_off if is_girl else -13.0, lx2, ly2, "left")
-    draw_articulated_leg(girl_leg_off if is_girl else 13.0, rx2, ry2, "right")
+    girl_stand_side = is_girl_side_view and abs(lx2 - rx2) < 24.0 and ly2 > -22.0 and ry2 > -22.0
+    girl_stand_front = is_girl and (not is_girl_side_view) and (is_girl_back_view or (abs(lx2) <= 22.0 and abs(rx2) <= 22.0 and ly2 > -22.0 and ry2 > -22.0))
+    girl_leg_off = (2.5 if girl_stand_side else 6.0) if is_girl_side_view else 12.5
+    if girl_stand_front:
+        draw_straight_leg(torso_dx - 13.0, -108.0 + torso_dy, -11.0)
+        draw_straight_leg(torso_dx + 13.0, -108.0 + torso_dy, -11.0)
+    elif girl_stand_side:
+        draw_straight_leg(torso_dx - 2.5, -108.0 + torso_dy, -11.0)
+        draw_straight_leg(torso_dx + 2.5, -108.0 + torso_dy, -11.0)
+    else:
+        draw_articulated_leg(-girl_leg_off if is_girl else -13.0, lx2, ly2, "left")
+        draw_articulated_leg(girl_leg_off if is_girl else 13.0, rx2, ry2, "right")
 
     def xform_torso(lx: float, ly: float) -> Tuple[float, float]:
         rx_pt, ry_pt = _rotate_pt(lx, ly, 0.0, -114.0, torso_rot)
@@ -2080,7 +2151,7 @@ def _render_figure_sprite(
                 pts_c.append(xform_torso(ccx + math.cos(ang) * rad, ccy + math.sin(ang) * rad))
         bd.polygon(pts_c, fill=body_rgba)
 
-    arm_w = 14.5 if is_girl else 17.0
+    arm_w = 15.5 if is_girl else 17.0
     eye_off = geo["eyeOffsetX"] if geo["eyeOffsetX"] is not None else partner_bias_x
     girl_facing_dir = -1 if (is_girl_side_view and eye_off < -3.5) else 1
 
@@ -2125,10 +2196,10 @@ def _render_figure_sprite(
 
     def draw_outlined_girl_arm(arm: Tuple[float, ...]) -> None:
         pts_a = [xform_torso(x, y) for x, y in _sample_quad_pts((arm[0], arm[1]), (arm[2], arm[3]), (arm[4], arm[5]), 16)]
-        _draw_thick_round_polyline(bd, pts_a, (arm_w + 5.2) * sc, (7, 8, 12, 255))
+        _draw_thick_round_polyline(bd, pts_a, (arm_w + 6.4) * sc, (7, 8, 12, 255))
         draw_smooth_arm(arm, False)
 
-    hand_in_front = pose in ("think", "facepalm", "whisper", "gossip_whisper", "salute", "wear_mask")
+    hand_in_front = (not is_girl_back_view) and pose in ("think", "facepalm", "whisper", "gossip_whisper", "salute", "wear_mask")
     if is_girl:
         if is_girl_side_view and not bool(geo["outlineLeftArm"]):
             far_arm = (
@@ -2140,30 +2211,36 @@ def _render_figure_sprite(
                 geo["leftArm"][5],
             )
             draw_smooth_arm(far_arm, False)
-        _draw_girl_dress_hi(bd, xform_torso, body_rgba, sc, is_girl_side_view, girl_facing_dir)
+        _draw_girl_dress_hi(bd, xform_torso, body_rgba, sc, is_girl_side_view, girl_facing_dir, is_girl_back_view)
         if is_girl_side_view:
             if bool(geo["outlineLeftArm"]):
                 draw_outlined_girl_arm(geo["leftArm"])
-            shift_sx = (4.0 if abs(geo["rightArm"][4] - geo["rightArm"][0]) > 46.0 else 2.0) * girl_facing_dir
-            shift_ex = geo["rightArm"][2] * (0.82 if pose in ("hug", "point", "punch", "door_slam", "open_door") else 0.38)
-            shift_hx = geo["rightArm"][4] * (0.48 if pose in ("walk_toward", "walk_away", "walk_and_punch") else 1.0)
-            near_arm = (shift_sx, -197.0, shift_ex, geo["rightArm"][3], shift_hx, geo["rightArm"][5])
+            side_neutral_hang = abs(geo["rightArm"][4]) < 46.0 and geo["rightArm"][5] > -135.0 and pose not in ("walk_toward", "walk_away")
+            if side_neutral_hang:
+                near_arm = (-1.5 * girl_facing_dir, -201.0, -6.5 * girl_facing_dir, -162.0, 2.5 * girl_facing_dir, -124.0)
+            else:
+                shift_sx = (4.0 if abs(geo["rightArm"][4] - geo["rightArm"][0]) > 46.0 else 2.0) * girl_facing_dir
+                shift_ex = geo["rightArm"][2] * (0.82 if pose in ("hug", "point", "punch", "door_slam", "open_door") else 0.38)
+                shift_hx = geo["rightArm"][4] * (0.48 if pose in ("walk_toward", "walk_away", "walk_and_punch") else 1.0)
+                near_arm = (shift_sx, -197.0, shift_ex, geo["rightArm"][3], shift_hx, geo["rightArm"][5])
             if not hand_in_front:
                 draw_outlined_girl_arm(near_arm)
             else:
                 draw_smooth_arm(near_arm, False)
         else:
-            front_left = (
-                -24.5,
-                -198.0,
+            neutral_l = is_girl_back_view or (abs(geo["leftArm"][4]) < 48.0 and geo["leftArm"][5] > -132.0)
+            neutral_r = is_girl_back_view or (abs(geo["rightArm"][4]) < 48.0 and geo["rightArm"][5] > -132.0)
+            front_left = (-27.0, -201.0, -35.5, -160.0, -40.0, -120.0) if neutral_l else (
+                -26.0,
+                -199.0,
                 geo["leftArm"][2] - 2.0 if geo["leftArm"][2] < -20.0 else geo["leftArm"][2],
                 geo["leftArm"][3],
                 geo["leftArm"][4],
                 geo["leftArm"][5],
             )
-            front_right = (
-                24.5,
-                -198.0,
+            front_right = (27.0, -201.0, 35.5, -160.0, 40.0, -120.0) if neutral_r else (
+                26.0,
+                -199.0,
                 geo["rightArm"][2] + 2.0 if geo["rightArm"][2] > 20.0 else geo["rightArm"][2],
                 geo["rightArm"][3],
                 geo["rightArm"][4],
@@ -2185,29 +2262,33 @@ def _render_figure_sprite(
     if accessory == "yellow_scarf":
         _draw_yellow_scarf_hi(bd, xform_torso, sc, local_frame)
 
-    hdx, hdy, hrot = geo["headDx"], geo["headDy"], geo["headRotate"]
+    hdx, hdy = geo["headDx"], geo["headDy"]
+    hrot = 0.0 if is_girl_back_view else geo["headRotate"]
 
     def xform_head(lx: float, ly: float) -> Tuple[float, float]:
         hrx, hry = _rotate_pt(lx, ly, 0.0, -254.0, hrot)
         return xform_torso(hrx + hdx, hry + hdy)
 
-    if is_girl:
-        _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, is_girl_side_view, girl_facing_dir)
+    if is_girl and not is_girl_back_view:
+        _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, is_girl_side_view, girl_facing_dir, False)
 
     hx, hy = xform_head(0.0, -262.0)
     hr = 37.0 * sc
     bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=body_rgba)
 
-    _draw_facial_features(
-        bd,
-        xform_head,
-        emotion,
-        eye_off,
-        sc,
-        is_talking=is_talking,
-        local_frame=local_frame,
-        eyes_closed=eyes_closed or bool(geo.get("eyesClosed")),
-    )
+    if is_girl_back_view:
+        _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, False, 1, True)
+    else:
+        _draw_facial_features(
+            bd,
+            xform_head,
+            emotion,
+            eye_off,
+            sc,
+            is_talking=is_talking,
+            local_frame=local_frame,
+            eyes_closed=eyes_closed or bool(geo.get("eyesClosed")),
+        )
 
     if pose == "wear_mask":
         def xform_mask(mx: float, my: float) -> Tuple[float, float]:
@@ -3027,9 +3108,9 @@ class FastStageRenderer:
             if camera == "overhead"
             else speaker_fp["y"] - 299.0 * speaker_fp["scale"]
         )
-        tail_h = 28.0
+        tail_h = 48.0 if style == "thought" else 28.0
         stagger_y = -24.0 if slot_index == 1 else 0.0
-        box_bottom = head_top_y - tail_h - (24.0 if self.is_vertical else 18.0) + float_y + stagger_y
+        box_bottom = head_top_y - tail_h - (22.0 if self.is_vertical else 18.0) + float_y + stagger_y
         box_top = box_bottom - bh
 
         cx = speaker_fp["x"]
@@ -3042,7 +3123,7 @@ class FastStageRenderer:
         box_right = box_left + bw
 
         tail_tip_x = max(box_left + 32.0, min(box_right - 32.0, speaker_fp["x"]))
-        tail_tip_y = head_top_y - (8.0 if self.is_vertical else 6.0) + float_y + stagger_y
+        tail_tip_y = head_top_y - ((14.0 if self.is_vertical else 12.0) if style == "thought" else (8.0 if self.is_vertical else 6.0)) + float_y + stagger_y
         tail_base_l = max(box_left + 20.0, tail_tip_x - 18.0)
         tail_base_r = min(box_right - 20.0, tail_tip_x + 18.0)
 
@@ -3076,6 +3157,36 @@ class FastStageRenderer:
                 r_y = ry_o if i % 2 == 0 else ry_i
                 pts_star.append((bcx + math.cos(ang) * r_x, bcy + math.sin(ang) * r_y))
             dr.polygon(pts_star, fill=fill_dark, outline=border_col)
+        elif style == "thought":
+            border_col = (*ACCENT_RGB, alpha_val)
+            bw_l = lx1 - lx0
+            bh_l = ly1 - ly0
+            bumps = [
+                (lx0 + bw_l * 0.20, ly0 + 8.0, 22.0),
+                (lx0 + bw_l * 0.48, ly0 + 2.0, 26.0),
+                (lx0 + bw_l * 0.78, ly0 + 8.0, 22.0),
+                (lx1 - 4.0, ly0 + bh_l * 0.45, 22.0),
+                (lx1 - 6.0, ly0 + bh_l * 0.78, 20.0),
+                (lx0 + bw_l * 0.75, ly1 - 4.0, 21.0),
+                (lx0 + bw_l * 0.48, ly1 - 1.0, 22.0),
+                (lx0 + bw_l * 0.22, ly1 - 4.0, 21.0),
+                (lx0 + 4.0, ly0 + bh_l * 0.74, 20.0),
+                (lx0 + 4.0, ly0 + bh_l * 0.38, 21.0),
+            ]
+            for bx, by, br in bumps:
+                dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=6)
+            for bx, by, br in bumps:
+                ri = max(4.0, br - 3.5)
+                dr.ellipse((bx - ri, by - ri, bx + ri, by + ri), fill=fill_white)
+            dr.rounded_rectangle((lx0 + 2.0, ly0 + 2.0, lx1 - 2.0, ly1 - 2.0), radius=22, fill=fill_white)
+            start_x = (tail_base_l + tail_base_r) * 0.5 - sx0
+            start_y = ly1 + 24.0
+            tip_lx = tail_tip_x - sx0
+            tip_ly = tail_tip_y - sy0
+            for t_dot, rad in ((0.24, 8.5), (0.72, 5.2)):
+                dx = start_x + (tip_lx - start_x) * t_dot
+                dy = start_y + (tip_ly - start_y) * t_dot
+                dr.ellipse((dx - rad, dy - rad, dx + rad, dy + rad), fill=fill_white, outline=border_col, width=4)
         else:
             is_chk = style == "check"
             bubble_fill = fill_check if is_chk else fill_white
@@ -3744,8 +3855,20 @@ class FastStageRenderer:
                 figs = raw_figs
         else:
             figs = raw_figs
-        same_at = len(figs) == 2 and figs[0].get("at") == figs[1].get("at")
         dlg = detect_dialogue_info(beat)
+        if dlg and dlg.get("who") == "b" and not any(f.get("who") == "b" for f in figs) and len(figs) > 0:
+            f0_mod = dict(figs[0])
+            f0_mod["at"] = "left"
+            figs = [
+                f0_mod,
+                {
+                    "who": "b",
+                    "pose": "think" if dlg.get("kind") == "thought" else "talk",
+                    "at": "right",
+                    "emotion": "curious" if dlg.get("kind") == "thought" else "confident",
+                },
+            ]
+        same_at = len(figs) == 2 and figs[0].get("at") == figs[1].get("at")
 
         is_pair = len(figs) == 2
         poses_set = {sanitize_pose(f.get("pose")) for f in figs}
@@ -3765,10 +3888,14 @@ class FastStageRenderer:
                     active_bubbles.append({
                         "who": "b" if sb.get("who") == "b" else "a",
                         "text": str(sb.get("text")).strip()[:32],
-                        "style": sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check") else "normal",
+                        "style": sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check", "thought") else "normal",
                     })
         elif dlg:
-            active_bubbles.append({"who": dlg["who"], "text": dlg["text"], "style": "normal"})
+            active_bubbles.append({
+                "who": dlg["who"],
+                "text": dlg["text"],
+                "style": "thought" if dlg.get("kind") == "thought" else "normal",
+            })
 
         has_shout_fx = any(
             sanitize_pose(f.get("pose")) == "shout" or sanitize_figure_fx(f.get("fx")) == "dragon_shout"
@@ -4069,10 +4196,15 @@ class FastStageRenderer:
 
         self._draw_arrow_onto(frame_u8, beat, fig_positions, local_frame)
 
-        speaking_bubbles = [b for b in active_bubbles if b.get("style") != "check"]
+        speaking_bubbles = [b for b in active_bubbles if b.get("style") not in ("check", "thought")]
+        thinking_bubbles = [b for b in active_bubbles if b.get("style") == "thought"]
         speaking_who_set = {b["who"] for b in speaking_bubbles}
-        if not speaking_who_set and dlg:
-            speaking_who_set = {dlg["who"]}
+        thinking_who_set = {b["who"] for b in thinking_bubbles}
+        if dlg:
+            if dlg.get("kind") == "thought":
+                thinking_who_set.add(dlg["who"])
+            elif not speaking_who_set:
+                speaking_who_set = {dlg["who"]}
         has_explicit_speech = len(speaking_who_set) > 0
         beat_say_txt = str(beat.get("say") or "")
         beat_girl_ctx = bool(_GIRL_CONTEXT_RE.search(beat_say_txt) or _DATING_APPROACH_RE.search(beat_say_txt))
@@ -4097,8 +4229,9 @@ class FastStageRenderer:
                     prev_geo = get_pose_geometry(sanitize_pose(prev_fig.get("pose")), prev_dur)
                     geo = _lerp_pose_geo(prev_geo, raw_geo, local_frame / 10.0)
             is_dlg_speaker = who_id in speaking_who_set
-            # Spreek-mond en geluidsgolven horen strikt bij het daadwerkelijk sprekende personage
-            is_talking = is_dlg_speaker if has_explicit_speech else bool(geo.get("forceTalking"))
+            is_thinking = (who_id in thinking_who_set) and not is_dlg_speaker
+            # Spreek-mond en geluidsgolven horen strikt bij het daadwerkelijk sprekende personage (nooit bij denken)
+            is_talking = False if is_thinking else (is_dlg_speaker if has_explicit_speech else bool(geo.get("forceTalking")))
             sdir = -1.0 if fp["is_left_side"] else 1.0
             no_slide = is_first_beat or prev_fig is not None or is_hug_pair or is_kiss_pair or is_approach_pair or is_walk_punch_pair or pose == "climb_stairs"
             slide_off = 0.0 if no_slide else (1.0 - slide_p) * 56.0 * sdir
@@ -4106,7 +4239,10 @@ class FastStageRenderer:
             if not fig_for_sprite.get("gender") and beat_girl_ctx:
                 fig_for_sprite["gender"] = "girl" if who_id == "b" else "boy"
             explicit_fx = sanitize_figure_fx(fig.get("fx"))
-            if has_explicit_speech:
+            if is_thinking:
+                if explicit_fx in ("sound_waves", "dragon_shout"):
+                    fig_for_sprite["fx"] = "none"
+            elif has_explicit_speech:
                 if is_dlg_speaker:
                     if not explicit_fx or explicit_fx == "none":
                         fig_for_sprite["fx"] = "dragon_shout" if pose == "shout" else "sound_waves"

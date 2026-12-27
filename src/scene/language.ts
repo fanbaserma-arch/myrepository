@@ -30,6 +30,9 @@ const MALE_VOICES = new Set([
   'nl-NL-MaartenNeural',
   'nl-BE-ArnaudNeural',
   'en-US-AndrewNeural',
+  'en-US-SteffanNeural',
+  'en-US-DavisNeural',
+  'en-US-EricNeural',
   'en-US-AndrewMultilingualNeural',
 ]);
 
@@ -73,10 +76,15 @@ export function resolveMatchingVoice(
   const preferMale = MALE_VOICES.has(rawVoice);
 
   if (lang === 'en') {
-    if (rawVoice === 'en-US-AndrewNeural' || rawVoice === 'en-US-JennyNeural') {
+    if (
+      rawVoice === 'en-US-AndrewNeural' ||
+      rawVoice === 'en-US-JennyNeural' ||
+      rawVoice === 'en-US-SteffanNeural' ||
+      rawVoice === 'en-US-DavisNeural'
+    ) {
       return { voice: rawVoice, language: 'en', switched: false };
     }
-    const nextVoice = rawVoice === 'en-US-JennyNeural' ? 'en-US-JennyNeural' : preferMale || !rawVoice.startsWith('nl-') ? 'en-US-AndrewNeural' : (rawVoice.includes('Maarten') || rawVoice.includes('Arnaud') ? 'en-US-AndrewNeural' : 'en-US-JennyNeural');
+    const nextVoice = preferMale || !rawVoice.startsWith('nl-') ? 'en-US-AndrewNeural' : (rawVoice.includes('Maarten') || rawVoice.includes('Arnaud') ? 'en-US-AndrewNeural' : 'en-US-JennyNeural');
     return { voice: nextVoice, language: 'en', switched: rawVoice !== nextVoice };
   }
 

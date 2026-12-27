@@ -1516,7 +1516,6 @@ const GIRL_SIDE_VIEW_POSES = new Set<PoseName>([
   'hug',
   'kiss',
   'climb_stairs',
-  'turn_away',
   'punch',
   'door_slam',
   'open_door',
@@ -1535,38 +1534,38 @@ function drawGirlDress(
   bodyColor: string,
   isSideView: boolean,
   dir: 1 | -1 = 1,
+  isBackView = false,
 ): void {
   ctx.save();
   ctx.fillStyle = bodyColor;
   ctx.strokeStyle = STAGE_BG_COLOR;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.6;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
   ctx.beginPath();
   if (isSideView) {
-    // Side/profile continuous waisted A-line dress with floating top shoulder & subtle bust contour
-    ctx.moveTo(-12 * dir, -214);
-    ctx.quadraticCurveTo(0, -218, 11 * dir, -213);
-    ctx.quadraticCurveTo(22 * dir, -195, 13 * dir, -162);
-    ctx.quadraticCurveTo(25 * dir, -127, 39 * dir, -92);
-    ctx.quadraticCurveTo(0, -86, -36 * dir, -92);
-    ctx.quadraticCurveTo(-24 * dir, -127, -14 * dir, -162);
-    ctx.quadraticCurveTo(-17 * dir, -189, -12 * dir, -214);
+    // LINKERZIJKANT / RECHTERZIJKANT: curved top shoulder, natural bust contour, tapered waist, flared A-line hem
+    ctx.moveTo(-11 * dir, -213);
+    ctx.quadraticCurveTo(0, -217, 11 * dir, -213);
+    ctx.quadraticCurveTo(23 * dir, -191, 11 * dir, -162);
+    ctx.quadraticCurveTo(24 * dir, -127, 37 * dir, -91);
+    ctx.quadraticCurveTo(0, -85, -34 * dir, -91);
+    ctx.quadraticCurveTo(-24 * dir, -127, -15 * dir, -162);
+    ctx.quadraticCurveTo(-17 * dir, -192, -11 * dir, -213);
   } else {
-    // Front view: sleeveless U-scoop neckline straps, slim fitted waist, flared A-line skirt
-    ctx.moveTo(-19, -213);
-    ctx.lineTo(-12.5, -215);
-    // Deep smooth U-shaped black scoop neckline
-    ctx.quadraticCurveTo(-10, -194, 0, -191);
-    ctx.quadraticCurveTo(10, -194, 12.5, -215);
-    ctx.lineTo(19, -213);
-    // Armhole taper into slim waist & crisp A-line skirt flare
-    ctx.quadraticCurveTo(18.5, -184, 14.5, -162);
-    ctx.quadraticCurveTo(29, -127, 42, -92);
-    ctx.quadraticCurveTo(0, -86, -42, -92);
-    ctx.quadraticCurveTo(-29, -127, -14.5, -162);
-    ctx.quadraticCurveTo(-18.5, -184, -19, -213);
+    // VOORKANT (deep scoop neck) or ACHTERKANT (higher back scoop neck)
+    const neckDepth = isBackView ? -203 : -186;
+    ctx.moveTo(-20, -213);
+    ctx.lineTo(-13, -215);
+    ctx.quadraticCurveTo(-9.5, neckDepth, 0, neckDepth);
+    ctx.quadraticCurveTo(9.5, neckDepth, 13, -215);
+    ctx.lineTo(20, -213);
+    ctx.quadraticCurveTo(19, -184, 15.5, -162);
+    ctx.quadraticCurveTo(29, -127, 41, -91);
+    ctx.quadraticCurveTo(0, -85, -41, -91);
+    ctx.quadraticCurveTo(-29, -127, -15.5, -162);
+    ctx.quadraticCurveTo(-19, -184, -20, -213);
   }
   ctx.closePath();
   ctx.fill();
@@ -1580,36 +1579,47 @@ function drawGirlPonytail(
   localFrame: number,
   isSideView: boolean,
   dir: 1 | -1 = 1,
+  isBackView = false,
 ): void {
-  const sway = Math.sin(localFrame * 0.12) * (isSideView ? 3.0 : 2.0);
+  const sway = isBackView ? Math.sin(localFrame * 0.1) * 1.2 : Math.sin(localFrame * 0.12) * (isSideView ? 3.0 : 2.0);
   ctx.save();
   ctx.fillStyle = bodyColor;
   ctx.strokeStyle = STAGE_BG_COLOR;
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = isBackView ? 3.0 : 2.4;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
   ctx.beginPath();
-  if (isSideView) {
-    // Side view: clean black gap behind round head, S-wave sweeping into two upward-flicked tips
-    ctx.moveTo(-41 * dir, -280);
-    ctx.quadraticCurveTo(-65 * dir, -284, -64 * dir, -248);
+  if (isBackView) {
+    // ACHTERKANT: smooth rounded tie high on back of head, flowing past waist (-162) with clean V-fork tips
+    ctx.moveTo(-8.5, -278);
+    ctx.quadraticCurveTo(0, -286, 8.5, -278);
+    ctx.quadraticCurveTo(14.5, -260, 10, -234);
+    ctx.quadraticCurveTo(14.5, -200, 13 + sway, -169);
+    ctx.quadraticCurveTo(5 + sway * 0.7, -173, -1 + sway * 0.6, -177);
+    ctx.quadraticCurveTo(-6 + sway * 0.7, -168, -13 + sway, -160);
+    ctx.quadraticCurveTo(-9 + sway * 0.4, -196, -14.5, -232);
+    ctx.quadraticCurveTo(-15.5, -258, -8.5, -278);
+  } else if (isSideView) {
+    // LINKERZIJKANT / RECHTERZIJKANT: clean gap behind head, S-wave sweeping into two upward-flicked tips
+    ctx.moveTo(-40 * dir, -280);
+    ctx.quadraticCurveTo(-66 * dir, -284, -64 * dir, -248);
     ctx.quadraticCurveTo(-65 * dir, -225, -90 * dir, -216 + sway);
     ctx.quadraticCurveTo(-74 * dir, -217 + sway * 0.9, -68 * dir, -225 + sway * 0.8);
     ctx.quadraticCurveTo(-67 * dir, -214 + sway, -73 * dir, -206 + sway);
     ctx.quadraticCurveTo(-51 * dir, -219 + sway * 0.5, -49 * dir, -248);
     ctx.quadraticCurveTo(-48 * dir, -262, -41.5 * dir, -267);
-    ctx.quadraticCurveTo(-43.5 * dir, -274, -41 * dir, -280);
+    ctx.quadraticCurveTo(-43.5 * dir, -274, -40 * dir, -280);
   } else {
-    // Front view: clean gap off side of head, flowing behind shoulder strap into forked upward flicks
-    ctx.moveTo(-36, -282);
-    ctx.quadraticCurveTo(-54, -279, -53, -246);
-    ctx.quadraticCurveTo(-54, -226, -74, -214 + sway);
-    ctx.quadraticCurveTo(-61, -216 + sway * 0.9, -56, -223 + sway * 0.8);
-    ctx.quadraticCurveTo(-56, -213 + sway, -61, -206 + sway);
-    ctx.quadraticCurveTo(-43, -219 + sway * 0.5, -42, -246);
-    ctx.quadraticCurveTo(-42, -261, -38, -268);
-    ctx.quadraticCurveTo(-39.5, -275, -36, -282);
+    // VOORKANT: ponytail hangs off viewer-right (+x) side of head matching 1:1 front reference
+    ctx.moveTo(36.5, -282);
+    ctx.quadraticCurveTo(55, -278, 54, -245);
+    ctx.quadraticCurveTo(55, -225, 77, -214 + sway);
+    ctx.quadraticCurveTo(63, -216 + sway * 0.9, 57, -223 + sway * 0.8);
+    ctx.quadraticCurveTo(57, -213 + sway, 62, -206 + sway);
+    ctx.quadraticCurveTo(43, -219 + sway * 0.5, 42, -245);
+    ctx.quadraticCurveTo(42, -261, 38, -268);
+    ctx.quadraticCurveTo(39.5, -275, 36.5, -282);
   }
   ctx.closePath();
   ctx.fill();
@@ -1653,9 +1663,10 @@ export function drawPictogramFigureToContext(
   const isMain = opts.isMain ?? (opts.color === STAGE_ACCENT);
   const bodyColor = opts.color ?? (isMain ? STAGE_ACCENT : '#FFFFFF');
   const isGirl = opts.gender === 'girl';
-  const isGirlSideView = isGirl && GIRL_SIDE_VIEW_POSES.has(opts.pose);
+  const isGirlBackView = isGirl && opts.pose === 'turn_away';
+  const isGirlSideView = isGirl && !isGirlBackView && GIRL_SIDE_VIEW_POSES.has(opts.pose);
   const girlFacingDir: 1 | -1 = isGirlSideView && opts.eyeOff < -3.5 ? -1 : 1;
-  const torsoRot = ((geo.torsoRotate ?? 0) * Math.PI) / 180;
+  const torsoRot = ((isGirlBackView ? 0 : (geo.torsoRotate ?? 0)) * Math.PI) / 180;
   const torsoDx = geo.torsoDx ?? 0;
   const torsoDy = geo.torsoDy ?? 0;
   const headDx = geo.headDx ?? 0;
@@ -1692,12 +1703,39 @@ export function drawPictogramFigureToContext(
   };
 
   figCtx.strokeStyle = bodyColor;
-  figCtx.lineWidth = isGirl ? 17 : 21;
+  figCtx.lineWidth = isGirl ? 17.5 : 21;
   figCtx.lineCap = 'round';
   figCtx.lineJoin = 'round';
-  const girlLegOffset = isGirlSideView ? 6 : 10;
-  drawArticulatedLeg(isGirl ? -girlLegOffset : -13, geo.leftLeg[2], geo.leftLeg[3], 'left');
-  drawArticulatedLeg(isGirl ? girlLegOffset : 13, geo.rightLeg[2], geo.rightLeg[3], 'right');
+  const drawStraightLeg = (lx: number, topY: number, botY: number) => {
+    figCtx.beginPath();
+    figCtx.moveTo(lx, topY);
+    figCtx.lineTo(lx, botY);
+    figCtx.stroke();
+  };
+  const girlStandSide =
+    isGirlSideView &&
+    Math.abs(geo.leftLeg[2] - geo.rightLeg[2]) < 24 &&
+    geo.leftLeg[3] > -22 &&
+    geo.rightLeg[3] > -22;
+  const girlStandFront =
+    isGirl &&
+    !isGirlSideView &&
+    (isGirlBackView ||
+      (Math.abs(geo.leftLeg[2]) <= 22 &&
+        Math.abs(geo.rightLeg[2]) <= 22 &&
+        geo.leftLeg[3] > -22 &&
+        geo.rightLeg[3] > -22));
+  const girlLegOffset = isGirlSideView ? (girlStandSide ? 2.5 : 6) : 12.5;
+  if (girlStandFront) {
+    drawStraightLeg(torsoDx - 13, -108 + torsoDy, -11);
+    drawStraightLeg(torsoDx + 13, -108 + torsoDy, -11);
+  } else if (girlStandSide) {
+    drawStraightLeg(torsoDx - 2.5, -108 + torsoDy, -11);
+    drawStraightLeg(torsoDx + 2.5, -108 + torsoDy, -11);
+  } else {
+    drawArticulatedLeg(isGirl ? -girlLegOffset : -13, geo.leftLeg[2], geo.leftLeg[3], 'left');
+    drawArticulatedLeg(isGirl ? girlLegOffset : 13, geo.rightLeg[2], geo.rightLeg[3], 'right');
+  }
 
   // Torso pivots cleanly around hips (0, -114)
   figCtx.translate(torsoDx, torsoDy);
@@ -1706,18 +1744,19 @@ export function drawPictogramFigureToContext(
   figCtx.translate(0, 114);
 
   const handInFront =
-    opts.pose === 'think' ||
-    opts.pose === 'facepalm' ||
-    opts.pose === 'whisper' ||
-    opts.pose === 'gossip_whisper' ||
-    opts.pose === 'salute' ||
-    opts.pose === 'wear_mask';
-  const armWidth = isGirl ? 14.5 : 17;
+    !isGirlBackView &&
+    (opts.pose === 'think' ||
+      opts.pose === 'facepalm' ||
+      opts.pose === 'whisper' ||
+      opts.pose === 'gossip_whisper' ||
+      opts.pose === 'salute' ||
+      opts.pose === 'wear_mask');
+  const armWidth = isGirl ? 15.5 : 17;
 
   const drawOutlinedGirlArm = (arm: [number, number, number, number, number, number]) => {
     figCtx.save();
     figCtx.strokeStyle = STAGE_BG_COLOR;
-    figCtx.lineWidth = armWidth + 5.2;
+    figCtx.lineWidth = armWidth + 6.4;
     figCtx.lineCap = 'round';
     figCtx.lineJoin = 'round';
     figCtx.beginPath();
@@ -1742,52 +1781,62 @@ export function drawPictogramFigureToContext(
       drawSmoothArm(figCtx, farArm, false, armWidth, bodyColor);
     }
 
-    // Floating round head & sleeveless dress (no thick white neck bar)
-    drawGirlDress(figCtx, bodyColor, isGirlSideView, girlFacingDir);
+    // Floating round head & sleeveless dress (VOORKANT, ZIJ, or ACHTERKANT)
+    drawGirlDress(figCtx, bodyColor, isGirlSideView, girlFacingDir, isGirlBackView);
 
     if (isGirlSideView) {
       if (geo.outlineLeftArm) {
         drawOutlinedGirlArm(geo.leftArm);
       }
-      // Shift near arm shoulder inward onto center-side torso for side silhouette
+      // Neutral hanging side-arm snaps cleanly into 1:1 slightly bent vertical profile across dress
+      const sideNeutralHang =
+        Math.abs(geo.rightArm[4]) < 46 && geo.rightArm[5] > -135 && opts.pose !== 'walk_toward' && opts.pose !== 'walk_away';
       const shiftShoulderX = Math.abs(geo.rightArm[4] - geo.rightArm[0]) > 46 ? 4 * girlFacingDir : 2 * girlFacingDir;
       const shiftElbowX =
         opts.pose === 'hug' || opts.pose === 'point' || opts.pose === 'punch' || opts.pose === 'door_slam' || opts.pose === 'open_door'
           ? geo.rightArm[2] * 0.82
           : geo.rightArm[2] * 0.38;
-      const nearArm: [number, number, number, number, number, number] = [
-        shiftShoulderX,
-        -197,
-        shiftElbowX,
-        geo.rightArm[3],
-        opts.pose === 'walk_toward' || opts.pose === 'walk_away' || opts.pose === 'walk_and_punch'
-          ? geo.rightArm[4] * 0.48
-          : geo.rightArm[4],
-        geo.rightArm[5],
-      ];
+      const nearArm: [number, number, number, number, number, number] = sideNeutralHang
+        ? [-1.5 * girlFacingDir, -201, -6.5 * girlFacingDir, -162, 2.5 * girlFacingDir, -124]
+        : [
+            shiftShoulderX,
+            -197,
+            shiftElbowX,
+            geo.rightArm[3],
+            opts.pose === 'walk_toward' || opts.pose === 'walk_away' || opts.pose === 'walk_and_punch'
+              ? geo.rightArm[4] * 0.48
+              : geo.rightArm[4],
+            geo.rightArm[5],
+          ];
       if (!handInFront) {
         drawOutlinedGirlArm(nearArm);
       } else {
         drawSmoothArm(figCtx, nearArm, false, armWidth, bodyColor);
       }
     } else {
-      // Front view: sleeveless arms sit neatly beside straps with crisp black separation outline
-      const frontLeft: [number, number, number, number, number, number] = [
-        -24.5,
-        -198,
-        geo.leftArm[2] < -20 ? geo.leftArm[2] - 2 : geo.leftArm[2],
-        geo.leftArm[3],
-        geo.leftArm[4],
-        geo.leftArm[5],
-      ];
-      const frontRight: [number, number, number, number, number, number] = [
-        24.5,
-        -198,
-        geo.rightArm[2] > 20 ? geo.rightArm[2] + 2 : geo.rightArm[2],
-        geo.rightArm[3],
-        geo.rightArm[4],
-        geo.rightArm[5],
-      ];
+      const neutralLeftHang = isGirlBackView || (Math.abs(geo.leftArm[4]) < 48 && geo.leftArm[5] > -132);
+      const neutralRightHang = isGirlBackView || (Math.abs(geo.rightArm[4]) < 48 && geo.rightArm[5] > -132);
+      // Front/back view: symmetrically bowed arms alongside sleeveless straps with crisp black separation outline
+      const frontLeft: [number, number, number, number, number, number] = neutralLeftHang
+        ? [-27, -201, -35.5, -160, -40, -120]
+        : [
+            -26,
+            -199,
+            geo.leftArm[2] < -20 ? geo.leftArm[2] - 2 : geo.leftArm[2],
+            geo.leftArm[3],
+            geo.leftArm[4],
+            geo.leftArm[5],
+          ];
+      const frontRight: [number, number, number, number, number, number] = neutralRightHang
+        ? [27, -201, 35.5, -160, 40, -120]
+        : [
+            26,
+            -199,
+            geo.rightArm[2] > 20 ? geo.rightArm[2] + 2 : geo.rightArm[2],
+            geo.rightArm[3],
+            geo.rightArm[4],
+            geo.rightArm[5],
+          ];
       drawOutlinedGirlArm(frontLeft);
       if (!handInFront) {
         drawOutlinedGirlArm(frontRight);
@@ -1818,11 +1867,11 @@ export function drawPictogramFigureToContext(
   figCtx.save();
   figCtx.translate(headDx, headDy);
   figCtx.translate(0, -254);
-  figCtx.rotate(headRot);
+  figCtx.rotate(isGirlBackView ? 0 : headRot);
   figCtx.translate(0, 254);
 
-  if (isGirl) {
-    drawGirlPonytail(figCtx, bodyColor, localFrame, isGirlSideView, girlFacingDir);
+  if (isGirl && !isGirlBackView) {
+    drawGirlPonytail(figCtx, bodyColor, localFrame, isGirlSideView, girlFacingDir, false);
   }
 
   figCtx.fillStyle = bodyColor;
@@ -1830,15 +1879,20 @@ export function drawPictogramFigureToContext(
   figCtx.arc(0, -262, 37, 0, Math.PI * 2);
   figCtx.fill();
 
-  drawFacialFeatures(
-    figCtx,
-    opts.emotion,
-    opts.eyeOff,
-    Boolean(opts.isTalking),
-    localFrame,
-    Boolean(opts.eyesClosed),
-    isGirl,
-  );
+  if (isGirlBackView) {
+    // ACHTERKANT: ponytail sits cleanly OVER the back of the head & upper back, with zero facial features
+    drawGirlPonytail(figCtx, bodyColor, localFrame, false, 1, true);
+  } else {
+    drawFacialFeatures(
+      figCtx,
+      opts.emotion,
+      opts.eyeOff,
+      Boolean(opts.isTalking),
+      localFrame,
+      Boolean(opts.eyesClosed),
+      isGirl,
+    );
+  }
   figCtx.restore();
 
   // Draw crisp monochrome fake smiling mask held in front of face during 'wear_mask'
@@ -3545,7 +3599,8 @@ export function renderStageToCanvas(
 
       const isShout = b.style === 'shout';
       const isCheck = b.style === 'check';
-      // Strictly yellow, white, and black speech bubbles
+      const isThought = b.style === 'thought';
+      // Strictly yellow, white, and black speech & thought bubbles
       ctx.fillStyle = isShout ? STAGE_BG_COLOR : isCheck ? STAGE_ACCENT : '#FFFFFF';
       ctx.strokeStyle = isShout ? STAGE_ACCENT : isCheck ? STAGE_BG_COLOR : STAGE_ACCENT;
       ctx.lineWidth = isShout ? 7 : 6;
@@ -3565,6 +3620,50 @@ export function renderStageToCanvas(
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+      } else if (isThought) {
+        const bumps: Array<[number, number, number]> = [
+          [b.left + b.width * 0.2, b.top + 8, 22],
+          [b.left + b.width * 0.48, b.top + 2, 26],
+          [b.left + b.width * 0.78, b.top + 8, 22],
+          [b.left + b.width - 4, b.top + b.height * 0.45, 22],
+          [b.left + b.width - 6, b.top + b.height * 0.78, 20],
+          [b.left + b.width * 0.75, b.top + b.height - 4, 21],
+          [b.left + b.width * 0.48, b.top + b.height - 1, 22],
+          [b.left + b.width * 0.22, b.top + b.height - 4, 21],
+          [b.left + 4, b.top + b.height * 0.74, 20],
+          [b.left + 4, b.top + b.height * 0.38, 21],
+        ];
+        // Outer yellow cloud border ring then solid white interior cover
+        for (const [bx, by, br] of bumps) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        for (const [bx, by, br] of bumps) {
+          ctx.beginPath();
+          ctx.arc(bx, by, Math.max(4, br - 3.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawRoundedRectPath(ctx, b.left + 2, b.top + 2, Math.max(20, b.width - 4), Math.max(20, b.height - 4), 22);
+        ctx.fill();
+        // Stepping cloud thought dots leading cleanly below bottom cloud bumps to the thinker's crown
+        const startX = (b.tailBaseLeft + b.tailBaseRight) * 0.5;
+        const startY = b.top + b.height + 24;
+        ctx.save();
+        ctx.lineWidth = 4;
+        for (const [tDot, rad] of [
+          [0.24, 8.5],
+          [0.72, 5.2],
+        ] as Array<[number, number]>) {
+          const dx = startX + (b.tailTipX - startX) * tDot;
+          const dy = startY + (b.tailTipY - startY) * tDot;
+          ctx.beginPath();
+          ctx.arc(dx, dy, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
       } else {
         drawRoundedRectPath(ctx, b.left, b.top, b.width, b.height, 26);
         ctx.fill();
