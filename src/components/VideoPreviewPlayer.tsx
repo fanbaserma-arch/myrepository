@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import StageScene from '@/scene/StageScene';
 import { buildSceneTimeline, findBeatAtFrame, FPS } from '@/scene/timeline';
+import { buildBeatFallbackWords, findActiveCaptionChunk } from '@/scene/captionChunks';
 import { Beat, VideoFormat, VideoTempo, WhisperWord } from '@/scene/types';
-import { isKeyCaptionWord } from '@/scene/unspokenStandard';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 
 interface Props {
@@ -122,53 +122,20 @@ export default function VideoPreviewPlayer({
   const active = findBeatAtFrame(timeline, safeFrame);
   const currentSec = playing ? exactSec : safeFrame / FPS;
 
-  // Woord-voor-woord captions gesynchroniseerd met Whisper (met sleutelwoorden in geel, binnen Shorts safe area)
-  const activeSubtitleWord = useMemo(() => {
-    const normalizeToken = (raw: string) =>
-      raw
-        .toLowerCase()
-        .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-    const beatFocusWords = new Set(
-      (active?.item.beat.captionFocus ?? '')
-        .split(/\s+/)
-        .map(normalizeToken)
-        .filter(Boolean),
-    );
-    const isFocusWord = (w: string) =>
-      isKeyCaptionWord(w) || beatFocusWords.has(normalizeToken(w));
-
+  // 3–5 woorden tegelijk in beeld: gesproken woord exact synchroon geel (#F4E34A), andere woorden wit (#FFFFFF), zwarte rand
+  const activeCaptionChunk = useMemo(() => {
     if (whisperWords.length > 0) {
-      // Exact millisecond handoff matching edge-tts WordBoundary (no artificial delay or stale hold)
-      let idx = whisperWords.findIndex((w, i) => {
-        const nextStart = i + 1 < whisperWords.length ? whisperWords[i + 1].start : w.end + 0.12;
-        const switchEnd = nextStart <= w.end + 0.18 ? nextStart : Math.min(nextStart, w.end + 0.08);
-        return currentSec >= w.start && currentSec < switchEnd;
-      });
-      if (idx === -1) {
-        const last = whisperWords[whisperWords.length - 1];
-        if (currentSec >= last.start && currentSec <= last.end + 0.14) {
-          idx = whisperWords.length - 1;
-        }
-      }
-      if (idx !== -1) {
-        const word = whisperWords[idx].word;
-        return { word, isKey: isFocusWord(word) };
-      }
-      return null;
+      return findActiveCaptionChunk(whisperWords, currentSec, 5);
     }
 
     if (!active?.item.beat.say) return null;
     const rawSay = active.item.beat.say.trim();
     const prefMatch = rawSay.match(/^\s*(?:you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*[ab])\s*:\s*["“”]?(.+?)["“”]?\s*$/i);
     const spokenText = prefMatch ? prefMatch[1].trim() : rawSay;
-    const words = spokenText.split(/\s+/).filter(Boolean);
-    if (words.length === 0) return null;
-    const localSec = Math.max(0, currentSec - active.item.startFrame / FPS);
+    const beatStartSec = active.item.startFrame / FPS;
     const beatDurSec = Math.max(0.05, active.item.durationFrames / FPS);
-    const ratio = Math.min(0.999, localSec / beatDurSec);
-    const activeIdx = Math.min(words.length - 1, Math.floor(ratio * words.length));
-    const word = words[activeIdx];
-    return { word, isKey: isFocusWord(word) };
+    const fallbackWords = buildBeatFallbackWords(spokenText, beatStartSec, beatDurSec);
+    return findActiveCaptionChunk(fallbackWords, currentSec, 5);
   }, [whisperWords, currentSec, active]);
 
   return (
@@ -200,20 +167,29 @@ export default function VideoPreviewPlayer({
               whisperWords={whisperWords}
               className="w-full h-full"
             />
-            {activeSubtitleWord && (
+            {activeCaptionChunk && (
               <div
                 className={`pointer-events-none absolute text-center ${
-                  format === '9:16' ? 'left-7 right-10 bottom-[28.5%]' : 'inset-x-6 bottom-5'
+                  format === '9:16' ? 'left-4 right-8 bottom-[28.5%]' : 'inset-x-6 bottom-5'
                 }`}
               >
-                <span
-                  data-testid="caption-word"
-                  className={`inline-block px-1 py-0.5 font-extrabold tracking-wide uppercase text-[#F4E34A] [paint-order:stroke_fill] [-webkit-text-stroke:2.5px_#000000] [text-shadow:0_2px_0_#000000,0_-2px_0_#000000,2px_0_0_#000000,-2px_0_0_#000000,2px_2px_0_#000000,-2px_-2px_0_#000000,2px_-2px_0_#000000,-2px_2px_0_#000000] ${
-                    format === '9:16' ? 'text-[19px]' : 'text-[17px]'
+                <div
+                  data-testid="caption-chunk"
+                  className={`inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 font-extrabold tracking-wide uppercase leading-tight [paint-order:stroke_fill] [-webkit-text-stroke:2.2px_#000000] [text-shadow:0_2px_0_#000000,0_-2px_0_#000000,2px_0_0_#000000,-2px_0_0_#000000,2px_2px_0_#000000,-2px_-2px_0_#000000,2px_-2px_0_#000000,-2px_2px_0_#000000] ${
+                    format === '9:16' ? 'text-[16px]' : 'text-[17px]'
                   }`}
                 >
-                  {activeSubtitleWord.word}
-                </span>
+                  {activeCaptionChunk.words.map((item, idx) => (
+                    <span
+                      key={`${activeCaptionChunk.chunkStartIdx + idx}-${item.word}`}
+                      data-testid={item.active ? 'caption-word-active' : 'caption-word-inactive'}
+                      data-active={item.active ? 'true' : 'false'}
+                      className={item.active ? 'text-[#F4E34A]' : 'text-white'}
+                    >
+                      {item.word}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
           </>

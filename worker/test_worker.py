@@ -389,18 +389,19 @@ class WorkerLogicTests(unittest.TestCase):
             {"word": "toe.", "start": 1.60, "end": 2.05},
         ]
         ass_text = worker.build_ass_subtitles(words, "9:16")
-        self.assertIn("Style: Default,DejaVu Sans,68,", ass_text)
-        self.assertIn(",96,168,540,1", ass_text)
+        self.assertIn("Style: Default,DejaVu Sans,62,", ass_text)
+        self.assertIn(",72,132,540,1", ass_text)
         self.assertIn("&H004AE3F4&", ass_text)
+        self.assertIn("&H00FFFFFF&", ass_text)
         self.assertIn("&H00000000&", ass_text)
-        # Ondertiteling blijft geel met zwarte rand (nooit wit)
-        self.assertIn("Style: Default,DejaVu Sans,68,&H004AE3F4&,&H004AE3F4&,&H00000000&", ass_text)
 
         dialogues = [l for l in ass_text.splitlines() if l.startswith("Dialogue:")]
-        # Word-by-word captions: 1 dialogue event per word (4 woorden), elk geel
+        # 1 dialogue event per word (4 woorden), waarbij telkens alleen het gesproken woord geel is en de rest wit
         self.assertEqual(len(dialogues), 4)
-        self.assertTrue(all("\\c&H004AE3F4&" in d for d in dialogues))
-        self.assertTrue(any("\\c&H004AE3F4&" in d and "stilte" in d.lower() for d in dialogues))
+        for d in dialogues:
+            self.assertEqual(d.count(r"\c&H004AE3F4&"), 1)
+            self.assertGreaterEqual(d.count(r"\c&H00FFFFFF&"), 1)
+        self.assertTrue(any(r"{\c&H004AE3F4&\3c&H00000000&}stilte" in d for d in dialogues))
 
         def to_cs(ts: str) -> int:
             h, m, rest = ts.split(":")
@@ -1038,14 +1039,16 @@ class WorkerLogicTests(unittest.TestCase):
             ])
             worker.run_cmd([
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(p1), "-i", str(sil), "-i", str(p2),
-                "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1[aout]",
+                "-i", str(sil), "-i", str(p1), "-i", str(p2), "-i", str(sil),
+                "-filter_complex", "[0:a][1:a][2:a][3:a]concat=n=4:v=0:a=1[aout]",
                 "-map", "[aout]", "-c:a", "libmp3lame", str(combined_mp3),
             ])
             before_info = worker.ffprobe_info(combined_mp3)
-            worker.convert_beat_mp3_to_wav(combined_mp3, trimmed_wav, "", trim_silence=True)
+            trim_lead = worker.convert_beat_mp3_to_wav(combined_mp3, trimmed_wav, "", trim_silence=True)
             after_info = worker.ffprobe_info(trimmed_wav)
-            self.assertLess(after_info["duration"], before_info["duration"] - 0.35)
+            # Aanloop- en uitloopstilte worden exact weggeknipt (geen interne pauzes verwijderd!)
+            self.assertGreater(trim_lead, 0.85)
+            self.assertLess(after_info["duration"], before_info["duration"] - 1.5)
 
         # 2. Frame 0 hook-titel is direct volledig zichtbaar (geen fade-in)
         try:
@@ -1283,7 +1286,32 @@ class WorkerLogicTests(unittest.TestCase):
         )
         self.assertIn("0:00:00.50,0:00:00.54", ass_text)
         self.assertIn("0:00:00.54,0:00:00.59", ass_text)
-        self.assertIn("0:00:00.59,0:00:00.97", ass_text)
+        self.assertIn("0:00:00.59,0:00:00.99", ass_text)
+
+        # 2b. Sample-exacte trimming ZONDER numpy en ZONDER interne pauzes te verwijderen (0.000ms drift!)
+        import array
+        import wave
+        with tempfile.TemporaryDirectory(prefix="sync_") as td:
+            sr = 44100
+            sig = array.array("h", [0] * (sr * 2))
+            for i in range(4410, 13230):     # 0.10s..0.30s woord 1
+                sig[i] = 15000
+            for i in range(33075, 41895):    # 0.75s..0.95s woord 2 (450ms interne pauze!)
+                sig[i] = 15000
+            in_wav = Path(td) / "in.wav"
+            out_wav = Path(td) / "out.wav"
+            with wave.open(str(in_wav), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sr)
+                wf.writeframes(sig.tobytes())
+            lead_sec = worker.convert_beat_mp3_to_wav(in_wav, out_wav, "", trim_silence=True)
+            self.assertAlmostEqual(lead_sec, 0.100, places=4)
+            trimmed = worker._decode_pcm_mono_s16le(out_wav, sr)
+            self.assertIsNotNone(trimmed)
+            # Zoek start van woord 2 in getrimde WAV: exact 0.6500s (0.7500 - 0.1000) -> 0.0ms drift!
+            w2 = next(i for i in range(10000, len(trimmed)) if abs(trimmed[i]) > 2000)
+            self.assertAlmostEqual(w2 / float(sr), 0.6500, places=4)
 
         # 3. Geel ontkenningskruis: niet al aanwezig op frame 0, getimed op 'don't', met cooldown
         beats = [

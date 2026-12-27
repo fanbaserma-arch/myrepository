@@ -31,10 +31,7 @@ from render_frames import render_chunk_mp4
 FPS = 30
 GAP_SILENCE_SEC = 0.080
 MAX_SILENCE_SEC = 0.250
-SILENCE_TRIM_FILTER = (
-    "silenceremove=start_periods=1:start_duration=0.06:start_threshold=-48dB:"
-    "stop_periods=-1:stop_duration=0.32:stop_threshold=-52dB"
-)
+SILENCE_TRIM_FILTER = "silenceremove=start_periods=1:start_duration=0.0:start_threshold=-48dB"
 MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
 MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
@@ -332,17 +329,17 @@ def align_word_boundaries_to_script(
 
         matched.append((st_rel, min(safe_dur, max(st_rel + 0.08, en_rel))))
 
-    # Zorg voor strikt monotoon stijgende timestamps ZONDER woorden onnodig naar achteren te duwen
+    # Zorg voor strikt monotoon stijgende timestamps op 0.1ms nauwkeurigheid ZONDER drift
     out: List[Dict[str, Any]] = []
-    prev_start = beat_start - 0.015
+    prev_start = beat_start - 0.002
     for idx, tok in enumerate(toks):
         raw_st, raw_en = matched[idx]
         nxt_raw_st = matched[idx + 1][0] if idx + 1 < len(matched) else safe_dur
-        st = max(prev_start + 0.015, min(beat_start + safe_dur - 0.02, beat_start + raw_st))
+        st = max(prev_start + 0.002, min(beat_start + safe_dur - 0.01, beat_start + raw_st))
         natural_end = min(beat_start + safe_dur, beat_start + raw_en)
         cap_end = min(beat_start + safe_dur, beat_start + nxt_raw_st) if idx + 1 < len(matched) else natural_end
-        en = max(st + 0.02, min(natural_end, cap_end) if cap_end > st + 0.02 else natural_end)
-        out.append({"word": tok, "start": round(st, 3), "end": round(en, 3)})
+        en = max(st + 0.01, min(natural_end, cap_end) if cap_end > st + 0.01 else natural_end)
+        out.append({"word": tok, "start": round(st, 4), "end": round(en, 4)})
         prev_start = st
     return out
 
@@ -715,31 +712,40 @@ def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, An
     }
 
 
+def _decode_pcm_mono_s16le(audio_path: Path, sample_rate: int = 44100):
+    """Decodeert elk audiobestand naar exacte 16-bit mono PCM samples zonder externe libraries (geen numpy)."""
+    import array
+
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-i", str(audio_path),
+            "-ar", str(sample_rate), "-ac", "1", "-f", "s16le", "-",
+        ],
+        capture_output=True,
+        timeout=20,
+    )
+    raw = proc.stdout
+    if proc.returncode != 0 or len(raw) < 2:
+        return None
+    samples = array.array("h")
+    samples.frombytes(raw[: len(raw) - (len(raw) % 2)])
+    return samples
+
+
 def measure_leading_silence_sec(mp3_path: Path, threshold_db: float = -48.0) -> float:
-    """Meet exact (op sample-niveau) hoeveel aanloopstilte silenceremove aan het begin wegsnijdt."""
+    """Meet exact op 1 sample (0.0227ms) hoeveel aanloopstilte aan het begin zit — stdlib-only, nooit 0 door ontbrekende numpy."""
     if not mp3_path.exists() or mp3_path.stat().st_size == 0:
         return 0.0
     try:
-        import numpy as np
-
-        proc = subprocess.run(
-            [
-                "ffmpeg", "-hide_banner", "-loglevel", "error",
-                "-i", str(mp3_path),
-                "-ar", "44100", "-ac", "1", "-f", "s16le", "-",
-            ],
-            capture_output=True,
-            timeout=10,
-        )
-        raw = proc.stdout
-        if proc.returncode != 0 or len(raw) < 4:
+        samples = _decode_pcm_mono_s16le(mp3_path, 44100)
+        if not samples:
             return 0.0
-        samples = np.frombuffer(raw[: len(raw) - (len(raw) % 2)], dtype=np.int16)
-        thresh = int(32767.0 * (10.0 ** (threshold_db / 20.0)))
-        hits = np.flatnonzero(np.abs(samples.astype(np.int32)) > max(1, thresh))
-        if hits.size == 0:
-            return 0.0
-        return float(hits[0]) / 44100.0
+        thresh = max(1, int(32767.0 * (10.0 ** (threshold_db / 20.0))))
+        for i, val in enumerate(samples):
+            if abs(val) > thresh:
+                return i / 44100.0
+        return 0.0
     except Exception:
         return 0.0
 
@@ -750,20 +756,69 @@ def convert_beat_mp3_to_wav(
     af_filter: str = "",
     trim_silence: bool = True,
 ) -> float:
-    trim_lead = measure_leading_silence_sec(mp3_path) if trim_silence else 0.0
+    """Trimt UITSLUITEND aanloop- en uitloopstilte op exact 1 sample (0.0227ms).
+    Interne pauzes binnen de zin worden NOOIT verwijderd, zodat elk WordBoundary-woord
+    tot op de milliseconde exact gelijk blijft lopen met de audio."""
+    import array
+    import wave
+
+    sample_rate = 44100
+    trim_lead = 0.0
+    samples = _decode_pcm_mono_s16le(mp3_path, sample_rate)
+    if samples:
+        if trim_silence:
+            thresh = max(1, int(32767.0 * (10.0 ** (-48.0 / 20.0))))
+            lead_idx = 0
+            tail_idx = len(samples) - 1
+            found_any = False
+            for i, val in enumerate(samples):
+                if abs(val) > thresh:
+                    lead_idx = i
+                    found_any = True
+                    break
+            if found_any:
+                for i in range(len(samples) - 1, lead_idx - 1, -1):
+                    if abs(samples[i]) > thresh:
+                        tail_idx = i
+                        break
+                trim_lead = lead_idx / float(sample_rate)
+                trimmed = array.array("h", samples[lead_idx : tail_idx + 1])
+            else:
+                trimmed = array.array("h", samples)
+            # Kleine ademruimte (90ms) aan het einde zodat slotwoorden zoals 'down' nooit worden afgekapt
+            trimmed.extend(array.array("h", [0] * int(0.090 * sample_rate)))
+        else:
+            trimmed = samples
+
+        raw_wav = wav_path if not af_filter else wav_path.with_suffix(".raw.wav")
+        with wave.open(str(raw_wav), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(trimmed.tobytes())
+
+        if af_filter:
+            run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(raw_wav), "-af", af_filter,
+                "-ar", str(sample_rate), "-ac", "1", "-c:a", "pcm_s16le", str(wav_path),
+            ])
+            raw_wav.unlink(missing_ok=True)
+        return trim_lead
+
+    # Alleen nood-fallback als stdin-decode mislukte
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_path)]
     filters: List[str] = []
     if trim_silence:
         filters.append(SILENCE_TRIM_FILTER)
-        # Geef slotwoorden zoals 'down' een kleine ademruimte zodat het einde nooit wordt afgekapt
         filters.append("apad=pad_dur=0.09")
     if af_filter:
         filters.append(af_filter)
     if filters:
         cmd.extend(["-af", ",".join(filters)])
-    cmd.extend(["-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
+    cmd.extend(["-ar", str(sample_rate), "-ac", "1", "-c:a", "pcm_s16le", str(wav_path)])
     run_cmd(cmd)
-    return trim_lead
+    return 0.0
 
 
 async def _tts_to_mp3(
@@ -914,17 +969,61 @@ def _is_key_caption_word(word: str, inside_quote: bool = False) -> bool:
     return cleaned in _KEY_CAPTION_WORDS or cleaned.isdigit()
 
 
+_ASS_PUNCT_BREAK_RE = re.compile(r"""[.!?,;:—…]["”’')]*$""")
+
+
+def group_caption_chunks(
+    words: List[Dict[str, Any]],
+    max_words: int = 5,
+    pause_threshold_sec: float = 0.34,
+) -> List[List[Dict[str, Any]]]:
+    """Groepeert getimede woorden in rustige, gebalanceerde blokjes van maximaal 3–5 woorden."""
+    clean = [w for w in (words or []) if isinstance(w, dict) and str(w.get("word") or "").strip()]
+    if not clean:
+        return []
+
+    segments: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    for w in clean:
+        if cur:
+            prev = cur[-1]
+            gap = float(w["start"]) - float(prev["end"])
+            if gap > pause_threshold_sec or _ASS_PUNCT_BREAK_RE.search(str(prev["word"]).strip()):
+                segments.append(cur)
+                cur = []
+        cur.append(w)
+    if cur:
+        segments.append(cur)
+
+    cap = max(3, min(5, int(max_words)))
+    chunks: List[List[Dict[str, Any]]] = []
+    for seg in segments:
+        n = len(seg)
+        if n <= cap:
+            chunks.append(seg)
+            continue
+        chunk_count = (n + cap - 1) // cap
+        base_size = n // chunk_count
+        remainder = n % chunk_count
+        offset = 0
+        for c in range(chunk_count):
+            size = base_size + (1 if c < remainder else 0)
+            chunks.append(seg[offset : offset + size])
+            offset += size
+    return chunks
+
+
 def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
-    font_size = 68 if is_vert else 56
-    # Binnen YouTube Shorts safe zone: links 96px, rechts 168px vrijhouden voor knoppen, onderkant 540px boven titel/UI
-    margin_l = 96 if is_vert else 140
-    margin_r = 168 if is_vert else 140
+    font_size = 62 if is_vert else 54
+    # Binnen YouTube Shorts safe zone: links 72px, rechts 132px vrijhouden voor knoppen, onderkant 540px boven titel/UI
+    margin_l = 72 if is_vert else 120
+    margin_r = 132 if is_vert else 120
     margin_v = 540 if is_vert else 88
 
-    # ELK woord geel (#F4E34A = &H004AE3F4& in ASS BGR) met strakke zwarte rand (#00000000)
+    # 3–5 woorden tegelijk in beeld: actief gesproken woord geel (#F4E34A = &H004AE3F4&), ongezegde woorden wit (#FFFFFF = &H00FFFFFF&), zwarte rand (#00000000)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {res_x}
@@ -934,7 +1033,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H004AE3F4&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,5.5,0,2,{margin_l},{margin_r},{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,5.5,0,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -942,38 +1041,52 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not words:
         return header
 
-    # Normaliseer woordtijden strikt monotoon ZONDER woorden later te duwen dan hun echte starttijd
+    # Normaliseer woordtijden strikt monotoon op exacte starttijd ZONDER cumulatieve drift
     norm: List[Dict[str, Any]] = []
-    prev_start = -0.01
+    prev_start = -0.002
     for w in words:
         tok = str(w.get("word") or "").replace("{", "").replace("}", "").strip()
         if not tok:
             continue
         raw_st = max(0.0, float(w.get("start") or 0.0))
-        st = max(prev_start + 0.01, raw_st)
-        en = max(st + 0.02, float(w.get("end") or (st + 0.12)))
+        st = max(prev_start + 0.002, raw_st)
+        en = max(st + 0.01, float(w.get("end") or (st + 0.12)))
         norm.append({"word": tok, "start": st, "end": en})
         prev_start = st
 
     if not norm:
         return header
 
+    chunks = group_caption_chunks(norm, max_words=5)
     lines: List[str] = []
-    for idx, active_w in enumerate(norm):
-        st = active_w["start"]
-        if idx + 1 < len(norm):
-            next_start = norm[idx + 1]["start"]
-            # Sluit altijd exact aan op start van volgend woord (geen overlap, geen vertraging)
-            en = next_start if next_start <= active_w["end"] + 0.18 else min(next_start, active_w["end"] + 0.08)
+    prev_end_cs = 0
+    for c_idx, chunk in enumerate(chunks):
+        next_chunk_first = chunks[c_idx + 1][0] if c_idx + 1 < len(chunks) else None
+        chunk_last = chunk[-1]
+        if next_chunk_first is not None:
+            chunk_end = (
+                next_chunk_first["start"]
+                if next_chunk_first["start"] <= chunk_last["end"] + 0.34
+                else min(next_chunk_first["start"], chunk_last["end"] + 0.14)
+            )
         else:
-            en = active_w["end"] + 0.12
-        en = max(st + 0.02, en)
+            chunk_end = chunk_last["end"] + 0.14
 
-        tok = active_w["word"]
-        styled_tok = f"{{\\c&H004AE3F4&\\3c&H00000000&}}{tok}"
-        lines.append(
-            f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},Default,,0,0,0,,{styled_tok}"
-        )
+        for w_idx, active_w in enumerate(chunk):
+            st_raw = active_w["start"]
+            en_raw = chunk[w_idx + 1]["start"] if w_idx + 1 < len(chunk) else chunk_end
+            st_cs = max(prev_end_cs, int(round(st_raw * 100)))
+            en_cs = max(st_cs + 1, int(round(en_raw * 100)))
+            prev_end_cs = en_cs
+
+            parts: List[str] = []
+            for j, item in enumerate(chunk):
+                color_tag = r"\c&H004AE3F4&\3c&H00000000&" if j == w_idx else r"\c&H00FFFFFF&\3c&H00000000&"
+                parts.append(f"{{{color_tag}}}{item['word']}")
+            line_text = " ".join(parts)
+            lines.append(
+                f"Dialogue: 0,{format_ass_time(st_cs / 100.0)},{format_ass_time(en_cs / 100.0)},Default,,0,0,0,,{line_text}"
+            )
     return header + "\n".join(lines) + "\n"
 
 
