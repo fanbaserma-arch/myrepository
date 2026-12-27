@@ -150,7 +150,10 @@ export default function VideoPreviewPlayer({
     }
 
     if (!active?.item.beat.say) return null;
-    const words = active.item.beat.say.trim().split(/\s+/).filter(Boolean);
+    const rawSay = active.item.beat.say.trim();
+    const prefMatch = rawSay.match(/^\s*(?:you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*[ab])\s*:\s*["“”]?(.+?)["“”]?\s*$/i);
+    const spokenText = prefMatch ? prefMatch[1].trim() : rawSay;
+    const words = spokenText.split(/\s+/).filter(Boolean);
     if (words.length === 0) return null;
     const ratio = Math.min(0.999, Math.max(0, active.localFrame / Math.max(1, active.item.durationFrames)));
     const activeIdx = Math.min(words.length - 1, Math.floor(ratio * words.length));
@@ -187,9 +190,10 @@ export default function VideoPreviewPlayer({
                 }`}
               >
                 <span
-                  className={`inline-block rounded-lg bg-black/45 px-2.5 py-1 font-extrabold tracking-wide uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.98)] ${
-                    format === '9:16' ? 'text-[17px]' : 'text-[15px]'
-                  } ${activeSubtitleWord.isKey ? 'text-[#F4E34A]' : 'text-white'}`}
+                  data-testid="caption-word"
+                  className={`inline-block px-1 py-0.5 font-extrabold tracking-wide uppercase text-[#F4E34A] [paint-order:stroke_fill] [-webkit-text-stroke:2.5px_#000000] [text-shadow:0_2px_0_#000000,0_-2px_0_#000000,2px_0_0_#000000,-2px_0_0_#000000,2px_2px_0_#000000,-2px_-2px_0_#000000,2px_-2px_0_#000000,-2px_2px_0_#000000] ${
+                    format === '9:16' ? 'text-[19px]' : 'text-[17px]'
+                  }`}
                 >
                   {activeSubtitleWord.word}
                 </span>

@@ -694,7 +694,7 @@ export function generateViralShortDraft(
   };
 }
 
-export function buildTitleCandidates(baseTitle: string, script: string, language: 'nl' | 'en' = 'nl'): TitleCandidate[] {
+export function buildTitleCandidates(baseTitle: string, script: string, language: 'nl' | 'en' = 'en'): TitleCandidate[] {
   const rawBase = baseTitle.replace(/\s+/g, ' ').trim();
   const isGoalHookTitle = /^how\s+to\s+.+\(\s*without\s+.+\)\s*$/i.test(rawBase);
   if (isGoalHookTitle) {
@@ -894,7 +894,7 @@ export function buildDutchScheduleCandidates(now: Date = new Date()): ScheduleCa
   return out.sort((a, b) => b.score - a.score);
 }
 
-export function buildPinnedCommentSuggestion(title: string, language: 'nl' | 'en' = 'nl'): string {
+export function buildPinnedCommentSuggestion(title: string, language: 'nl' | 'en' = 'en'): string {
   const clean = lintShortTitle(title).title || title;
   if (language === 'en') {
     return `Have you noticed this happening in real life? Drop your take below 👇 (${clean})`;

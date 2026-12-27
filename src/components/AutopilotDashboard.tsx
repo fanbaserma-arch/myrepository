@@ -273,8 +273,8 @@ export default function AutopilotDashboard({
               d.privacy_status === 'public' || d.privacy_status === 'private'
                 ? d.privacy_status
                 : 'unlisted',
-            lockedVoice: String(d.locked_voice || 'en-US-AndrewNeural'),
-            language: d.language === 'nl' ? 'nl' : 'en',
+            lockedVoice: String(d.locked_voice || '').startsWith('en-') ? String(d.locked_voice) : 'en-US-AndrewNeural',
+            language: 'en',
             niche: String(d.niche || 'psychology & behavior'),
             topics: Array.isArray(d.topics) ? d.topics.map(String) : DEFAULT_AUTOPILOT_SETTINGS.topics,
             shortsPerDay: Number(d.shorts_per_day || 1),
@@ -492,7 +492,11 @@ export default function AutopilotDashboard({
         hookTitle: hookTitleInput,
         goalViews,
         duration: factDuration,
-        settings,
+        settings: {
+          ...settings,
+          language: 'en',
+          lockedVoice: settings.lockedVoice.startsWith('en-') ? settings.lockedVoice : 'en-US-AndrewNeural',
+        },
         variantSeed: activeSuggestion?.variantSeed ?? titleSeed,
         theme: activeSuggestion?.theme,
         blueprint: activeSuggestion?.blueprint,
@@ -515,6 +519,8 @@ export default function AutopilotDashboard({
       .filter(Boolean);
     const nextSettings: AutopilotSettings = {
       ...settings,
+      language: 'en',
+      lockedVoice: settings.lockedVoice.startsWith('en-') ? settings.lockedVoice : 'en-US-AndrewNeural',
       topics: parsedTopics.length > 0 ? parsedTopics : DEFAULT_AUTOPILOT_SETTINGS.topics,
     };
     setSettings(nextSettings);
@@ -1588,39 +1594,25 @@ export default function AutopilotDashboard({
                     />
                   </label>
 
-                  <label className="block space-y-1">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Taal van script &amp; ondertiteling</span>
-                    <select
-                      value={settings.language}
-                      onChange={(e) => {
-                        const nextLang = e.target.value === 'nl' ? 'nl' : 'en';
-                        setSettings((s) => ({
-                          ...s,
-                          language: nextLang,
-                          lockedVoice: nextLang === 'en'
-                            ? (s.lockedVoice.startsWith('en-') ? s.lockedVoice : 'en-US-AndrewNeural')
-                            : (s.lockedVoice.startsWith('nl-') ? s.lockedVoice : 'nl-NL-FennaNeural'),
-                        }));
-                      }}
-                      className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs"
-                    >
-                      <option value="en">Engels (standaard voor bereik)</option>
-                      <option value="nl">Nederlands</option>
-                    </select>
-                  </label>
+                  <div className="space-y-1">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Uitvoertaal van script &amp; ondertiteling</span>
+                    <div className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 text-xs font-semibold text-slate-900 dark:text-white flex items-center justify-between">
+                      <span>Altijd Engels</span>
+                      <span className="rounded bg-[#07080c] px-2 py-0.5 text-[10px] font-bold text-[#F4E34A]">EN</span>
+                    </div>
+                  </div>
 
                   <label className="block space-y-1">
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Vaste kanaalstem</span>
                     <select
-                      value={settings.lockedVoice}
+                      value={settings.lockedVoice.startsWith('en-') ? settings.lockedVoice : 'en-US-AndrewNeural'}
                       onChange={(e) => {
                         const nextVoice = e.target.value;
-                        const nextLang = nextVoice.startsWith('en-') ? 'en' : 'nl';
-                        setSettings((s) => ({ ...s, lockedVoice: nextVoice, language: nextLang }));
+                        setSettings((s) => ({ ...s, lockedVoice: nextVoice, language: 'en' }));
                       }}
                       className="w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs"
                     >
-                      {EDGE_TTS_VOICES.map((v) => (
+                      {EDGE_TTS_VOICES.filter((v) => v.id.startsWith('en-')).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.label}
                         </option>

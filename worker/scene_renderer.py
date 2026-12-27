@@ -295,30 +295,51 @@ def sanitize_prop(prop: Any) -> str:
     return prop if isinstance(prop, str) and prop in ALLOWED_PROPS else "none"
 
 
+_GIRL_CONTEXT_RE = re.compile(
+    r"\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b",
+    re.IGNORECASE,
+)
+_DATING_APPROACH_RE = re.compile(
+    r"\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt|verliefd|in\s+love)\b",
+    re.IGNORECASE,
+)
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab]))\s*:\s*(.+)$",
+    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab]))\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
+_INLINE_ATTR_QUOTE_RE = re.compile(
+    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells)|they\s+(?:say|ask)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    re.IGNORECASE,
+)
 
 
 def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """Zelfde dialoog-detectie als worker.py zodat elk sprekend personage automatisch een tekstwolkje + pratende mond krijgt."""
+    """Deterministische dialoog-detectie: wijst elk spraakfragment aan exact de juiste spreker ('a' of 'b')."""
     raw_say = str(beat.get("say") or "").strip()
     if not raw_say:
         return None
     figs = beat.get("figures") or []
-    has_b = any(isinstance(f, dict) and f.get("who") == "b" for f in figs)
+    fig_a = next((f for f in figs if isinstance(f, dict) and f.get("who") != "b"), None)
+    fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), None)
+    has_b = fig_b is not None
 
     m_pref = _DIALOGUE_PREFIX_RE.match(raw_say)
     if m_pref:
         label = m_pref.group(1).strip()
-        ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or "").lower()
-        text = m_pref.group(5).strip()
-        if ab_tok == "a":
+        low_lbl = label.lower()
+        ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or m_pref.group(5) or "").lower()
+        text = m_pref.group(6).strip()
+        if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
-        elif ab_tok == "b" and has_b:
-            who = "b"
+        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss"):
+            who = "b" if has_b else "a"
+        elif low_lbl in ("hij", "he", "man", "guy"):
+            # Als B een vrouw is of A actief spreekt, hoort 'He:'/'Hij:' bij hoofdpersoon A
+            b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
+            a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed"))
+            b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
+            who = "b" if (has_b and not b_is_girl and a_passive and b_active) else "a"
         else:
             who = "b" if has_b else "a"
         return {"who": who, "text": text, "label": label}
@@ -326,8 +347,25 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
     m_quote = _FULL_QUOTE_RE.match(raw_say)
     if m_quote:
         text = m_quote.group(1).strip()
-        who = "b" if has_b else "a"
+        a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
+        b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
+        who = "b" if (has_b and a_passive and b_active) else ("a" if fig_a else ("b" if has_b else "a"))
         return {"who": who, "text": text, "label": ""}
+
+    m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
+    if m_inline:
+        attr = m_inline.group(1).lower().strip()
+        text = m_inline.group(2).strip()
+        if any(attr.startswith(p) for p in ("she ", "they ", "zij ")) and has_b:
+            who = "b"
+        elif any(attr.startswith(p) for p in ("you ", "say", "ask", "tell ", "jij ")):
+            who = "a"
+        elif attr.startswith(("he ", "hij ")):
+            b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
+            who = "a" if (b_is_girl or not has_b) else "b"
+        else:
+            who = "a"
+        return {"who": who, "text": text, "label": attr}
 
     return None
 
@@ -1768,45 +1806,59 @@ def _lerp_pose_geo(a: Dict[str, Any], b: Dict[str, Any], t: float) -> Dict[str, 
     return out
 
 
-def _draw_hand_shape_hi(
+def _draw_girl_skirt_hi(
     bd: Any,
     xform_torso: Any,
-    arm: Tuple[float, ...],
-    hand: str,
+    body_rgba: Tuple[int, int, int, int],
     sc: float,
-    arm_w: float = 17.0,
 ) -> None:
-    if hand == "neutral":
-        return
-    ax1, ay1, ax2, ay2, ax3, ay3 = arm
-    dx = 2.0 * (ax3 - ax2)
-    dy = 2.0 * (ay3 - ay2)
-    ln = math.hypot(dx, dy) or 1.0
-    tx, ty = dx / ln, dy / ln
-    nx, ny = -ty, tx
-
-    def local_pt(u: float, v: float) -> Tuple[float, float]:
-        return xform_torso(ax3 + tx * u + nx * v, ay3 + ty * u + ny * v)
-
     dark = (7, 8, 12, 255)
-    white = (255, 255, 255, 255)
-    if hand == "fist":
-        pts = [local_pt(-6, -12), local_pt(16, -12), local_pt(16, 12), local_pt(-6, 12)]
-        bd.polygon(pts, fill=white, outline=dark)
-        for v in (-6.0, 0.0, 6.0):
-            _draw_thick_round_segment(bd, local_pt(4, v), local_pt(11, v), 2.0 * sc, dark)
-    elif hand == "point":
-        pts = [local_pt(-6, -10), local_pt(9, -10), local_pt(9, 10), local_pt(-6, 10)]
-        bd.polygon(pts, fill=white, outline=dark)
-        _draw_thick_round_segment(bd, local_pt(4, -4), local_pt(26, -4), 8.5 * sc, white)
-        _draw_thick_round_segment(bd, local_pt(7, -8.5), local_pt(26, -8.5), 2.0 * sc, dark)
-        _draw_thick_round_segment(bd, local_pt(7, 0.5), local_pt(26, 0.5), 2.0 * sc, dark)
-    elif hand == "open":
-        px, py = local_pt(3, 0)
-        rx = max(3.0, arm_w * 0.6 * sc)
-        bd.ellipse((px - rx, py - rx, px + rx, py + rx), fill=white, outline=dark)
-        for u1, v1, u2, v2 in ((5, -8, 17, -14), (8, -3, 22, -5), (8, 2, 22, 3), (5, 7, 17, 12), (0, -10, 4, -20)):
-            _draw_thick_round_segment(bd, local_pt(u1, v1), local_pt(u2, v2), 6.0 * sc, white)
+    pts: List[Tuple[float, float]] = [xform_torso(-24.0, -140.0), xform_torso(24.0, -140.0)]
+    pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((24.0, -140.0), (46.0, -116.0), (48.0, -90.0), 10)[1:])
+    pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((48.0, -90.0), (0.0, -84.0), (-48.0, -90.0), 10)[1:])
+    pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-48.0, -90.0), (-46.0, -116.0), (-24.0, -140.0), 10)[1:])
+    bd.polygon(pts, fill=body_rgba, outline=dark)
+    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.4 * sc), dark)
+    fold_col = (7, 8, 12, 65)
+    _draw_thick_round_polyline(bd, [xform_torso(x, y) for x, y in _sample_quad_pts((-10.0, -135.0), (-14.0, -112.0), (-18.0, -87.0), 6)], max(1.2, 1.8 * sc), fold_col)
+    _draw_thick_round_segment(bd, xform_torso(0.0, -136.0), xform_torso(0.0, -85.0), max(1.2, 1.8 * sc), fold_col)
+    _draw_thick_round_polyline(bd, [xform_torso(x, y) for x, y in _sample_quad_pts((10.0, -135.0), (14.0, -112.0), (18.0, -87.0), 6)], max(1.2, 1.8 * sc), fold_col)
+
+
+def _draw_girl_back_hair_hi(
+    bd: Any,
+    xform_head: Any,
+    body_rgba: Tuple[int, int, int, int],
+    sc: float,
+    local_frame: int,
+) -> None:
+    sway = math.sin(local_frame * 0.12) * 2.8
+    dark = (7, 8, 12, 255)
+    pts: List[Tuple[float, float]] = [xform_head(-36.0, -276.0)]
+    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-36.0, -276.0), (-52.0, -238.0), (-44.0, -196.0 + sway), 10)[1:])
+    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-44.0, -196.0 + sway), (-22.0, -188.0 + sway), (0.0, -192.0 + sway), 8)[1:])
+    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((0.0, -192.0 + sway), (22.0, -188.0 + sway), (44.0, -196.0 - sway), 8)[1:])
+    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((44.0, -196.0 - sway), (52.0, -238.0), (36.0, -276.0), 10)[1:])
+    pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((36.0, -276.0), (0.0, -308.0), (-36.0, -276.0), 10)[1:])
+    bd.polygon(pts, fill=body_rgba)
+    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.4 * sc), dark)
+
+
+def _draw_girl_front_hair_hi(
+    bd: Any,
+    xform_head: Any,
+    body_rgba: Tuple[int, int, int, int],
+    sc: float,
+    local_frame: int,
+) -> None:
+    sway = math.sin(local_frame * 0.12) * 2.8
+    dark = (7, 8, 12, 255)
+    l_pts = [xform_head(x, y) for x, y in _sample_quad_pts((-32.0, -282.0), (-44.0, -252.0), (-37.0, -214.0 + sway), 10)]
+    r_pts = [xform_head(x, y) for x, y in _sample_quad_pts((32.0, -282.0), (44.0, -252.0), (37.0, -214.0 - sway), 10)]
+    _draw_thick_round_polyline(bd, l_pts, 11.0 * sc, body_rgba)
+    _draw_thick_round_polyline(bd, r_pts, 11.0 * sc, body_rgba)
+    _draw_thick_round_polyline(bd, [xform_head(x, y) for x, y in _sample_quad_pts((-27.0, -272.0), (-38.0, -250.0), (-31.0, -216.0 + sway), 8)], max(1.2, 2.0 * sc), dark)
+    _draw_thick_round_polyline(bd, [xform_head(x, y) for x, y in _sample_quad_pts((27.0, -272.0), (38.0, -250.0), (31.0, -216.0 - sway), 8)], max(1.2, 2.0 * sc), dark)
 
 
 def _draw_yellow_scarf_hi(
@@ -1860,6 +1912,11 @@ def _render_figure_sprite(
     emotion = sanitize_emotion(fig.get("emotion"), pose)
     accessory = str(fig.get("accessory") or "plain")
     fx = sanitize_figure_fx(fig.get("fx"))
+    # Hoofdpersoon ('a') is ALTIJD geel (#F4E34A), alle andere poppetjes ('b') zijn ALTIJD wit (#FFFFFF)
+    is_main = fig.get("who") != "b"
+    is_girl = (not is_main) and fig.get("gender") == "girl"
+    body_rgb = ACCENT_RGB if is_main else (255, 255, 255)
+    body_rgba = (*body_rgb, 255)
     geo = geo_override if geo_override is not None else get_pose_geometry(pose, local_frame)
     pad_l, pad_r, pad_t, pad_b = 240.0, 240.0, 360.0, 60.0
     out_w = int(round((pad_l + pad_r) * scale))
@@ -1883,22 +1940,25 @@ def _render_figure_sprite(
         cx, cy = to_px(0.0, -145.0)
         bob = math.sin(local_frame * 0.12) * 3.0 * sc
         sh_rx, sh_ry = 98.0 * sc, 64.0 * sc
-        d.ellipse((cx - sh_rx * 1.15, cy - sh_ry * 1.15, cx + sh_rx * 1.15, cy + sh_ry * 1.15), fill=(255, 255, 255, 24))
+        d.ellipse((cx - sh_rx * 1.15, cy - sh_ry * 1.15, cx + sh_rx * 1.15, cy + sh_ry * 1.15), fill=(*body_rgb, 26))
+        if is_girl:
+            bd.ellipse((cx - 48.0 * sc, cy - 36.0 * sc + bob, cx + 48.0 * sc, cy + 36.0 * sc + bob), fill=(*body_rgb, 210))
         # Subtle shoulder ellipse
-        bd.ellipse((cx - 58.0 * sc, cy - 28.0 * sc + bob, cx + 58.0 * sc, cy + 28.0 * sc + bob), fill=(255, 255, 255, 255))
-        # Stop hand extending forward if pose == stop_hand
+        bd.ellipse((cx - 58.0 * sc, cy - 28.0 * sc + bob, cx + 58.0 * sc, cy + 28.0 * sc + bob), fill=body_rgba)
+        # Stop arm extending forward if pose == stop_hand
         if pose == "stop_hand":
-            _draw_thick_round_segment(bd, (cx + 42.0 * sc, cy - 4.0 * sc), (cx + 78.0 * sc, cy - 52.0 * sc), 16.0 * sc, (255, 255, 255, 255))
-        # Yellow scarf ring visible from directly above
+            _draw_thick_round_segment(bd, (cx + 42.0 * sc, cy - 4.0 * sc), (cx + 78.0 * sc, cy - 52.0 * sc), 16.0 * sc, body_rgba)
         if accessory == "yellow_scarf":
             sway = math.sin(local_frame * 0.16) * 5.0 * sc
             sr = 42.0 * sc
             bd.ellipse((cx - sr, cy - sr + bob, cx + sr, cy + sr + bob), outline=(*ACCENT_RGB, 255), width=max(2, int(round(10.0 * sc))))
             bd.polygon([(cx - 24 * sc, cy + 16 * sc + bob), (cx - 56 * sc, cy + 48 * sc + bob + sway), (cx - 40 * sc, cy + 54 * sc + bob + sway), (cx - 12 * sc, cy + 22 * sc + bob)], fill=(*ACCENT_RGB, 255))
+        if is_girl:
+            bd.ellipse((cx - 42.0 * sc, cy - 34.0 * sc + bob, cx + 42.0 * sc, cy + 44.0 * sc + bob), fill=body_rgba, outline=(7, 8, 12, 255), width=max(1, int(round(2.0 * sc))))
         # Head crown on top
         hr = 38.0 * sc
-        bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=(255, 255, 255, 255))
-        bd.ellipse((cx - 14.0 * sc, cy - 18.0 * sc + bob, cx + 14.0 * sc, cy + 6.0 * sc + bob), fill=(255, 255, 255, 45))
+        bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=body_rgba)
+        bd.ellipse((cx - 14.0 * sc, cy - 18.0 * sc + bob, cx + 14.0 * sc, cy + 6.0 * sc + bob), fill=(*body_rgb, 45))
         body_1x = body_hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
         shadow_1x = hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
         combined = Image.alpha_composite(shadow_1x, body_1x)
@@ -1908,7 +1968,7 @@ def _render_figure_sprite(
 
     ex, ey = to_px(0, 2)
     rx, ry = 58 * sc, 8 * sc
-    d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=(255, 255, 255, 18))
+    d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=(*body_rgb, 24))
 
     body_hi = Image.new("RGBA", (hi_w, hi_h), (0, 0, 0, 0))
     bd = ImageDraw.Draw(body_hi)
@@ -1951,7 +2011,7 @@ def _render_figure_sprite(
             bd,
             [to_px(hip_x, hip_y), to_px(knee_x, knee_y), to_px(clamped_fx, clamped_fy)],
             21 * sc,
-            (255, 255, 255, 255),
+            body_rgba,
         )
 
     lx2, ly2 = geo["leftLeg"][2], geo["leftLeg"][3]
@@ -1974,12 +2034,14 @@ def _render_figure_sprite(
             for s in range(7):
                 ang = math.radians(a0 + (a1 - a0) * (s / 6.0))
                 pts_c.append(xform_torso(ccx + math.cos(ang) * rad, ccy + math.sin(ang) * rad))
-        bd.polygon(pts_c, fill=(255, 255, 255, 255))
+        bd.polygon(pts_c, fill=body_rgba)
 
     # Natuurlijke nek tussen romp en hoofd
     draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
     # Romp
     draw_rounded_capsule(-29.0, -214.0, 58.0, 106.0, 28.0)
+    if is_girl:
+        _draw_girl_skirt_hi(bd, xform_torso, body_rgba, sc)
 
     def draw_forearm_edges(arm: Tuple[float, ...], t_start: float, arm_w: float = 17.0, edge_w: float = 2.6) -> None:
         ax1, ay1, ax2, ay2, ax3, ay3 = arm
@@ -1998,7 +2060,7 @@ def _render_figure_sprite(
             nx, ny = -dy / ln, dx / ln
             upper_pts.append(xform_torso(qx + nx * r, qy + ny * r))
             lower_pts.append(xform_torso(qx - nx * r, qy - ny * r))
-        # Smooth fingertip arc connecting upper end -> lower end
+        # Smooth rounded capsule tip (stickmen have NO hands)
         dx_e = 2.0 * (ax3 - ax2)
         dy_e = 2.0 * (ay3 - ay2)
         ln_e = math.hypot(dx_e, dy_e) or 1.0
@@ -2016,18 +2078,14 @@ def _render_figure_sprite(
     def draw_smooth_arm(arm: Tuple[float, ...], outline_forearm: bool, t_start: float = 0.42) -> None:
         ax1, ay1, ax2, ay2, ax3, ay3 = arm
         full_pts = [xform_torso(x, y) for x, y in _sample_quad_pts((ax1, ay1), (ax2, ay2), (ax3, ay3), 16)]
-        _draw_thick_round_polyline(bd, full_pts, 17 * sc, (255, 255, 255, 255))
+        _draw_thick_round_polyline(bd, full_pts, 17 * sc, body_rgba)
         if outline_forearm:
             draw_forearm_edges(arm, t_start)
 
     hand_in_front = pose in ("think", "facepalm", "whisper", "gossip_whisper", "salute", "wear_mask")
     draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
     draw_smooth_arm(geo["rightArm"], False if hand_in_front else bool(geo["outlineRightArm"]))
-    lh_shape, rh_shape = _default_hands_for_pose(pose)
-    if lh_shape != "neutral":
-        _draw_hand_shape_hi(bd, xform_torso, geo["leftArm"], lh_shape, sc)
-    if not hand_in_front and rh_shape != "neutral":
-        _draw_hand_shape_hi(bd, xform_torso, geo["rightArm"], rh_shape, sc)
+    # Stickmen hebben GEEN handen: nooit aparte handvormen tekenen
     if accessory == "yellow_scarf":
         _draw_yellow_scarf_hi(bd, xform_torso, sc, local_frame)
 
@@ -2038,9 +2096,15 @@ def _render_figure_sprite(
         hrx, hry = _rotate_pt(lx, ly, 0.0, -254.0, hrot)
         return xform_torso(hrx + hdx, hry + hdy)
 
+    if is_girl:
+        _draw_girl_back_hair_hi(bd, xform_head, body_rgba, sc, local_frame)
+
     hx, hy = xform_head(0.0, -262.0)
     hr = 37.0 * sc
-    bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=(255, 255, 255, 255))
+    bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=body_rgba)
+
+    if is_girl:
+        _draw_girl_front_hair_hi(bd, xform_head, body_rgba, sc, local_frame)
 
     _draw_facial_features(
         bd,
@@ -2078,7 +2142,7 @@ def _render_figure_sprite(
             qx = mt * mt * ax1 + 2.0 * mt * t * ax2 + t * t * ax3
             qy = mt * mt * ay1 + 2.0 * mt * t * ay2 + t * t * ay3
             chin_pts.append(xform_torso(qx, qy))
-        _draw_thick_round_polyline(bd, chin_pts, 17 * sc, (255, 255, 255, 255))
+        _draw_thick_round_polyline(bd, chin_pts, 17 * sc, body_rgba)
         draw_forearm_edges(geo["rightArm"], 0.54)
 
     _draw_figure_fx_hi(bd, fx, xform_head, sc, local_frame)
@@ -2088,7 +2152,7 @@ def _render_figure_sprite(
 
     alpha_mask = body_1x.getchannel("A").filter(ImageFilter.GaussianBlur(radius=max(2, round(6.5 * scale))))
     glow_alpha = alpha_mask.point(lambda p: int(p * 0.28))
-    glow_img = Image.new("RGBA", (out_w, out_h), (255, 255, 255, 0))
+    glow_img = Image.new("RGBA", (out_w, out_h), (*body_rgb, 0))
     glow_img.putalpha(glow_alpha)
 
     combined = Image.alpha_composite(shadow_1x, glow_img)
@@ -3779,6 +3843,14 @@ class FastStageRenderer:
 
         self._draw_arrow_onto(frame_u8, beat, fig_positions, local_frame)
 
+        speaking_bubbles = [b for b in active_bubbles if b.get("style") != "check"]
+        speaking_who_set = {b["who"] for b in speaking_bubbles}
+        if not speaking_who_set and dlg:
+            speaking_who_set = {dlg["who"]}
+        has_explicit_speech = len(speaking_who_set) > 0
+        beat_say_txt = str(beat.get("say") or "")
+        beat_girl_ctx = bool(_GIRL_CONTEXT_RE.search(beat_say_txt) or _DATING_APPROACH_RE.search(beat_say_txt))
+
         slide_p = 1.0 if is_first_beat else _ease_out_quint(local_frame / SLIDE_IN_FRAMES)
         slide_op = 1.0 if is_first_beat else (0.86 + slide_p * 0.14)
         fp_by_who: Dict[str, Dict[str, Any]] = {}
@@ -3798,13 +3870,23 @@ class FastStageRenderer:
                 if prev_fig is not None:
                     prev_geo = get_pose_geometry(sanitize_pose(prev_fig.get("pose")), prev_dur)
                     geo = _lerp_pose_geo(prev_geo, raw_geo, local_frame / 10.0)
-            is_dlg_speaker = any(b["who"] == who_id for b in active_bubbles)
-            is_talking = is_dlg_speaker or bool(geo.get("forceTalking"))
+            is_dlg_speaker = who_id in speaking_who_set
+            # Spreek-mond en geluidsgolven horen strikt bij het daadwerkelijk sprekende personage
+            is_talking = is_dlg_speaker if has_explicit_speech else bool(geo.get("forceTalking"))
             sdir = -1.0 if fp["is_left_side"] else 1.0
             no_slide = is_first_beat or prev_fig is not None or is_hug_pair or is_kiss_pair or is_approach_pair or is_walk_punch_pair or pose == "climb_stairs"
             slide_off = 0.0 if no_slide else (1.0 - slide_p) * 56.0 * sdir
             fig_for_sprite = dict(fig)
-            if not sanitize_figure_fx(fig.get("fx")):
+            if who_id == "b" and not fig_for_sprite.get("gender") and beat_girl_ctx:
+                fig_for_sprite["gender"] = "girl"
+            explicit_fx = sanitize_figure_fx(fig.get("fx"))
+            if has_explicit_speech:
+                if is_dlg_speaker:
+                    if not explicit_fx or explicit_fx == "none":
+                        fig_for_sprite["fx"] = "dragon_shout" if pose == "shout" else "sound_waves"
+                elif explicit_fx in ("sound_waves", "dragon_shout"):
+                    fig_for_sprite["fx"] = "none"
+            elif not explicit_fx or explicit_fx == "none":
                 eff_emo = sanitize_emotion(fig.get("emotion"), pose)
                 if eff_emo == "angry":
                     fig_for_sprite["fx"] = "dragon_shout" if pose == "shout" else "angry_steam"

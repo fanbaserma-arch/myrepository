@@ -40,7 +40,7 @@ export default function HpcDirectorPanel({
   const [topic, setTopic] = useState<string>(initialTopic);
   const [format, setFormat] = useState<VideoFormat>(initialFormat);
   const [targetSeconds, setTargetSeconds] = useState<number>(initialFormat === '16:9' ? 180 : 38);
-  const [language, setLanguage] = useState<'nl' | 'en'>('nl');
+  const language = 'en' as const;
   const [variantSeed, setVariantSeed] = useState<number>(0);
   const [copiedMarkdown, setCopiedMarkdown] = useState<boolean>(false);
 
@@ -173,32 +173,10 @@ export default function HpcDirectorPanel({
         </div>
 
         <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">Taal</span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setLanguage('nl')}
-              aria-pressed={language === 'nl'}
-              className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                language === 'nl'
-                  ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
-                  : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              Nederlands
-            </button>
-            <button
-              type="button"
-              onClick={() => setLanguage('en')}
-              aria-pressed={language === 'en'}
-              className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                language === 'en'
-                  ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
-                  : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              English
-            </button>
+          <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">Uitvoertaal</span>
+          <div className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white flex items-center justify-between">
+            <span>Altijd Engels (script, titel, captions &amp; checks)</span>
+            <span className="rounded-md bg-[#07080c] px-2 py-0.5 text-[10px] font-bold text-[#F4E34A]">EN</span>
           </div>
         </div>
 

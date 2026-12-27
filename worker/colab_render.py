@@ -69,6 +69,7 @@ def render_project_to_mp4(
 
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
+        beat_boundaries: List[List[Dict[str, Any]]] = []
         for idx, beat in enumerate(beats):
             prof = profiles[idx]
             speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
@@ -77,7 +78,7 @@ def render_project_to_mp4(
                 print(f"[Colab] Beat {idx + 1}: personagedialoog -> stemwissel {speaker_voice} + tekstwolkje.", flush=True)
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
-            worker.generate_beat_tts_mp3(
+            bounds = worker.generate_beat_tts_mp3(
                 spoken_text,
                 speaker_voice,
                 prof["rate"],
@@ -85,6 +86,7 @@ def render_project_to_mp4(
                 pitch="+0Hz",
                 volume="+0%",
             )
+            beat_boundaries.append(bounds if isinstance(bounds, list) else [])
             worker.convert_beat_mp3_to_wav(mp3_p, wav_p, "")
             speech_dur = worker.ffprobe_info(wav_p)["duration"]
             if speech_dur <= 0:
@@ -108,14 +110,22 @@ def render_project_to_mp4(
         ])
         vo_dur = worker.ffprobe_info(vo_wav)["duration"]
 
-        print(f"[Colab 2/4] Woordtijden bepalen met faster-whisper ({vo_dur:.1f}s, {detected_lang})...", flush=True)
+        print(f"[Colab 2/4] Exacte script-woordtijden uit edge-tts WordBoundary ({vo_dur:.1f}s, {detected_lang})...", flush=True)
         whisper_words = worker.run_whisper_timestamps(
             vo_wav,
             voice,
             script_text=script_text,
             beats=beats,
             beat_durations=beat_durations,
+            beat_boundaries=beat_boundaries,
         )
+
+        gate = worker.run_pre_export_quality_gate({**project, "beats": beats}, whisper_words=whisper_words)
+        for chk in gate["checks"]:
+            mark = "PASS" if chk["passed"] else "FAIL"
+            print(f"[Colab Quality Check] [{mark}] {chk['label']}", flush=True)
+        if not gate["passed"]:
+            raise RuntimeError(f"Export geblokkeerd door 4-punts kwaliteitscheck: {' · '.join(gate['blocker_reasons'][:5])}")
 
         print(f"[Colab 3/4] Beelden renderen op {fmt} 30fps...", flush=True)
         chunks_plan = worker.compute_frame_chunks(beat_durations)
@@ -150,7 +160,7 @@ def render_project_to_mp4(
         if not ok_frames:
             raise RuntimeError(f"Beginframes zijn te donker/leeg (min YMAX={min_y:.1f}).")
 
-        print("[Colab 4/4] Achtergrondmuziek (-27 LUFS) en gele ondertiteling mixen...", flush=True)
+        print("[Colab 4/4] Achtergrondmuziek (-27 LUFS) en gele ondertiteling met zwarte rand mixen...", flush=True)
         ass_path = work / "subs.ass"
         ass_path.write_text(worker.build_ass_subtitles(whisper_words, fmt), encoding="utf-8")
 

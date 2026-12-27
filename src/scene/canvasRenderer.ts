@@ -1392,101 +1392,6 @@ function drawHandOnChin(
   ctx.restore();
 }
 
-function drawHandShape(
-  ctx: CanvasRenderingContext2D,
-  arm: [number, number, number, number, number, number],
-  hand: HandShape,
-  armWidth = 17,
-  bodyColor = '#FFFFFF',
-): void {
-  if (hand === 'neutral') return;
-  const [sx, sy, ex, ey, hx, hy] = arm;
-  const [tx, ty] = quadTangent(sx, sy, ex, ey, hx, hy, 1);
-  const angle = Math.atan2(ty, tx);
-
-  ctx.save();
-  ctx.translate(hx, hy);
-  ctx.rotate(angle);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  if (hand === 'fist') {
-    // Chunky clenched fist slightly larger than forearm so anger reads on a phone
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = STAGE_BG_COLOR;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    drawRoundedRectPath(ctx, -6, -12.5, 22, 25, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Knuckle ridge lines
-    ctx.strokeStyle = 'rgba(7, 8, 12, 0.52)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(4, -6);
-    ctx.lineTo(11, -6);
-    ctx.moveTo(4, 0);
-    ctx.lineTo(12, 0);
-    ctx.moveTo(4, 6);
-    ctx.lineTo(11, 6);
-    ctx.stroke();
-  } else if (hand === 'point') {
-    // Compact curled fist + sharp extended index finger
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = STAGE_BG_COLOR;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    drawRoundedRectPath(ctx, -6, -10, 15, 20, 7);
-    ctx.fill();
-    ctx.stroke();
-
-    // Extended pointing finger
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 8.5;
-    ctx.beginPath();
-    ctx.moveTo(4, -4);
-    ctx.lineTo(26, -4);
-    ctx.stroke();
-
-    ctx.strokeStyle = STAGE_BG_COLOR;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(7, -8.5);
-    ctx.lineTo(26, -8.5);
-    ctx.moveTo(7, 0.5);
-    ctx.lineTo(26, 0.5);
-    ctx.stroke();
-  } else if (hand === 'open') {
-    // Clear open splayed palm (stopping oneself / calm listening / relaxed)
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = STAGE_BG_COLOR;
-    ctx.lineWidth = 2.3;
-    ctx.beginPath();
-    ctx.ellipse(3, 0, armWidth * 0.58, armWidth * 0.68, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Four clean splayed fingers + thumb
-    const fingers: Array<[number, number, number, number]> = [
-      [5, -8, 17, -14],
-      [8, -3, 22, -5],
-      [8, 2, 22, 3],
-      [5, 7, 17, 12],
-      [0, -10, 4, -20],
-    ];
-    for (const [x1, y1, x2, y2] of fingers) {
-      ctx.strokeStyle = bodyColor;
-      ctx.lineWidth = 6.2;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
-
 function drawYellowScarf(
   ctx: CanvasRenderingContext2D,
   localFrame: number,
@@ -1732,13 +1637,6 @@ export function drawPictogramFigureToContext(
     opts.pose === 'wear_mask';
   drawSmoothArm(figCtx, geo.leftArm, Boolean(geo.outlineLeftArm), 17, bodyColor);
   drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm), 17, bodyColor);
-
-  if (opts.leftHand && opts.leftHand !== 'neutral') {
-    drawHandShape(figCtx, geo.leftArm, opts.leftHand, 17, bodyColor);
-  }
-  if (!handInFront && opts.rightHand && opts.rightHand !== 'neutral') {
-    drawHandShape(figCtx, geo.rightArm, opts.rightHand, 17, bodyColor);
-  }
 
   // Distinct character identity scarf (wraps cleanly below chin, above torso)
   if (opts.accessory === 'yellow_scarf') {

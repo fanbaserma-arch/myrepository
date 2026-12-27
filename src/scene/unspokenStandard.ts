@@ -1004,7 +1004,7 @@ function buildChoreographyStep(
       { prop: 'phone', lighting: 'dramatic', figures: [{ who: 'a', pose: 'facepalm', at: 'center', emotion: 'tense' }] },
       { prop: 'warning', lighting: 'spotlight', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'walk_away', at: 'right', emotion: 'tense' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious' }] },
-      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'idle', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }], arrow: { from: 'b', to: 'a' } },
+      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }], arrow: { from: 'b', to: 'a' } },
       { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'happy' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'happy' }] },
       { prop: 'magnet', lighting: 'halo', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'wave', at: 'right', emotion: 'happy' }] },
     ],
@@ -1014,17 +1014,17 @@ function buildChoreographyStep(
       { prop: 'warning', lighting: 'dramatic', figures: [{ who: 'a', pose: 'point', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'step_back', at: 'right', emotion: 'tense' }], arrow: { from: 'a', to: 'b' } },
       { prop: 'clock', lighting: 'dramatic', figures: [{ who: 'a', pose: 'arms_crossed', at: 'center', emotion: 'tense' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'lean_in', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious' }] },
-      { prop: 'star', lighting: 'spotlight', figures: [{ who: 'a', pose: 'idle', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'explain', at: 'right', emotion: 'happy' }] },
+      { prop: 'star', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'explain', at: 'right', emotion: 'happy' }] },
       { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'happy' }, { who: 'b', pose: 'nod', at: 'right', emotion: 'happy' }] },
       { prop: 'compass', lighting: 'halo', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
     ],
     respect: [
-      { prop: 'crown', lighting: 'spotlight', figures: [{ who: 'a', pose: 'idle', at: 'center', emotion: 'confident' }] },
+      { prop: 'crown', lighting: 'spotlight', figures: [{ who: 'a', pose: 'stop_hand', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'tense' }] },
       { prop: 'question', lighting: 'dual_spot', figures: [{ who: 'a', pose: 'talk', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'arms_crossed', at: 'right', emotion: 'confident' }] },
       { prop: 'warning', lighting: 'dramatic', figures: [{ who: 'a', pose: 'hands_up', at: 'center', emotion: 'shocked' }] },
       { prop: 'hourglass', lighting: 'dramatic', figures: [{ who: 'a', pose: 'step_back', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'point', at: 'right', emotion: 'tense' }] },
       { prop: 'shield', lighting: 'spotlight', figures: [{ who: 'a', pose: 'shield_pose', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'neutral' }] },
-      { prop: 'mic', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'idle', at: 'left', emotion: 'neutral' }, { who: 'b', pose: 'explain', at: 'right', emotion: 'confident' }] },
+      { prop: 'mic', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'neutral' }, { who: 'b', pose: 'explain', at: 'right', emotion: 'confident' }] },
       { prop: 'salute' as never, lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'salute', at: 'right', emotion: 'confident' }] },
       { prop: 'crown', lighting: 'halo', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
     ],
@@ -1034,7 +1034,7 @@ function buildChoreographyStep(
       { prop: 'chain', lighting: 'dramatic', figures: [{ who: 'a', pose: 'facepalm', at: 'center', emotion: 'tense' }] },
       { prop: 'door', lighting: 'dramatic', figures: [{ who: 'a', pose: 'door_slam', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'fall_shock', at: 'right', emotion: 'shocked' }] },
       { prop: 'key', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'neutral' }] },
-      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'idle', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }] },
+      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }] },
       { prop: 'check', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'walk_away', at: 'center', emotion: 'confident' }] },
       { prop: 'shield', lighting: 'halo', figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'happy' }] },
     ],
@@ -1054,7 +1054,7 @@ function buildChoreographyStep(
       { prop: 'mask', lighting: 'dramatic', figures: [{ who: 'a', pose: 'talk', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'check_watch', at: 'right', emotion: 'tense' }] },
       { prop: 'hourglass', lighting: 'dramatic', figures: [{ who: 'a', pose: 'arms_crossed', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'curious' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'whisper', at: 'left', emotion: 'curious' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'shocked' }] },
-      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'idle', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }] },
+      { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }] },
       { prop: 'target', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'nod', at: 'right', emotion: 'happy' }] },
       { prop: 'key', lighting: 'halo', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
     ],
@@ -1323,6 +1323,22 @@ export function buildUnspokenStandardPackage(params: {
         const chunkText = chunks[ci];
         if (!chunkText) continue;
         const choreo = buildChoreographyStep(theme, stepCursor, sec.section);
+        const mentionsOthers = /\b(people|they|them|their|others|someone|he|she|her|him|room|mensen|ander|anderen|iemand|zij|ze|hij)\b/i.test(chunkText);
+        const figs = choreo.figures.map((f) => ({ ...f, isMain: f.who === 'a' }));
+        if (mentionsOthers && figs.length < 2) {
+          figs[0].at = 'left';
+          figs.push({ who: 'b', pose: 'listen', at: 'right', emotion: 'curious', isMain: false });
+        }
+        const isSpokenExact = sec.section === 'alternative' && /["“”]/.test(chunkText);
+        if (isSpokenExact) {
+          figs[0].pose = 'talk';
+          figs[0].emotion = 'confident';
+          figs[0].fx = 'sound_waves';
+          if (figs[1]) {
+            figs[1].pose = 'listen';
+          }
+        }
+        const quoteClip = chunkText.replace(/["“”]+/g, '').trim().slice(0, 28);
         builtBeats.push({
           say: chunkText,
           title: ci === 0 ? normalizeBeatTitle(sec.beatTitle) : normalizeBeatTitle(
@@ -1334,7 +1350,8 @@ export function buildUnspokenStandardPackage(params: {
           ),
           prop: choreo.prop,
           lighting: choreo.lighting,
-          figures: choreo.figures,
+          figures: figs,
+          ...(isSpokenExact && quoteClip ? { speechBubbles: [{ who: 'a', text: quoteClip, style: 'normal' }] } : {}),
           ...(choreo.arrow ? { arrow: choreo.arrow } : {}),
         });
         stepCursor++;

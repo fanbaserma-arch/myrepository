@@ -141,13 +141,31 @@ function formatDurationLabel(sec: number, language: 'nl' | 'en'): string {
 
 function cleanTopicLabel(rawTopic: string, language: 'nl' | 'en'): string {
   const trimmed = rawTopic.replace(/\s+/g, ' ').trim();
-  if (trimmed.length > 0) return trimmed;
+  if (trimmed.length > 0) {
+    if (language === 'en' && detectTextLanguage(trimmed, 'en') === 'nl') {
+      const dom = classifyTopicDomain(trimmed);
+      if (dom === 'dating_social') return 'How to approach a girl with quiet confidence';
+      if (dom === 'money_value') return 'Why quiet wealth compounds after the turning point';
+      if (dom === 'communication_respect') return 'How to command respect without raising your voice';
+      if (dom === 'focus_discipline') return 'Why daily discipline beats overnight motivation';
+      return 'Why quiet self-control beats loud confidence';
+    }
+    return trimmed;
+  }
   return language === 'nl'
     ? 'Waarom stille zelfcontrole altijd wint'
     : 'Why quiet self-control beats loud confidence';
 }
 
 function extractCoreNoun(topic: string, language: 'nl' | 'en'): string {
+  if (language === 'en' && detectTextLanguage(topic, 'en') === 'nl') {
+    const dom = classifyTopicDomain(topic);
+    if (dom === 'dating_social') return 'approaching a girl';
+    if (dom === 'money_value') return 'compounding value';
+    if (dom === 'communication_respect') return 'setting calm boundaries';
+    if (dom === 'focus_discipline') return 'daily discipline';
+    return 'quiet self-control';
+  }
   const words = topic
     .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
     .trim()
@@ -1334,13 +1352,15 @@ function blueprintToBeat(bp: BeatBlueprint, hasGirlContext: boolean, language: '
 }
 
 export function generateHpcStoryboardPackage(input: HpcDirectorInput): HpcStoryboardPackage {
-  const language: 'nl' | 'en' = input.language ?? detectTextLanguage(input.topic || 'nl');
+  // Every generated output is strictly English regardless of UI or prompt language
+  const language: 'nl' | 'en' = 'en';
   const format: VideoFormat = input.format === '16:9' ? '16:9' : '9:16';
   const tempo: VideoTempo = input.tempo === 'rustig' || input.tempo === 'snel' ? input.tempo : 'normaal';
   const targetSeconds = clampDurationSeconds(format, input.targetSeconds);
-  const topic = cleanTopicLabel(input.topic, language);
-  const domain = classifyTopicDomain(topic);
-  const hasGirlContext = GIRL_KEYWORD_RE.test(topic) || DATING_APPROACH_RE.test(topic);
+  const rawInputTopic = (input.topic || '').trim();
+  const domain = classifyTopicDomain(rawInputTopic);
+  const topic = cleanTopicLabel(rawInputTopic, language);
+  const hasGirlContext = GIRL_KEYWORD_RE.test(rawInputTopic) || DATING_APPROACH_RE.test(rawInputTopic) || domain === 'dating_social';
   const variantSeed = Math.max(0, Math.floor(input.variantSeed ?? 0));
 
   const { title, kernvraag, blueprints } = buildBlueprints({
@@ -1573,22 +1593,22 @@ export function generateHpcStoryboardPackage(input: HpcDirectorInput): HpcStoryb
   );
 
   const markdownOutput = [
-    '**1. Video & Distributie-metadata**',
-    `- **Formaat:** ${formaatLabel}`,
-    `- **Doellengte:** ${doellengteLabel}`,
-    `- **Kernvraag (Hook-belofte):** ${kernvraag}`,
-    `- **Titel (nieuwsgierigheid + uitgestelde pay-off):** ${curiosityTitle}`,
-    `- **Thumbnail-frame (1 frame om in de video te verwerken):** ${thumbnailFrame}`,
-    `- **Categorie & Gerelateerde Video-suggestie:** ${categorieEnSuggestie}`,
+    '**1. Metadata**',
+    `- **Format:** ${formaatLabel}`,
+    `- **Target Duration:** ${doellengteLabel}`,
+    `- **Core Question (Hook Promise):** ${kernvraag}`,
+    `- **Title (Curiosity + Delayed Payoff):** ${curiosityTitle}`,
+    `- **Thumbnail Frame (1 Frame Inside the Video):** ${thumbnailFrame}`,
+    `- **Category & Related Video Suggestion:** ${categorieEnSuggestie}`,
     '',
-    '**2. Script & Animatie-storyboard**',
-    '| Tijd / Fase | Voice-over (exacte tekst) | Stick-figure Animatie & Visuele Actie (Zwart/Wit/Goud) | Gouden Caption Focus |',
+    '**2. Script & Animation Storyboard**',
+    '| Time / Phase | Voice-over (Exact Script) | Stick-figure Animation & Visual Action (Black/White/Gold) | Gold Caption Focus |',
     '|---|---|---|---|',
     ...tableLines,
     '',
-    '**3. Retentie-check (Zelfcontrole)**',
-    `- **Clou niet te vroeg weggegeven:** ${algorithmCheck.clouCheck}`,
-    `- **Geen saaie pauzes in het script:** ${algorithmCheck.pacingCheck}`,
+    '**3. Retention Check (Self-Check)**',
+    `- **Payoff Withheld Until Climax:** ${algorithmCheck.clouCheck}`,
+    `- **Zero Dead Pauses or Static Frames:** ${algorithmCheck.pacingCheck}`,
     `- **Information Gain:** ${algorithmCheck.informationGain}`,
     `- **Swap Test:** ${algorithmCheck.swapTest}`,
   ].join('\n');

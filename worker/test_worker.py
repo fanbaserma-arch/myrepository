@@ -392,10 +392,14 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertIn("Style: Default,DejaVu Sans,68,", ass_text)
         self.assertIn(",96,168,540,1", ass_text)
         self.assertIn("&H004AE3F4&", ass_text)
+        self.assertIn("&H00000000&", ass_text)
+        # Ondertiteling blijft geel met zwarte rand (nooit wit)
+        self.assertIn("Style: Default,DejaVu Sans,68,&H004AE3F4&,&H004AE3F4&,&H00000000&", ass_text)
 
         dialogues = [l for l in ass_text.splitlines() if l.startswith("Dialogue:")]
-        # Word-by-word captions: 1 dialogue event per word (4 woorden)
+        # Word-by-word captions: 1 dialogue event per word (4 woorden), elk geel
         self.assertEqual(len(dialogues), 4)
+        self.assertTrue(all("\\c&H004AE3F4&" in d for d in dialogues))
         self.assertTrue(any("\\c&H004AE3F4&" in d and "stilte" in d.lower() for d in dialogues))
 
         def to_cs(ts: str) -> int:
@@ -478,7 +482,7 @@ class WorkerLogicTests(unittest.TestCase):
         ]
         profiles = [worker.compute_beat_voice_profile(b, "normaal") for b in narrator_beats]
         for p in profiles:
-            self.assertEqual(p["rate"], "+0%")
+            self.assertEqual(p["rate"], "-6%")
             self.assertEqual(p["pitch"], "+0Hz")
             self.assertEqual(p["volume"], "+0%")
             self.assertEqual(p["af"], "")
@@ -512,6 +516,24 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(dlg_sr["who"], "b")
         self.assertEqual(dlg_sr["text"], "Stop explaining everything.")
 
+        # Gele hoofdpersoon ('a') krijgt ALTIJD een mannelijke stem die ANDERS is dan de verteller
+        main_char_beat = {
+            "say": "You: Never back down cleanly.",
+            "figures": [
+                {"who": "a", "pose": "shield_pose", "at": "left"},
+                {"who": "b", "pose": "step_back", "at": "right"},
+            ],
+        }
+        mv_en, is_ch_en, clean_en = worker.resolve_beat_speaker_voice(main_char_beat, "en-US-AndrewNeural")
+        self.assertEqual(mv_en, "en-US-ChristopherNeural")
+        self.assertNotEqual(mv_en, "en-US-AndrewNeural")
+        self.assertTrue(is_ch_en)
+        self.assertEqual(clean_en, "Never back down cleanly.")
+        mv_nl, is_ch_nl, _ = worker.resolve_beat_speaker_voice(main_char_beat, "nl-NL-FennaNeural")
+        self.assertEqual(mv_nl, "nl-NL-MaartenNeural")
+        mv_nl2, _, _ = worker.resolve_beat_speaker_voice(main_char_beat, "nl-NL-MaartenNeural")
+        self.assertEqual(mv_nl2, "nl-BE-ArnaudNeural")
+
         prefix_beat = {
             "say": "Zij: Dat bedoelde ik niet.",
             "figures": [
@@ -520,7 +542,7 @@ class WorkerLogicTests(unittest.TestCase):
             ],
         }
         cv_nl, is_ch3, clean3 = worker.resolve_beat_speaker_voice(prefix_beat, "nl-NL-FennaNeural")
-        self.assertEqual(cv_nl, "nl-NL-MaartenNeural")
+        self.assertEqual(cv_nl, "nl-NL-ColetteNeural")
         self.assertTrue(is_ch3)
         self.assertEqual(clean3, "Dat bedoelde ik niet.")
         self.assertEqual(scene_renderer.detect_dialogue_info(prefix_beat)["who"], "b")
@@ -592,8 +614,10 @@ class WorkerLogicTests(unittest.TestCase):
 
                 def fake_whisper(wav_path: Path, voice_name: str, **_kwargs):
                     return [
-                        {"word": "Rustig", "start": 0.1, "end": 0.6},
-                        {"word": "uitleggen.", "start": 0.6, "end": 1.3},
+                        {"word": "Rustig", "start": 0.05, "end": 0.45},
+                        {"word": "uitleggen", "start": 0.45, "end": 0.90},
+                        {"word": "zonder", "start": 0.90, "end": 1.25},
+                        {"word": "database.", "start": 1.25, "end": 1.60},
                     ]
 
                 def fake_chunk(dist_dir, fmt, beats, tempo, beat_durations, start_frame, end_frame, out_mp4):
@@ -619,7 +643,7 @@ class WorkerLogicTests(unittest.TestCase):
                     "beats": [
                         {
                             "say": "Rustig uitleggen zonder database.",
-                            "figures": [{"who": "a", "pose": "idle", "at": "center"}],
+                            "figures": [{"who": "a", "pose": "explain", "at": "center"}],
                             "title": "ZONDER DATABASE",
                         }
                     ],
@@ -629,6 +653,14 @@ class WorkerLogicTests(unittest.TestCase):
                 self.assertEqual(info["width"], 1080)
                 self.assertEqual(info["height"], 1920)
                 self.assertTrue(info["has_audio"])
+
+                # Verifieer dat afgekeurd project (passief idle frame 1) hard geblokkeerd wordt vóór render
+                bad_project = {
+                    **project,
+                    "beats": [{"say": "Rustig uitleggen zonder database.", "figures": [{"who": "a", "pose": "idle", "at": "center"}], "title": ""}],
+                }
+                with self.assertRaises(RuntimeError):
+                    colab_render.render_project_to_mp4(bad_project, work / "blocked.mp4", fake_dist)
             finally:
                 worker.generate_beat_tts_mp3 = orig_tts
                 worker.run_whisper_timestamps = orig_wh
@@ -1116,8 +1148,111 @@ class WorkerLogicTests(unittest.TestCase):
         bad = [dict(sanitized[0], prop="heart"), *sanitized[1:]]
         self.assertFalse(viral_engine.validate_silent_story(bad)["ok"])
 
+    def test_wordboundary_alignment_yellow_protagonist_no_hands_and_quality_gate(self) -> None:
+        # 1. WordBoundary uitlijning houdt élk woord intact incl. negaties (don't / never / not / down)
+        bounds = [
+            {"text": "Don", "offset": 0.05, "duration": 0.14},
+            {"text": "t", "offset": 0.19, "duration": 0.08},
+            {"text": "ever", "offset": 0.30, "duration": 0.22},
+            {"text": "back", "offset": 0.56, "duration": 0.24},
+            {"text": "down", "offset": 0.84, "duration": 0.32},
+        ]
+        aligned = worker.align_word_boundaries_to_script("Don't ever back down.", bounds, 0.0, 1.4)
+        self.assertEqual([w["word"] for w in aligned], ["Don't", "ever", "back", "down."])
+        self.assertAlmostEqual(aligned[0]["start"], 0.05, places=2)
+        self.assertLess(aligned[0]["end"], aligned[1]["start"] + 0.001)
+
+        # 2. Geen handen in scene_renderer + gele hoofdpersoon (#F4E34A) en witte tegenspeler (#FFFFFF)
+        self.assertFalse(hasattr(scene_renderer, "_draw_hand_shape_hi"))
+        try:
+            import numpy as np
+            two_fig_beats = [
+                {
+                    "say": "You: Never back down around bullies.",
+                    "title": "HOLD YOUR LINE",
+                    "prop": "shield",
+                    "figures": [
+                        {"who": "a", "pose": "shield_pose", "at": "left", "emotion": "confident"},
+                        {"who": "b", "pose": "point", "at": "right", "emotion": "angry"},
+                    ],
+                },
+                {
+                    "say": "They step back immediately.",
+                    "title": "RESPECT EARNED",
+                    "prop": "check",
+                    "figures": [
+                        {"who": "a", "pose": "nod", "at": "left", "emotion": "confident"},
+                        {"who": "b", "pose": "step_back", "at": "right", "emotion": "shocked"},
+                    ],
+                },
+            ]
+            renderer = scene_renderer.FastStageRenderer("9:16", two_fig_beats, [2.0, 2.0])
+            buf = renderer.render_frame_rgb_bytes(10)
+            arr = np.frombuffer(buf, dtype=np.uint8).reshape((1920, 1080, 3))
+            lower_left = arr[820:1360, 40:500, :]
+            lower_right = arr[820:1360, 580:1040, :]
+            # Gele hoofdpersoon links (#F4E34A -> R>210, G>200, B<120)
+            yellow_a = int(np.sum((lower_left[:, :, 0] > 210) & (lower_left[:, :, 1] > 200) & (lower_left[:, :, 2] < 120)))
+            # Witte tegenspeler rechts (R>225, G>225, B>225) en geen gele pixels rechts
+            white_b = int(np.sum((lower_right[:, :, 0] > 225) & (lower_right[:, :, 1] > 225) & (lower_right[:, :, 2] > 225)))
+            yellow_b = int(np.sum((lower_right[:, :, 0] > 210) & (lower_right[:, :, 1] > 200) & (lower_right[:, :, 2] < 120)))
+            self.assertGreater(yellow_a, 800)
+            self.assertGreater(white_b, 800)
+            self.assertLess(yellow_b, 80)
+        except ImportError:
+            pass
+
+        # 3. 4-punts quality gate blokkeert: ontbrekende ontkenning, fragment-kop, tegengesteld advies, ontbrekende mensen, verkeerde spreker
+        good_beats = [
+            {
+                "say": "Never back down when people push you.",
+                "title": "STAND YOUR GROUND",
+                "prop": "shield",
+                "figures": [
+                    {"who": "a", "pose": "shield_pose", "at": "left", "emotion": "confident"},
+                    {"who": "b", "pose": "argue", "at": "right", "emotion": "angry"},
+                ],
+            },
+            {
+                "say": "You: Back off right now.",
+                "title": "CLEAR BOUNDARY",
+                "speechBubbles": [{"who": "a", "text": "Back off right now.", "style": "normal"}],
+                "figures": [
+                    {"who": "a", "pose": "stop_hand", "at": "left", "emotion": "confident", "fx": "sound_waves"},
+                    {"who": "b", "pose": "step_back", "at": "right", "emotion": "shocked"},
+                ],
+            },
+            {
+                "say": "Respect stays locked in.",
+                "title": "RESPECT EARNED",
+                "prop": "check",
+                "figures": [
+                    {"who": "a", "pose": "nod", "at": "center", "emotion": "confident"},
+                ],
+            },
+        ]
+        good_words = worker.build_fallback_whisper_words(good_beats, [2.0, 2.0, 2.0])
+        self.assertTrue(worker.run_pre_export_quality_gate({"beats": good_beats}, whisper_words=good_words)["passed"])
+
+        # Ontbrekende 'never' in captions wordt geblokkeerd
+        dropped_words = [w for w in good_words if w["word"].lower() != "never"]
+        self.assertFalse(worker.run_pre_export_quality_gate({"beats": good_beats}, whisper_words=dropped_words)["passed"])
+
+        # Fragment-kop "IN THE" of "WHY YOU" geblokkeerd
+        bad_title = [dict(good_beats[0], title="WHEN PEOPLE PUSH TO"), *good_beats[1:]]
+        self.assertFalse(worker.run_pre_export_quality_gate({"beats": bad_title}, whisper_words=good_words)["passed"])
+
+        # Tegengestelde pose op 'never back down' (step_back i.p.v. standhouden) geblokkeerd
+        bad_opp = [dict(good_beats[0], figures=[{"who": "a", "pose": "step_back", "at": "left"}, {"who": "b", "pose": "argue", "at": "right"}]), *good_beats[1:]]
+        self.assertFalse(worker.run_pre_export_quality_gate({"beats": bad_opp}, whisper_words=good_words)["passed"])
+
+        # Verkeerd tekstwolkje op luisteraar geblokkeerd
+        bad_spk = [good_beats[0], dict(good_beats[1], speechBubbles=[{"who": "b", "text": "Back off", "style": "normal"}]), good_beats[2]]
+        self.assertFalse(worker.run_pre_export_quality_gate({"beats": bad_spk}, whisper_words=good_words)["passed"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
 

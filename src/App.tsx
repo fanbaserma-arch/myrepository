@@ -12,6 +12,7 @@ import {
 import { deletePrivateVideoFiles } from '@/lib/storage';
 import { isUploadedMusicPath } from '@/scene/music';
 import { buildSceneTimeline, sanitizeBeats, splitScriptToBeats } from '@/scene/timeline';
+import { runPreExportQualityGate } from '@/scene/exportQualityGate';
 import { ExplainerVideoRow, RenderProgress } from '@/scene/types';
 import { buildUnspokenStandardPackage } from '@/scene/unspokenStandard';
 import {
@@ -318,7 +319,7 @@ if shutil.which("ffmpeg") and os.path.exists("/usr/share/fonts/truetype/dejavu/D
 else:
     run_step("[2/4] FFmpeg en lettertype installeren...", "apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core")
 
-pkg_check = subprocess.run([sys.executable, "-c", "import requests, edge_tts, faster_whisper, av, PIL, numpy"], capture_output=True)
+pkg_check = subprocess.run([sys.executable, "-c", "import requests, edge_tts, av, PIL, numpy"], capture_output=True)
 if pkg_check.returncode == 0:
     print("\\n>>> [3/4] Python-pakketten staan al klaar.", flush=True)
 else:
@@ -375,6 +376,19 @@ finally:
     const cleanBeats = sanitizeBeats(workingBeats).filter((b) => String(b?.say ?? '').trim().length > 0);
     if (cleanBeats.length === 0) {
       setActionError(`‘${v.title || 'Naamloze video'}’ heeft nog geen scripttekst om in te spreken.`);
+      return;
+    }
+
+    const gateReport = runPreExportQualityGate({
+      script: v.script || cleanBeats.map((b) => b?.say ?? '').join(' '),
+      beats: cleanBeats,
+      whisperWords: Array.isArray(v.whisper_words) ? v.whisper_words : [],
+      format: v.format === '16:9' ? '16:9' : '9:16',
+    });
+    if (gateReport.blocked) {
+      setActionError(
+        `‘${v.title || 'Naamloze video'}’ geblokkeerd door 4-punts kwaliteitscheck (${gateReport.passedCount}/4 OK): ${gateReport.blockerReasons[0]}`,
+      );
       return;
     }
 

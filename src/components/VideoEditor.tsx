@@ -75,6 +75,7 @@ import {
   UnspokenFactualClaim,
   UnspokenProductionRow,
 } from '@/scene/unspokenStandard';
+import { repairBeatsForQualityGate, runPreExportQualityGate } from '@/scene/exportQualityGate';
 import { generateHpcStoryboardPackage, HpcStoryboardPackage } from '@/scene/hpcDirector';
 import { auditShortRetention, YoutubeShortMetric } from '@/scene/viralEngine';
 import CustomThumbnailCard from './CustomThumbnailCard';
@@ -144,7 +145,7 @@ export default function VideoEditor({
   const [autoLength, setAutoLength] = useState<boolean>(true);
   const [targetSeconds, setTargetSeconds] = useState<number>(60);
   const [tempo, setTempo] = useState<VideoTempo>('normaal');
-  const [voice, setVoice] = useState<string>('nl-NL-FennaNeural');
+  const [voice, setVoice] = useState<string>('en-US-AndrewNeural');
   const [musicPath, setMusicPath] = useState<string | null>('auto:auto');
   const [beats, setBeats] = useState<Beat[]>([]);
   const [hookCandidates, setHookCandidates] = useState<HookCandidate[]>([]);
@@ -225,7 +226,7 @@ export default function VideoEditor({
         setAutoLength(true);
         setTargetSeconds(60);
         setTempo('normaal');
-        setVoice('nl-NL-FennaNeural');
+        setVoice('en-US-AndrewNeural');
         setMusicPath('auto:auto');
         setBeats([]);
         setHookCandidates([]);
@@ -238,10 +239,10 @@ export default function VideoEditor({
 
     if (nextMode === 'hpc') {
       const pkg = generateHpcStoryboardPackage({
-        topic: title.trim() || 'Waarom stille zelfcontrole altijd wint',
+        topic: title.trim() || 'Why quiet self-control beats loud confidence',
         format,
         targetSeconds: format === '16:9' ? Math.min(480, Math.max(45, targetSeconds)) : 38,
-        language: voice.startsWith('en-') ? 'en' : 'nl',
+        language: 'en',
         tempo,
       });
       applyHpcPackage(pkg);
@@ -291,7 +292,7 @@ export default function VideoEditor({
       setAutoLength(true);
       setTargetSeconds(video.target_seconds || 60);
       setTempo(video.tempo === 'rustig' || video.tempo === 'snel' ? video.tempo : 'normaal');
-      setVoice(video.voice || 'nl-NL-FennaNeural');
+      setVoice(video.voice || 'en-US-AndrewNeural');
       setMusicPath(video.music_path ?? 'auto:auto');
       setBeats(sanitizeBeats(Array.isArray(video.beats) ? video.beats : []));
       const rp = video.render_progress as RenderProgress | undefined;
@@ -307,7 +308,7 @@ export default function VideoEditor({
       setAutoLength(true);
       setTargetSeconds(60);
       setTempo('normaal');
-      setVoice('nl-NL-FennaNeural');
+      setVoice('en-US-AndrewNeural');
       setMusicPath('auto:auto');
       setBeats([]);
       setHookCandidates([]);
@@ -415,6 +416,16 @@ export default function VideoEditor({
       researchCitation: researchCitation ?? undefined,
     });
   }, [beats, script, tempo, beatDurations, title, researchCitation]);
+  const exportGate = useMemo(() => {
+    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    return runPreExportQualityGate({
+      script: script.trim() || activeBeats.map((b) => b.say).join(' '),
+      beats: activeBeats,
+      whisperWords: beats.length > 0 && savedSpeechMatches ? (video?.whisper_words ?? []) : [],
+      format,
+    });
+  }, [beats, script, savedSpeechMatches, video?.whisper_words, format]);
+  const [showSampledFrames, setShowSampledFrames] = useState(true);
   const selectedMusicMood: MusicMood = decodeAutoMusic(musicPath);
 
   useEffect(() => {
@@ -648,8 +659,8 @@ export default function VideoEditor({
   function handleAutoRegenerateWithinRules() {
     const pkg = buildUnspokenStandardPackage({
       topicOrTitle: title.trim() || 'Calm respect under pressure',
-      language: voice.startsWith('en-') ? 'en' : 'nl',
-      lockedVoice: voice,
+      language: 'en',
+      lockedVoice: voice.startsWith('en-') ? voice : 'en-US-AndrewNeural',
       musicMode: musicPath ?? 'auto:auto',
       variantSeed: viralVariantIdx + 1,
       researchNotes,
@@ -668,7 +679,7 @@ export default function VideoEditor({
       setBeats(workingBeats);
     }
     const cleanBeats = sanitizeBeats(workingBeats);
-    const cleanTitle = title.trim() || 'Nieuwe uitlegvideo';
+    const cleanTitle = title.trim() || 'Untitled Explainer';
     const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
     const resolvedTarget = autoLength
       ? Math.min(720, Math.max(15, Math.ceil(computedTimeline.totalSeconds + 0.5)))
@@ -827,7 +838,25 @@ export default function VideoEditor({
     setBusy(false);
   }
 
+  function handleRepairQualityGate() {
+    const sourceBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    if (sourceBeats.length === 0) {
+      setError('Voeg eerst scripttekst toe om automatisch te kunnen herstellen.');
+      return;
+    }
+    const repaired = repairBeatsForQualityGate(sourceBeats, script);
+    setBeats(repaired);
+    setError(null);
+    setMessage('Kwaliteitscheck automatisch hersteld: geel hoofdpersonage, juiste spreker, actieve houdingen en geldige kopteksten.');
+  }
+
   async function handleQueue() {
+    if (exportGate.blocked) {
+      setError(
+        `Export geblokkeerd door 4-punts kwaliteitscheck (${exportGate.passedCount}/4 OK): ${exportGate.blockerReasons[0]}`,
+      );
+      return;
+    }
     if (localOnly || !supabase) {
       setError('De cloud-wachtrij vereist een actieve Supabase-verbinding en database. Controleer bovenaan de SQL-tabel.');
       return;
@@ -840,7 +869,7 @@ export default function VideoEditor({
       const hasQcWarnings = format === '9:16' && Boolean(qualityCheck?.blocked);
       setMessage(
         hasQcWarnings
-          ? 'Video staat in de wachtrij (met aandachtspunten uit de kwaliteitscheck). De Colab-worker pakt dit concept automatisch op.'
+          ? 'Video staat in de wachtrij (met aandachtspunten uit de Shorts-check). De Colab-worker pakt dit concept automatisch op.'
           : 'Video staat in de wachtrij (status: In wachtrij). De Colab-worker pakt dit concept automatisch op.',
       );
       await onSaved(id);
@@ -1470,11 +1499,11 @@ export default function VideoEditor({
               <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Stem (edge-tts)</span>
               <select
                 disabled={isWorkerActive}
-                value={voice}
+                value={voice.startsWith('en-') ? voice : 'en-US-AndrewNeural'}
                 onChange={(e) => setVoice(e.target.value)}
                 className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
               >
-                {EDGE_TTS_VOICES.map((v) => (
+                {EDGE_TTS_VOICES.filter((v) => v.id.startsWith('en-')).map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
                   </option>
@@ -1893,16 +1922,23 @@ export default function VideoEditor({
 
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || exportGate.blocked}
               onClick={handleQueue}
-              className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-40"
+              data-testid="queue-render-button"
+              className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {isWorkerActive ? 'Opnieuw in wachtrij zetten' : 'Zet in de wachtrij'}
+              {exportGate.blocked
+                ? `Geblokkeerd (${exportGate.passedCount}/4)`
+                : isWorkerActive
+                  ? 'Opnieuw in wachtrij zetten'
+                  : 'Zet in de wachtrij'}
             </button>
 
             <span className="text-xs text-slate-500 dark:text-slate-400 block w-full pt-1">
-              Zodra een video op <strong>In wachtrij</strong> staat, pakt de actieve Google Colab-worker hem automatisch op.
+              {exportGate.blocked
+                ? `Render geblokkeerd totdat alle 4 kwaliteitscontroles groen zijn: ${exportGate.blockerReasons[0]}`
+                : 'Zodra een video op In wachtrij staat, pakt de actieve Google Colab-worker hem automatisch op.'}
             </span>
           </div>
         </section>
@@ -1932,6 +1968,119 @@ export default function VideoEditor({
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Automatisch voorbeeld op basis van je script. Klik op <strong>Analyseer &amp; verdeel in zinnen</strong> om beats handmatig te bewerken.
             </p>
+          )}
+        </section>
+
+        {/* Verplichte 4-punts kwaliteitscheck vóór export (blokkeert render bij fout) */}
+        <section
+          data-testid="export-quality-gate"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {exportGate.blocked ? (
+                <ShieldAlert className="h-4 w-4 text-red-500 shrink-0" />
+              ) : (
+                <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
+              )}
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Kwaliteitscheck vóór export ({exportGate.passedCount}/4)
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {exportGate.blocked
+                    ? 'Render geblokkeerd — los eerst elk rood punt op.'
+                    : 'Alle 4 controles geslaagd. Klaar om te renderen.'}
+                </p>
+              </div>
+            </div>
+            {exportGate.blocked && !isWorkerActive && exportGate.sampledFrames.length > 0 && (
+              <button
+                type="button"
+                data-testid="repair-quality-gate-button"
+                onClick={handleRepairQualityGate}
+                className="min-h-[32px] rounded-lg bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] px-2.5 text-[11px] font-semibold shrink-0"
+              >
+                Herstel automatisch
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {exportGate.checks.map((item) => (
+              <div
+                key={item.id}
+                data-testid={`gate-check-${item.id}`}
+                data-passed={item.passed ? 'true' : 'false'}
+                className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                  item.passed
+                    ? 'border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20'
+                    : 'border-red-300 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/35'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 inline-flex items-start gap-1.5">
+                    {item.passed ? (
+                      <Check className="h-3.5 w-3.5 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 text-red-600 dark:text-red-400 shrink-0" />
+                    )}
+                    <span>{item.label}</span>
+                  </span>
+                  <span
+                    className={`font-mono text-[10px] font-bold shrink-0 ${
+                      item.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
+                    }`}
+                  >
+                    {item.passed ? 'OK' : 'BLOK'}
+                  </span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 mt-1 leading-snug">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+
+          {exportGate.sampledFrames.length > 0 && (
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowSampledFrames((prev) => !prev)}
+                className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+              >
+                <span>Frame-controle per scriptregel ({exportGate.sampledFrames.length} frames)</span>
+                <span className="font-mono text-slate-500">{showSampledFrames ? 'Verberg' : 'Toon'}</span>
+              </button>
+              {showSampledFrames && (
+                <div data-testid="sampled-frames-report" className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                  {exportGate.sampledFrames.map((sf) => (
+                    <div
+                      key={sf.beatIndex}
+                      className={`rounded-lg border px-2 py-1.5 text-[10px] leading-snug ${
+                        sf.passed
+                          ? 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40'
+                          : 'border-red-300 dark:border-red-900 bg-red-50/60 dark:bg-red-950/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono">
+                        <span className="font-bold text-slate-800 dark:text-slate-100">
+                          F{sf.frame} · {sf.poses}
+                        </span>
+                        <span className={sf.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                          {sf.passed ? 'PASS' : 'FAIL'} · {sf.speaker}
+                        </span>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300 truncate">{sf.line}</p>
+                      {sf.headline && (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Kop: {sf.headline}</p>
+                      )}
+                      {!sf.passed && (
+                        <p className="text-red-700 dark:text-red-300 font-medium mt-0.5">{sf.issues.join(' ')}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </section>
 

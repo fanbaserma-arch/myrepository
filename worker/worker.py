@@ -32,8 +32,8 @@ FPS = 30
 GAP_SILENCE_SEC = 0.080
 MAX_SILENCE_SEC = 0.250
 SILENCE_TRIM_FILTER = (
-    "silenceremove=start_periods=1:start_duration=0.20:start_threshold=-40dB:"
-    "stop_periods=-1:stop_duration=0.25:stop_threshold=-38dB"
+    "silenceremove=start_periods=1:start_duration=0.06:start_threshold=-48dB:"
+    "stop_periods=-1:stop_duration=0.32:stop_threshold=-52dB"
 )
 MAX_STORAGE_FILE_BYTES = 49 * 1024 * 1024
 MAX_CHUNK_SECONDS = 35.0
@@ -218,6 +218,10 @@ _MALE_VOICES = {
     "nl-BE-ArnaudNeural",
     "en-US-AndrewNeural",
     "en-US-AndrewMultilingualNeural",
+    "en-US-ChristopherNeural",
+    "en-US-GuyNeural",
+    "en-US-BrianNeural",
+    "en-US-DavisNeural",
 }
 
 
@@ -250,7 +254,7 @@ def ensure_voice_matches_script_language(
     prefer_male = raw_voice in _MALE_VOICES
 
     if lang == "en":
-        if raw_voice in ("en-US-AndrewNeural", "en-US-JennyNeural"):
+        if raw_voice in ("en-US-AndrewNeural", "en-US-JennyNeural", "en-US-ChristopherNeural", "en-US-BrianNeural"):
             return raw_voice, "en", False
         if raw_voice.startswith("nl-"):
             next_voice = "en-US-AndrewNeural" if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-JennyNeural"
@@ -264,11 +268,88 @@ def ensure_voice_matches_script_language(
     return next_nl, "nl", raw_voice != next_nl
 
 
+def _norm_alnum_token(tok: str) -> str:
+    return re.sub(r"[^a-zA-ZÀ-ÿ0-9]", "", tok or "").lower()
+
+
+def align_word_boundaries_to_script(
+    spoken_text: str,
+    boundaries: Optional[List[Dict[str, Any]]],
+    beat_start: float,
+    speech_dur: float,
+    trim_lead: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """Lijnt exacte scriptwoorden (incl. don't/never/not) 1-op-1 uit op edge-tts WordBoundary timestamps."""
+    toks = [t.strip() for t in re.sub(r"\s+", " ", spoken_text or "").split(" ") if t.strip()]
+    if not toks:
+        return []
+    safe_dur = max(0.25, float(speech_dur))
+    raw_b = [
+        b for b in (boundaries or [])
+        if isinstance(b, dict) and str(b.get("text") or "").strip()
+    ]
+    if not raw_b:
+        weights = [max(1.0, float(len(_norm_alnum_token(t)) or 1)) for t in toks]
+        total_w = sum(weights) or float(len(toks))
+        t_pos = beat_start
+        out_fb: List[Dict[str, Any]] = []
+        for idx, tok in enumerate(toks):
+            w_dur = safe_dur * (weights[idx] / total_w)
+            st = round(t_pos, 3)
+            en = round(min(beat_start + safe_dur, t_pos + max(0.08, w_dur)), 3)
+            out_fb.append({"word": tok, "start": st, "end": max(st + 0.08, en)})
+            t_pos += w_dur
+        return out_fb
+
+    # Koppel elke script-token (zoals "don't") gretig aan 1 of meer boundary-chunks ("don", "t" / "do", "n't")
+    b_idx = 0
+    matched: List[Tuple[float, float]] = []
+    for t_i, tok in enumerate(toks):
+        target = _norm_alnum_token(tok)
+        if b_idx >= len(raw_b):
+            prev_en = matched[-1][1] if matched else 0.0
+            rem = max(1, len(toks) - t_i)
+            step = max(0.08, (safe_dur - prev_en) / rem)
+            matched.append((prev_en, min(safe_dur, prev_en + step)))
+            continue
+
+        b0 = raw_b[b_idx]
+        st_rel = max(0.0, float(b0.get("offset") or 0.0) - trim_lead)
+        en_rel = max(st_rel + 0.07, float(b0.get("offset") or 0.0) - trim_lead + float(b0.get("duration") or 0.14))
+        acc = _norm_alnum_token(str(b0.get("text") or ""))
+        b_idx += 1
+
+        # Voeg extra Edge-TTS subtokens toe als Edge-TTS een samentrekking/koppelteken splitste ("don"+"t")
+        while target and len(acc) < len(target) and b_idx < len(raw_b):
+            nxt_txt = _norm_alnum_token(str(raw_b[b_idx].get("text") or ""))
+            if nxt_txt and target.startswith(acc + nxt_txt):
+                bn = raw_b[b_idx]
+                en_rel = max(en_rel, float(bn.get("offset") or 0.0) - trim_lead + float(bn.get("duration") or 0.10))
+                acc += nxt_txt
+                b_idx += 1
+            else:
+                break
+
+        matched.append((st_rel, min(safe_dur, max(st_rel + 0.08, en_rel))))
+
+    # Zorg voor strikt monotoon stijgende timestamps binnen [beat_start, beat_start + safe_dur]
+    out: List[Dict[str, Any]] = []
+    prev_end = beat_start
+    for idx, tok in enumerate(toks):
+        raw_st, raw_en = matched[idx]
+        st = max(prev_end, min(beat_start + safe_dur - 0.08, beat_start + raw_st))
+        en = max(st + 0.08, min(beat_start + safe_dur, beat_start + raw_en))
+        out.append({"word": tok, "start": round(st, 3), "end": round(en, 3)})
+        prev_end = en
+    return out
+
+
 def build_fallback_whisper_words(
     beats: Optional[List[Dict[str, Any]]],
     beat_durations: Optional[List[float]],
+    beat_boundaries: Optional[List[List[Dict[str, Any]]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Bouwt betrouwbare woordtijden op uit het échte script zodat ondertiteling nooit leeg of verzonnen is."""
+    """Bouwt exacte woordtijden op uit het échte script + edge-tts WordBoundary events (nooit STT)."""
     if not beats or not beat_durations:
         return []
     words_out: List[Dict[str, Any]] = []
@@ -278,26 +359,14 @@ def build_fallback_whisper_words(
         dur = max(0.3, dur)
         raw_say = str(beat.get("say") or "").strip()
         dlg = detect_dialogue_info(beat)
-        spoken = dlg["text"] if dlg else raw_say
-        toks = [t.strip() for t in spoken.split() if t.strip()]
-        if not toks:
-            cur_t += dur
-            continue
-        # Laat laatste gap-stilte (120ms) vrij waar mogelijk
+        spoken = dlg["text"] if (dlg and dlg.get("is_full_dialogue")) else raw_say
         active_dur = max(0.25, dur - (GAP_SILENCE_SEC if idx < len(beats) - 1 else 0.0))
-        weights = [max(1.0, float(len(re.sub(r"[^a-zA-ZÀ-ÿ0-9]", "", t)) or 1)) for t in toks]
-        total_w = sum(weights) or float(len(toks))
-        t_pos = cur_t
-        for t_i, tok in enumerate(toks):
-            w_dur = active_dur * (weights[t_i] / total_w)
-            st = round(t_pos, 3)
-            en = round(min(cur_t + active_dur, t_pos + max(0.08, w_dur)), 3)
-            words_out.append({"word": tok, "start": st, "end": max(st + 0.08, en)})
-            t_pos += w_dur
+        bounds = beat_boundaries[idx] if (beat_boundaries and idx < len(beat_boundaries)) else None
+        aligned = align_word_boundaries_to_script(spoken, bounds, cur_t, active_dur)
+        words_out.extend(aligned)
         cur_t += dur
     return words_out
 
-_WHISPER_MODEL = None
 
 
 # ---------------- SUPABASE REST & PRIVÉ STORAGE (SERVICE ROLE) ----------------
@@ -482,79 +551,149 @@ def _prepare_expressive_tts_text(say: str, mode: str) -> str:
     if mode in ("shout", "emphatic"):
         # Laat directe quotes met een kleine aanlooppauze duidelijk uitkomen
         txt = re.sub(r'(?<!,)\s+(["“][^"”]{4,}["”])', r', \1', txt)
+    # Zorg dat iedere zin schoon eindigt met leesteken zodat het laatste woord ("down") nooit wordt afgehakt
+    if not re.search(r'[.!?…"\”]$', txt):
+        txt += "."
     return txt
 
 
-_CHARACTER_VOICE_PAIRS: Dict[str, str] = {
-    "nl-NL-FennaNeural": "nl-NL-MaartenNeural",
-    "nl-NL-ColetteNeural": "nl-NL-MaartenNeural",
-    "nl-NL-MaartenNeural": "nl-NL-FennaNeural",
-    "nl-BE-DenaNeural": "nl-BE-ArnaudNeural",
-    "nl-BE-ArnaudNeural": "nl-BE-DenaNeural",
-    "en-US-AndrewNeural": "en-US-JennyNeural",
-    "en-US-JennyNeural": "en-US-AndrewNeural",
-}
 _DIALOGUE_PREFIX_RE = re.compile(
-    r"^\s*(hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab]))\s*:\s*(.+)$",
+    r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab]))\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 # Alleen dubbele aanhalingstekens triggeren een personage-stem (enkele apostroffen niet!).
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
+_INLINE_ATTR_QUOTE_RE = re.compile(
+    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells)|they\s+(?:say|ask)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    re.IGNORECASE,
+)
+_FEMALE_CONTEXT_RE = re.compile(
+    r"\b(zij|ze|haar|vrouw|vriendin|meisje|she|her|woman|girl|girlfriend|lady)\b",
+    re.IGNORECASE,
+)
+_MALE_LABEL_RE = re.compile(
+    r"^\s*(hij|man|vriend|he|guy|boy|male)\b",
+    re.IGNORECASE,
+)
 
 
-def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
-    """Geeft alleen info terug als een personage expliciet spreekt (label 'Hij:'/'Persoon B:' of heel citaat in dubbele aanhalingstekens)."""
+def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Deterministische dialoog-detectie: wijst elk spraakfragment aan exact de juiste spreker ('a' of 'b')."""
     raw_say = str(beat.get("say") or "").strip()
     if not raw_say:
         return None
     figs = beat.get("figures") or []
-    has_b = any(isinstance(f, dict) and f.get("who") == "b" for f in figs)
+    fig_a = next((f for f in figs if isinstance(f, dict) and f.get("who") != "b"), None)
+    fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), None)
+    has_b = fig_b is not None
 
     m_pref = _DIALOGUE_PREFIX_RE.match(raw_say)
     if m_pref:
         label = m_pref.group(1).strip()
-        ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or "").lower()
-        text = m_pref.group(5).strip()
-        if ab_tok == "a":
+        low_lbl = label.lower()
+        ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or m_pref.group(5) or "").lower()
+        text = m_pref.group(6).strip()
+        if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
-        elif ab_tok == "b" and has_b:
-            who = "b"
+        elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "woman", "girl", "friend", "other", "they", "them", "boss"):
+            who = "b" if has_b else "a"
+        elif low_lbl in ("hij", "he", "man", "guy"):
+            b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
+            a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed"))
+            b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
+            who = "b" if (has_b and not b_is_girl and a_passive and b_active) else "a"
         else:
             who = "b" if has_b else "a"
-        return {"who": who, "text": text, "label": label}
+        return {"who": who, "text": text, "label": label, "is_full_dialogue": True}
 
     m_quote = _FULL_QUOTE_RE.match(raw_say)
     if m_quote:
         text = m_quote.group(1).strip()
-        who = "b" if has_b else "a"
-        return {"who": who, "text": text, "label": ""}
+        a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
+        b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
+        who = "b" if (has_b and a_passive and b_active) else ("a" if fig_a else ("b" if has_b else "a"))
+        return {"who": who, "text": text, "label": "", "is_full_dialogue": True}
+
+    m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
+    if m_inline:
+        attr = m_inline.group(1).lower().strip()
+        text = m_inline.group(2).strip()
+        if any(attr.startswith(p) for p in ("she ", "they ", "zij ")) and has_b:
+            who = "b"
+        elif any(attr.startswith(p) for p in ("you ", "say", "ask", "tell ", "jij ")):
+            who = "a"
+        elif attr.startswith(("he ", "hij ")):
+            b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
+            who = "a" if (b_is_girl or not has_b) else "b"
+        else:
+            who = "a"
+        return {"who": who, "text": text, "label": attr, "is_full_dialogue": False}
 
     return None
 
 
+def _distinct_protagonist_male_voice(narrator_voice: str) -> str:
+    """Geeft ALTIJD een mannelijke stem voor de gele hoofdpersoon ('a') die anders is dan de verteller."""
+    nv = str(narrator_voice or "en-US-AndrewNeural").strip()
+    if nv.startswith("nl-"):
+        if nv == "nl-NL-MaartenNeural":
+            return "nl-BE-ArnaudNeural"
+        return "nl-NL-MaartenNeural"
+    if nv == "en-US-ChristopherNeural":
+        return "en-US-AndrewNeural"
+    if nv == "en-US-AndrewNeural":
+        return "en-US-ChristopherNeural"
+    return "en-US-ChristopherNeural" if nv != "en-US-ChristopherNeural" else "en-US-BrianNeural"
+
+
+def _distinct_partner_voice(narrator_voice: str, is_female: bool) -> str:
+    nv = str(narrator_voice or "en-US-AndrewNeural").strip()
+    if nv.startswith("nl-"):
+        if is_female:
+            return "nl-NL-ColetteNeural" if nv == "nl-NL-FennaNeural" else "nl-NL-FennaNeural"
+        return "nl-BE-ArnaudNeural" if nv == "nl-NL-MaartenNeural" else "nl-NL-MaartenNeural"
+    if is_female:
+        return "en-US-AriaNeural" if nv == "en-US-JennyNeural" else "en-US-JennyNeural"
+    return "en-US-DavisNeural" if nv == "en-US-GuyNeural" else "en-US-GuyNeural"
+
+
 def resolve_beat_speaker_voice(beat: Dict[str, Any], narrator_voice: str) -> Tuple[str, bool, str]:
-    """Kiest altijd de vaste vertelstem, behalve bij expliciete personage-dialoog."""
+    """Kiest de vertellerstem voor vertelling, een DISTINCT mannelijke stem voor hoofdpersoon 'a', en passende partnerstem voor 'b'."""
     dlg = detect_dialogue_info(beat)
-    if dlg:
-        char_voice = _CHARACTER_VOICE_PAIRS.get(narrator_voice, narrator_voice)
-        return char_voice, (char_voice != narrator_voice), dlg["text"]
     raw_say = str(beat.get("say") or "").strip()
+    if dlg and dlg.get("is_full_dialogue"):
+        if dlg["who"] == "a":
+            char_voice = _distinct_protagonist_male_voice(narrator_voice)
+        else:
+            figs = beat.get("figures") or []
+            fig_b = next((f for f in figs if isinstance(f, dict) and f.get("who") == "b"), {})
+            lbl = str(dlg.get("label") or "")
+            is_female = (
+                fig_b.get("gender") == "girl"
+                or bool(_FEMALE_CONTEXT_RE.search(lbl))
+                or (not _MALE_LABEL_RE.match(lbl) and bool(_FEMALE_CONTEXT_RE.search(raw_say)))
+                or not _MALE_LABEL_RE.match(lbl)
+            )
+            char_voice = _distinct_partner_voice(narrator_voice, is_female=is_female)
+        return char_voice, (char_voice != narrator_voice), dlg["text"]
     return narrator_voice, False, raw_say
 
 
 def _base_rate_for_tempo(tempo: str) -> int:
+    # Rustige, heldere vertelstijl zodat woorden zoals 'back down' nooit gehaast klinken
     if tempo == "rustig":
-        return -10
+        return -12
     if tempo == "snel":
-        return 10
-    return 0
+        return -2
+    return -6
 
 
 def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, Any]:
-    """Strikte stemvergrendeling: elke vertelbeat krijgt IDENTIEKE rate, pitch (+0Hz), volume (+0%) en geen per-beat EQ."""
+    """Strikte stemvergrendeling: rustige, heldere rate, vaste pitch (+0Hz) en schone woord-articulatie."""
     base_rate = _base_rate_for_tempo(tempo)
     say = str(beat.get("say") or "").strip()
-    is_dlg = detect_dialogue_info(beat) is not None
+    dlg = detect_dialogue_info(beat)
+    is_dlg = bool(dlg and dlg.get("is_full_dialogue"))
     return {
         "mode": "dialogue" if is_dlg else "narrator",
         "text": _prepare_expressive_tts_text(say, "neutral"),
@@ -576,6 +715,8 @@ def convert_beat_mp3_to_wav(
     filters: List[str] = []
     if trim_silence:
         filters.append(SILENCE_TRIM_FILTER)
+        # Geef slotwoorden zoals 'down' een kleine ademruimte zodat het einde nooit wordt afgekapt
+        filters.append("apad=pad_dur=0.09")
     if af_filter:
         filters.append(af_filter)
     if filters:
@@ -591,10 +732,31 @@ async def _tts_to_mp3(
     out_mp3: Path,
     pitch: str = "+0Hz",
     volume: str = "+0%",
-) -> None:
-    # Altijd identieke prosodie doorgeven zodat edge-tts nooit van klankkleur/spreker wisselt
+) -> List[Dict[str, Any]]:
+    """Genereert MP3 én vangt exacte edge-tts WordBoundary woordtijden af in één stream."""
     comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch="+0Hz", volume="+0%")
-    await asyncio.wait_for(comm.save(str(out_mp3)), timeout=25.0)
+    boundaries: List[Dict[str, Any]] = []
+    audio_chunks: List[bytes] = []
+
+    async def _collect() -> None:
+        async for chunk in comm.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                data = chunk.get("data")
+                if data:
+                    audio_chunks.append(data)
+            elif ctype == "WordBoundary":
+                w_text = str(chunk.get("text") or "").strip()
+                if w_text:
+                    boundaries.append({
+                        "text": w_text,
+                        "offset": float(chunk.get("offset") or 0.0) / 10_000_000.0,
+                        "duration": max(0.06, float(chunk.get("duration") or 1200000) / 10_000_000.0),
+                    })
+
+    await asyncio.wait_for(_collect(), timeout=25.0)
+    out_mp3.write_bytes(b"".join(audio_chunks))
+    return boundaries
 
 
 def generate_beat_tts_mp3(
@@ -604,12 +766,12 @@ def generate_beat_tts_mp3(
     out_mp3: Path,
     pitch: str = "+0Hz",
     volume: str = "+0%",
-) -> None:
+) -> List[Dict[str, Any]]:
     for attempt in range(4):
         try:
-            asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch="+0Hz", volume="+0%"))
+            bounds = asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch="+0Hz", volume="+0%"))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
-                return
+                return bounds if isinstance(bounds, list) else []
         except Exception as exc:
             if attempt >= 3:
                 raise RuntimeError(f"edge-tts mislukt na {attempt + 1} pogingen: {exc}") from exc
@@ -620,18 +782,20 @@ def generate_beat_tts_mp3(
 async def _tts_batch_async(
     items: List[Tuple[int, str, str, str, str, str, Path]],
     concurrency: int = 4,
-) -> None:
+) -> Dict[int, List[Dict[str, Any]]]:
     sem = asyncio.Semaphore(concurrency)
     total = len(items)
     done_count = 0
+    all_bounds: Dict[int, List[Dict[str, Any]]] = {}
 
     async def _one(idx: int, speaker_voice: str, text: str, rate: str, pitch: str, volume: str, out_mp3: Path) -> None:
         nonlocal done_count
         async with sem:
             for attempt in range(4):
                 try:
-                    await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch="+0Hz", volume="+0%")
+                    bounds = await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch="+0Hz", volume="+0%")
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
+                        all_bounds[idx] = bounds if isinstance(bounds, list) else []
                         done_count += 1
                         if done_count % 8 == 0 or done_count == total:
                             print(f"[Worker] TTS voortgang: {done_count}/{total} beats ingesproken.", flush=True)
@@ -643,33 +807,7 @@ async def _tts_batch_async(
             raise RuntimeError(f"edge-tts leverde leeg bestand voor beat {idx + 1}.")
 
     await asyncio.gather(*(_one(idx, sv, txt, r, p, v, path) for idx, sv, txt, r, p, v, path in items))
-
-
-def get_whisper_model():
-    global _WHISPER_MODEL
-    if _WHISPER_MODEL is None:
-        from faster_whisper import WhisperModel
-        threads = max(2, os.cpu_count() or 2)
-        print(f"[Worker] faster-whisper (base, CPU int8, {threads} threads) laden...", flush=True)
-        _WHISPER_MODEL = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=threads)
-    return _WHISPER_MODEL
-
-
-def _decode_wav_16k_float32(wav_path: Path):
-    import wave
-    import numpy as np
-
-    pcm_16k = wav_path.with_name(f"{wav_path.stem}_16k.wav")
-    run_cmd([
-        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-        "-i", str(wav_path), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(pcm_16k),
-    ])
-    try:
-        with wave.open(str(pcm_16k), "rb") as wf:
-            frames = wf.readframes(wf.getnframes())
-        return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-    finally:
-        pcm_16k.unlink(missing_ok=True)
+    return all_bounds
 
 
 def run_whisper_timestamps(
@@ -678,73 +816,24 @@ def run_whisper_timestamps(
     script_text: str = "",
     beats: Optional[List[Dict[str, Any]]] = None,
     beat_durations: Optional[List[float]] = None,
+    beat_boundaries: Optional[List[List[Dict[str, Any]]]] = None,
 ) -> List[Dict[str, Any]]:
-    fallback_lang = "nl" if str(voice_name or "").startswith("nl-") else "en"
-    lang = detect_text_language(script_text, fallback_lang) if (script_text or "").strip() else fallback_lang
-    expected_words = len([w for w in (script_text or "").split() if w.strip()])
-    fallback_words = build_fallback_whisper_words(beats, beat_durations)
-
-    words_out: List[Dict[str, Any]] = []
-    try:
-        model = get_whisper_model()
+    """Gebruikt UITSLUITEND exacte scripttekst + edge-tts WordBoundary-tijden (nooit speech-to-text/Whisper)."""
+    if beats and beat_durations:
+        words = build_fallback_whisper_words(beats, beat_durations, beat_boundaries=beat_boundaries)
+        if words:
+            return words
+    toks = [t.strip() for t in re.sub(r"\s+", " ", script_text or "").split(" ") if t.strip()]
+    if not toks:
+        return []
+    dur = 2.0
+    if wav_path.exists():
         try:
-            segments, _ = model.transcribe(
-                str(wav_path),
-                language=lang,
-                word_timestamps=True,
-                vad_filter=False,
-            )
-            segments_list = list(segments)
-        except TypeError as exc:
-            if "metadata_errors" not in str(exc):
-                raise
-            audio_arr = _decode_wav_16k_float32(wav_path)
-            segments, _ = model.transcribe(
-                audio_arr,
-                language=lang,
-                word_timestamps=True,
-                vad_filter=False,
-            )
-            segments_list = list(segments)
+            dur = max(0.4, ffprobe_info(wav_path)["duration"])
+        except Exception:
+            pass
+    return align_word_boundaries_to_script(script_text, None, 0.0, dur)
 
-        for seg in segments_list:
-            for w in (seg.words or []):
-                tok = (w.word or "").strip()
-                if tok:
-                    words_out.append({
-                        "word": tok,
-                        "start": round(float(w.start), 3),
-                        "end": round(float(w.end), 3),
-                    })
-    except Exception as exc:
-        print(f"[Worker] Whisper mislukt ({exc}); gebruik directe script-ondertiteling.", flush=True)
-        if fallback_words:
-            return fallback_words
-        raise
-
-    if not words_out and fallback_words:
-        print("[Worker] Whisper gaf geen woorden terug; gebruik directe script-ondertiteling.", flush=True)
-        return fallback_words
-
-    if expected_words >= 4 and fallback_words and len(words_out) < max(2, int(expected_words * 0.5)):
-        print(
-            f"[Worker] Whisper vond maar {len(words_out)}/{expected_words} woorden (taal={lang}); gebruik exacte script-ondertiteling.",
-            flush=True,
-        )
-        return fallback_words
-
-    # Extra vangnet: als Whisper een totaal andere taal hallucineert dan het script
-    if script_text.strip() and fallback_words and len(words_out) >= 4:
-        whisper_txt = " ".join(w["word"] for w in words_out)
-        w_lang = detect_text_language(whisper_txt, lang)
-        if w_lang != lang:
-            print(
-                f"[Worker] Whisper-taal ({w_lang}) wijkt af van script ({lang}); gebruik exacte script-ondertiteling.",
-                flush=True,
-            )
-            return fallback_words
-
-    return words_out
 
 
 def format_ass_time(sec: float) -> str:
@@ -786,7 +875,7 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
     margin_r = 168 if is_vert else 140
     margin_v = 540 if is_vert else 88
 
-    # #F4E34A in ASS BGR-volgorde = &H004AE3F4&
+    # ELK woord geel (#F4E34A = &H004AE3F4& in ASS BGR) met strakke zwarte rand (#00000000)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {res_x}
@@ -796,7 +885,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H004AE3F4&,&H0007080C&,&H96000000,-1,0,0,0,100,100,0,0,1,5.5,2.0,2,{margin_l},{margin_r},{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H004AE3F4&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,5.5,0,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -820,7 +909,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return header
 
     lines: List[str] = []
-    in_quote = False
     for idx, active_w in enumerate(norm):
         st = active_w["start"]
         next_start = norm[idx + 1]["start"] if idx + 1 < len(norm) else active_w["end"] + 0.18
@@ -830,15 +918,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             en = max(st + 0.08, min(next_start, active_w["end"] + 0.18))
 
         tok = active_w["word"]
-        starts_quote = tok.startswith(('"', "“"))
-        ends_quote = tok.endswith(('"', "”", '".', '”.', '"!', '”!', '"?', '”?'))
-        highlight = _is_key_caption_word(tok, inside_quote=(in_quote or starts_quote))
-        if starts_quote and not ends_quote:
-            in_quote = True
-        elif ends_quote:
-            in_quote = False
-
-        styled_tok = f"{{\\c&H004AE3F4&}}{tok}{{\\c&H00FFFFFF&}}" if highlight else tok
+        styled_tok = f"{{\\c&H004AE3F4&\\3c&H00000000&}}{tok}"
         lines.append(
             f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},Default,,0,0,0,,{styled_tok}"
         )
@@ -977,6 +1057,188 @@ def compute_frame_chunks(beat_durations: List[float]) -> List[Dict[str, int]]:
     return chunks
 
 
+# ---------------- VERPLICHTE 4-PUNTS KWALITEITSGATE ----------------
+
+_OTHER_PEOPLE_RE = re.compile(
+    r"\b(people|someone|everyone|anyone|others?|they|them|their|she|her|he|him|his|friend|friends|girl|woman|man|partner|group|table|boss|colleague|mensen|iemand|iedereen|ander|anderen|zij|ze|haar|hij|hem|vriend|vriendin|meisje|vrouw|groep|tafel)\b",
+    re.IGNORECASE,
+)
+_NEGATED_RETREAT_RE = re.compile(
+    r"\b(?:don't|do\s+not|never|not|stop|niet|nooit)\s+(?:\w+\s+){0,2}(?:back\s+down|retreat|shrink|cower|give\s+in|terugdeinzen|klein\s+maken)\b",
+    re.IGNORECASE,
+)
+_NEGATED_SHOUT_RE = re.compile(
+    r"\b(?:don't|do\s+not|never|not|without|niet|nooit|zonder)\s+(?:\w+\s+){0,2}(?:shout|yell|scream|argue|be\s+loud|schreeuw\w*|ruzie\w*)\b",
+    re.IGNORECASE,
+)
+_NEGATED_WALK_AWAY_RE = re.compile(
+    r"\b(?:don't|do\s+not|never|not|niet|nooit)\s+(?:\w+\s+){0,2}(?:walk\s+away|run\s+away|leave|wegloop\w*|weglopen)\b",
+    re.IGNORECASE,
+)
+_HEADLINE_FRAGMENT_EDGE_RE = {
+    "a", "an", "the", "this", "that", "these", "those", "my", "your", "his", "her", "its", "our", "their",
+    "and", "or", "but", "so", "because", "if", "when", "while", "as", "than", "then", "which", "who",
+    "in", "on", "at", "to", "for", "of", "with", "from", "by", "into", "onto", "without", "about",
+    "is", "are", "was", "were", "be", "been", "being", "am", "do", "does", "did",
+    "de", "het", "een", "en", "of", "maar", "want", "dus", "als", "omdat", "met", "voor", "van", "naar",
+}
+
+
+def _headline_looks_fragment(title: str) -> bool:
+    clean = re.sub(r"\s+", " ", str(title or "").strip())
+    if not clean:
+        return False
+    words = [re.sub(r"[^a-zA-ZÀ-ÿ0-9'-]", "", w).lower() for w in clean.split() if w.strip()]
+    words = [w for w in words if w]
+    if len(words) < 2 or len(words) > 5:
+        return True
+    if words[0] in _HEADLINE_FRAGMENT_EDGE_RE or words[-1] in _HEADLINE_FRAGMENT_EDGE_RE:
+        return True
+    return False
+
+
+def run_pre_export_quality_gate(
+    video_or_project: Dict[str, Any],
+    whisper_words: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Voert de verplichte 4-punts kwaliteitscheck uit en blokkeert export bij elk falend onderdeel."""
+    beats = sanitize_beats(video_or_project.get("beats"))
+    words = whisper_words if whisper_words is not None else (video_or_project.get("whisper_words") or [])
+
+    # 1. Ondertiteling klopt woord-voor-woord met het script (incl. ontkenningen)
+    expected_tokens: List[str] = []
+    for b in beats:
+        dlg = detect_dialogue_info(b)
+        spoken = dlg["text"] if (dlg and dlg.get("is_full_dialogue")) else str(b.get("say") or "")
+        for tok in spoken.split():
+            norm = _norm_alnum_token(tok)
+            if norm:
+                expected_tokens.append(norm)
+
+    caption_issues: List[str] = []
+    if not expected_tokens:
+        caption_issues.append("Geen gesproken scriptwoorden gevonden.")
+    elif isinstance(words, list) and len(words) > 0:
+        cap_tokens = [_norm_alnum_token(str(w.get("word") or "")) for w in words]
+        cap_tokens = [t for t in cap_tokens if t]
+        # Controleer strikte volgorde + of elk scriptwoord voorkomt (vooral don't/never/not)
+        cur = 0
+        missing: List[str] = []
+        for et in expected_tokens:
+            found_at = -1
+            for j in range(cur, len(cap_tokens)):
+                if cap_tokens[j] == et:
+                    found_at = j
+                    break
+            if found_at != -1:
+                cur = found_at + 1
+            else:
+                missing.append(et)
+        if missing:
+            caption_issues.append(f"Ondertiteling mist exacte scriptwoorden: {', '.join(missing[:6])}")
+
+    # 2. Juiste personage spreekt in elk spraakshot
+    speaker_issues: List[str] = []
+    for idx, b in enumerate(beats):
+        figs = b.get("figures") or []
+        fig_whos = {f.get("who") for f in figs}
+        dlg = detect_dialogue_info(b)
+        bubbles = b.get("speechBubbles") or []
+        if dlg:
+            if dlg["who"] not in fig_whos:
+                speaker_issues.append(f"Beat {idx + 1}: spreker '{dlg['who']}' ontbreekt in scène.")
+            for sb in bubbles:
+                if len(bubbles) == 1 and sb.get("style") != "check" and sb.get("who") != dlg["who"]:
+                    speaker_issues.append(
+                        f"Beat {idx + 1}: tekstwolkje staat op '{sb.get('who')}' i.p.v. spreker '{dlg['who']}'."
+                    )
+        speaking_set = {dlg["who"]} if dlg else {sb.get("who") for sb in bubbles if sb.get("style") != "check"}
+        if speaking_set:
+            for f in figs:
+                if f.get("fx") in ("sound_waves", "dragon_shout") and f.get("who") not in speaking_set:
+                    speaker_issues.append(
+                        f"Beat {idx + 1}: spraakgolven staan op luisteraar '{f.get('who')}'."
+                    )
+
+    # 3. Eén gesampeld frame per scriptregel: actie klopt bij zin + geen tegengesteld advies + andere mensen zichtbaar + kop geen los fragment
+    sampled_frames: List[Dict[str, Any]] = []
+    frame_issues: List[str] = []
+    for idx, b in enumerate(beats):
+        say = str(b.get("say") or "").strip()
+        figs = b.get("figures") or []
+        p0 = figs[0].get("pose") if figs else "idle"
+        scenic = b.get("scenicAction") or "none"
+        contrast = b.get("contrastTone") or "none"
+        title = str(b.get("title") or "").strip()
+        line_err: List[str] = []
+
+        if idx == 0 and p0 == "idle" and scenic == "none":
+            line_err.append("Frame 1 toont passieve 'idle'-houding i.p.v. direct een zichtbaar probleem.")
+        if p0 == "idle" and len(figs) == 1 and scenic == "none" and not b.get("speechBubbles"):
+            line_err.append("Generieke 'idle'-houding zonder concrete actie of interactie.")
+        if _NEGATED_RETREAT_RE.search(say) and p0 in ("step_back", "cower_small") and contrast != "wrong":
+            line_err.append("Ontkennend advies ('don't/never back down') toont juist terugdeinzen i.p.v. standhouden.")
+        if _NEGATED_SHOUT_RE.search(say) and p0 == "shout" and contrast != "wrong":
+            line_err.append("Ontkennend advies tegen schreeuwen toont schreeuwen.")
+        if _NEGATED_WALK_AWAY_RE.search(say) and p0 == "walk_away" and contrast != "wrong":
+            line_err.append("Ontkennend advies tegen weglopen toont weglopen.")
+        if _OTHER_PEOPLE_RE.search(say) and len(figs) < 2 and scenic != "table_group":
+            line_err.append("Script noemt andere personen, maar slechts 1 stickman is zichtbaar.")
+        if idx == len(beats) - 1 and p0 == "idle" and not b.get("prop") and not b.get("speechBubbles"):
+            line_err.append("Eindshot mist een duidelijk zichtbaar resultaat.")
+        if _headline_looks_fragment(title):
+            line_err.append(f"Koptekst '{title}' is een onaf zinsfragment.")
+
+        if line_err:
+            frame_issues.extend(f"Regel {idx + 1}: {e}" for e in line_err)
+        sampled_frames.append({
+            "beat_index": idx,
+            "line": say,
+            "poses": [f"{f.get('who')}:{f.get('pose')}" for f in figs],
+            "passed": len(line_err) == 0,
+            "issues": line_err,
+        })
+
+    # 4. Zonder geluid én zonder ondertiteling blijven probleem en oplossing duidelijk
+    silent_issues: List[str] = []
+    if not beats:
+        silent_issues.append("Geen beats om visueel te controleren.")
+    else:
+        first_active = (
+            (beats[0].get("figures") or [{}])[0].get("pose") != "idle"
+            or bool(beats[0].get("scenicAction"))
+        )
+        if not first_active:
+            silent_issues.append("Openingsframe toont het probleem nog niet zichtbaar.")
+        distinct_poses = {f.get("pose") for b in beats for f in (b.get("figures") or [])}
+        if len(beats) >= 3 and len(distinct_poses) < 2:
+            silent_issues.append("Te weinig visuele actievariatie om het verhaal zonder geluid te volgen.")
+        last_b = beats[-1]
+        last_p0 = (last_b.get("figures") or [{}])[0].get("pose")
+        has_visible_ending = (
+            last_p0 in ("celebrate", "nod", "explain", "hug", "kiss", "clap", "salute", "shield_pose", "open_door", "climb_stairs", "walk_toward", "walk_away", "point", "stop_hand", "uncross", "wave")
+            or bool(last_b.get("prop"))
+            or bool(last_b.get("speechBubbles"))
+        )
+        if not has_visible_ending:
+            silent_issues.append("Eindbeeld toont geen duidelijk visueel resultaat zonder geluid.")
+
+    checks = [
+        {"key": "captions_exact_match", "label": "Ondertiteling exact gelijk aan script", "passed": len(caption_issues) == 0, "issues": caption_issues},
+        {"key": "speaker_character_match", "label": "Juiste spreker per dialoogshot", "passed": len(speaker_issues) == 0, "issues": speaker_issues},
+        {"key": "frame_per_line_action_match", "label": "1 frame per regel klopt met tekst", "passed": len(frame_issues) == 0, "issues": frame_issues},
+        {"key": "silent_visual_clarity", "label": "Probleem & resultaat duidelijk zonder geluid", "passed": len(silent_issues) == 0, "issues": silent_issues},
+    ]
+    blocker_reasons = [iss for c in checks for iss in c["issues"]]
+    return {
+        "passed": len(blocker_reasons) == 0,
+        "blocked": len(blocker_reasons) > 0,
+        "checks": checks,
+        "blocker_reasons": blocker_reasons,
+        "sampled_frames": sampled_frames,
+    }
+
+
 # ---------------- STAPPEN (ÉÉN STAP PER RUN) ----------------
 
 def step_voicing(video: Dict[str, Any]) -> None:
@@ -985,6 +1247,10 @@ def step_voicing(video: Dict[str, Any]) -> None:
     beats = sanitize_beats(video.get("beats"))
     if not beats or any(not b["say"] for b in beats):
         raise RuntimeError("Elke beat moet een geldige zin bevatten voordat voicing kan starten.")
+
+    gate_pre = run_pre_export_quality_gate({**video, "beats": beats})
+    if not gate_pre["passed"]:
+        raise RuntimeError(f"Kwaliteitscheck geblokkeerd vóór audio-opbouw: {' · '.join(gate_pre['blocker_reasons'][:4])}")
 
     tempo = str(video.get("tempo") or "normaal")
     script_text = str(video.get("script") or " ".join(b["say"] for b in beats))
@@ -997,7 +1263,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
         print(f"[Worker] Taalcheck ({detected_lang}): stem automatisch gewisseld naar {voice}.", flush=True)
     profiles = [compute_beat_voice_profile(b, tempo) for b in beats]
 
-    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats dynamisch inspreken met {voice} ({detected_lang})...", flush=True)
+    print(f"[Worker] Stap 1 (queued -> voicing): {len(beats)} beats rustig & helder inspreken met {voice} ({detected_lang})...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="vo_") as tmp:
         work = Path(tmp)
@@ -1040,11 +1306,11 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 work / f"beat_{idx:03d}.mp3",
             ))
         print(
-            f"[Worker] Stemvergrendeling actief: {narrator_count}/{len(beats)} vertelbeats met exact dezelfde stem ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz, volume=+0%, geen per-beat EQ).",
+            f"[Worker] Stemvergrendeling actief: {narrator_count}/{len(beats)} vertelbeats ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz).",
             flush=True,
         )
-        # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift tussen losse calls
-        asyncio.run(_tts_batch_async(tts_jobs, concurrency=2))
+        # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift en vangt WordBoundary events af
+        bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2))
 
         for idx, _, _, _, _, _, mp3_p in tts_jobs:
             wav_p = work / f"beat_{idx:03d}.wav"
@@ -1062,6 +1328,9 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 beat_durations.append(round(speech_dur + gap_sec, 4))
             else:
                 beat_durations.append(round(speech_dur, 4))
+
+        beat_boundaries = [bounds_map.get(i, []) for i in range(len(beats))]
+        exact_words = build_fallback_whisper_words(beats, beat_durations, beat_boundaries=beat_boundaries)
 
         concat_txt = work / "vo_concat.txt"
         concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
@@ -1081,13 +1350,14 @@ def step_voicing(video: Dict[str, Any]) -> None:
 
         sb_patch(f"explainer_videos?id=eq.{vid}", {
             "beat_durations": beat_durations,
+            "whisper_words": exact_words,
             "voiceover_path": vo_path,
             "voiceover_duration": round(vo_dur, 3),
             "last_completed_step": "voicing",
             "status": "voicing",
             "error_message": None,
         })
-        print(f"[Worker] Voicing afgerond ({vo_dur:.2f}s).", flush=True)
+        print(f"[Worker] Voicing afgerond ({vo_dur:.2f}s, {len(exact_words)} exacte scriptwoorden).", flush=True)
 
 
 def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
@@ -1111,7 +1381,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         fallback_lang="en",
     )
 
-    print(f"[Worker] Stap 2 (voicing -> rendering): woordtijden ({detected_lang}) + {fmt} 30fps renderen...", flush=True)
+    print(f"[Worker] Stap 2 (voicing -> rendering): exacte script-woordtijden ({detected_lang}) + {fmt} 30fps renderen...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="ren_") as tmp:
         work = Path(tmp)
@@ -1120,12 +1390,12 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
 
         whisper_words = video.get("whisper_words") or []
         expected_words = len([w for w in script_text.split() if w.strip()])
-        needs_whisper = (
+        needs_words = (
             not isinstance(whisper_words, list)
             or len(whisper_words) == 0
-            or (expected_words >= 4 and len(whisper_words) < max(2, int(expected_words * 0.5)))
+            or (expected_words >= 4 and len(whisper_words) < max(2, int(expected_words * 0.85)))
         )
-        if needs_whisper:
+        if needs_words:
             whisper_words = run_whisper_timestamps(
                 vo_wav,
                 voice,
@@ -1134,7 +1404,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
                 beat_durations=beat_durations,
             )
             sb_patch(f"explainer_videos?id=eq.{vid}", {"whisper_words": whisper_words})
-            print(f"[Worker] faster-whisper gereed: {len(whisper_words)} woordtijden opgeslagen.", flush=True)
+            print(f"[Worker] Exacte script-woordtijden gereed: {len(whisper_words)} woorden.", flush=True)
 
         chunks_plan = compute_frame_chunks(beat_durations)
         progress = video.get("render_progress") if isinstance(video.get("render_progress"), dict) else {}
@@ -1271,6 +1541,10 @@ def step_checking(video: Dict[str, Any]) -> None:
                 errors.append(f"Woordtijd #{idx + 1} ({st:.2f}s–{en:.2f}s) valt buiten videoduur {dur:.2f}s")
                 break
 
+        gate = run_pre_export_quality_gate(video, whisper_words=whisper_words)
+        if not gate["passed"]:
+            errors.extend(gate["blocker_reasons"][:4])
+
         if errors:
             # Sla meting op, ruim defecte chunks op zodat 'Opnieuw' echt opnieuw rendert; WAV blijft ('voicing')
             chunk_paths = [
@@ -1283,18 +1557,20 @@ def step_checking(video: Dict[str, Any]) -> None:
             sb_patch(f"explainer_videos?id=eq.{vid}", {
                 "status": "failed",
                 "last_completed_step": "voicing" if video.get("voiceover_path") else "queued",
-                "render_progress": {},
+                "render_progress": {"quality_gate": gate},
                 "rendered_video_path": None,
                 "error_message": msg[:700],
             })
             raise RuntimeError(f"Controle afgekeurd: {msg}")
 
+        prev_prog = video.get("render_progress") if isinstance(video.get("render_progress"), dict) else {}
         sb_patch(f"explainer_videos?id=eq.{vid}", {
             "last_completed_step": "checking",
             "status": "checking",
+            "render_progress": {**prev_prog, "quality_gate": gate},
             "error_message": None,
         })
-        print(f"[Worker] Controle akkoord ({w}x{h}, {dur:.2f}s, minY={min_ymax:.0f}).", flush=True)
+        print(f"[Worker] 4-punts controle akkoord ({w}x{h}, {dur:.2f}s, minY={min_ymax:.0f}).", flush=True)
 
 
 def mix_final_video(
@@ -1405,7 +1681,11 @@ def step_final_mix(video: Dict[str, Any]) -> None:
     whisper_words = video.get("whisper_words") or []
     script_text = str(video.get("script") or "")
 
-    print("[Worker] Stap 4 (checking -> ready): voice-over + subtiele muziek (-27 LUFS) + gele ondertiteling...", flush=True)
+    gate = run_pre_export_quality_gate(video, whisper_words=whisper_words)
+    if not gate["passed"]:
+        raise RuntimeError(f"Eindmix geblokkeerd door 4-punts controle: {' · '.join(gate['blocker_reasons'][:4])}")
+
+    print("[Worker] Stap 4 (checking -> ready): 4-punts controle OK -> voice-over + muziek (-27 LUFS) + gele ondertiteling...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="fin_") as tmp:
         work = Path(tmp)

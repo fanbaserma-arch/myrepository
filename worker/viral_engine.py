@@ -563,7 +563,7 @@ _THEME_CHOREOGRAPHY: Dict[str, List[Dict[str, Any]]] = {
         {"prop": "lightning", "lighting": "dramatic", "figures": [{"who": "a", "pose": "hands_up", "at": "center", "emotion": "shocked"}]},
         {"prop": "brain", "lighting": "spotlight", "figures": [{"who": "a", "pose": "think", "at": "center", "emotion": "curious"}]},
         {"prop": "stairs", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "climb_stairs", "at": "center", "emotion": "confident"}]},
-        {"prop": "hourglass", "lighting": "spotlight", "figures": [{"who": "a", "pose": "idle", "at": "center", "emotion": "confident"}]},
+        {"prop": "hourglass", "lighting": "spotlight", "figures": [{"who": "a", "pose": "stop_hand", "at": "center", "emotion": "confident"}]},
         {"prop": "compass", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "nod", "at": "center", "emotion": "happy"}]},
         {"prop": "star", "lighting": "halo", "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "happy"}]},
     ],
@@ -1310,7 +1310,7 @@ def build_viral_short_payload(
     )
     while sum(len(p[0].split()) for p in shot_pairs) < MIN_SPOKEN_WORDS and pad_count < len(pad_phrases):
         ins_pos = max(1, len(shot_pairs) - 1)
-        pad_title = "PSYCHOLOGY" if resolved_lang == "en" else "PSYCHOLOGIE"
+        pad_title = "QUIET CONTROL" if resolved_lang == "en" else "STILLE CONTROLE"
         shot_pairs.insert(ins_pos, (pad_phrases[pad_count], pad_title))
         pad_count += 1
 
@@ -1323,12 +1323,16 @@ def build_viral_short_payload(
             is_last = idx == total_b - 1
             c_idx = len(choreo) - 1 if is_last else (idx % max(1, len(choreo) - 1))
             preset = choreo[c_idx]
+            figs = [dict(f) for f in preset["figures"]]
+            if worker._OTHER_PEOPLE_RE.search(say_line) and len(figs) < 2:
+                figs[0]["at"] = "left"
+                figs.append({"who": "b", "pose": "listen", "at": "right", "emotion": "curious"})
             out_beats.append({
                 "say": say_line,
                 "title": beat_title,
                 "prop": preset["prop"],
                 "lighting": "spotlight" if is_first else ("halo" if is_last else preset["lighting"]),
-                "figures": [dict(f) for f in preset["figures"]],
+                "figures": figs,
             })
         return worker.sanitize_beats(out_beats)
 
