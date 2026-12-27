@@ -385,12 +385,9 @@ finally:
       whisperWords: Array.isArray(v.whisper_words) ? v.whisper_words : [],
       format: v.format === '16:9' ? '16:9' : '9:16',
     });
-    if (gateReport.blocked) {
-      setActionError(
-        `‘${v.title || 'Naamloze video'}’ geblokkeerd door 4-punts kwaliteitscheck (${gateReport.passedCount}/4 OK): ${gateReport.blockerReasons[0]}`,
-      );
-      return;
-    }
+    const gateNote = gateReport.blocked
+      ? ` (let op: ${gateReport.passedCount}/4 checks OK)`
+      : '';
 
     const tempo = v.tempo === 'rustig' || v.tempo === 'snel' ? v.tempo : 'normaal';
     const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
@@ -447,7 +444,7 @@ finally:
 
       removeLocalVideoFromAllStores(session.user.id, v.id);
       await refreshVideos();
-      setActionMessage(`‘${v.title || 'Naamloze video'}’ staat in de wachtrij. De Google Colab-worker pakt deze automatisch op.`);
+      setActionMessage(`‘${v.title || 'Naamloze video'}’ staat in de wachtrij${gateNote}. De Google Colab-worker pakt deze automatisch op.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'In wachtrij zetten mislukt.');
     }

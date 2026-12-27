@@ -654,13 +654,14 @@ class WorkerLogicTests(unittest.TestCase):
                 self.assertEqual(info["height"], 1920)
                 self.assertTrue(info["has_audio"])
 
-                # Verifieer dat afgekeurd project (passief idle frame 1) hard geblokkeerd wordt vóór render
-                bad_project = {
+                # Verifieer dat waarschuwing uit kwaliteitscheck (passief idle frame 1) het renderen NIET blokkeert
+                warn_project = {
                     **project,
                     "beats": [{"say": "Rustig uitleggen zonder database.", "figures": [{"who": "a", "pose": "idle", "at": "center"}], "title": ""}],
                 }
-                with self.assertRaises(RuntimeError):
-                    colab_render.render_project_to_mp4(bad_project, work / "blocked.mp4", fake_dist)
+                warn_out = work / "with_warning.mp4"
+                colab_render.render_project_to_mp4(warn_project, warn_out, fake_dist)
+                self.assertTrue(warn_out.exists() and warn_out.stat().st_size > 0)
             finally:
                 worker.generate_beat_tts_mp3 = orig_tts
                 worker.run_whisper_timestamps = orig_wh

@@ -122,10 +122,10 @@ def render_project_to_mp4(
 
         gate = worker.run_pre_export_quality_gate({**project, "beats": beats}, whisper_words=whisper_words)
         for chk in gate["checks"]:
-            mark = "PASS" if chk["passed"] else "FAIL"
+            mark = "PASS" if chk["passed"] else "WARN"
             print(f"[Colab Quality Check] [{mark}] {chk['label']}", flush=True)
         if not gate["passed"]:
-            raise RuntimeError(f"Export geblokkeerd door 4-punts kwaliteitscheck: {' · '.join(gate['blocker_reasons'][:5])}")
+            print(f"[Colab Quality Check] Aandachtspunten (geen blokkade, render gaat door): {' · '.join(gate['blocker_reasons'][:5])}", flush=True)
 
         print(f"[Colab 3/4] Beelden renderen op {fmt} 30fps...", flush=True)
         chunks_plan = worker.compute_frame_chunks(beat_durations)

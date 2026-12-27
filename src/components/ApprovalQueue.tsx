@@ -450,18 +450,6 @@ export default function ApprovalQueue({
       setErrorMsg('Vul eerst een geldige titel in.');
       return;
     }
-    if (qualityCheck?.blocked) {
-      setErrorMsg(
-        `Publicatie geblokkeerd door Kwaliteitscheck: ${qualityCheck.blockerReasons[0]} Klik op "Automatisch hergenereren binnen regels".`,
-      );
-      return;
-    }
-    if (exportGate?.blocked) {
-      setErrorMsg(
-        `Publicatie geblokkeerd door 4-punts kwaliteitscheck (${exportGate.passedCount}/4 OK): ${exportGate.blockerReasons[0]}`,
-      );
-      return;
-    }
     setSaving(true);
     const existingApproval = readExistingApproval(activeVideo);
     const parsedStudioViewed = studioViewedPctInput.trim() === ''
@@ -770,8 +758,8 @@ export default function ApprovalQueue({
                   </div>
 
                   {(qualityCheck.blocked || exportGate?.blocked) && (
-                    <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-800 dark:text-red-200">
-                      Video geblokkeerd vóór publicatie:{' '}
+                    <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                      Aandachtspunten (geen blokkade — jij beslist):{' '}
                       {[
                         ...(qualityCheck.blocked ? qualityCheck.blockerReasons : []),
                         ...(exportGate?.blocked ? exportGate.blockerReasons : []),
@@ -787,7 +775,7 @@ export default function ApprovalQueue({
                           className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
                             chk.passed
                               ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
-                              : 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/30'
+                              : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -795,12 +783,12 @@ export default function ApprovalQueue({
                               {chk.passed ? (
                                 <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                               ) : (
-                                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-red-600 dark:text-red-400" />
+                                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
                               )}
                               <span>{chk.label}</span>
                             </span>
-                            <span className={`font-mono text-[10px] font-bold shrink-0 ${chk.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
-                              {chk.passed ? 'OK' : 'BLOK'}
+                            <span className={`font-mono text-[10px] font-bold shrink-0 ${chk.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                              {chk.passed ? 'OK' : 'LET OP'}
                             </span>
                           </div>
                           <p className="text-slate-600 dark:text-slate-300 leading-snug">{chk.detail}</p>
@@ -1205,16 +1193,14 @@ export default function ApprovalQueue({
               </div>
               <button
                 type="button"
-                disabled={saving || Boolean(qualityCheck?.blocked) || Boolean(exportGate?.blocked)}
+                disabled={saving}
                 onClick={handleApprove}
                 className="min-h-[42px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {saving
                   ? 'Opslaan…'
-                  : qualityCheck?.blocked || exportGate?.blocked
-                    ? 'Geblokkeerd door Kwaliteitscheck'
-                    : `Goedkeuren & inplannen (${scheduledDutchLabel})`}
+                  : `Goedkeuren & inplannen (${scheduledDutchLabel})`}
               </button>
             </div>
           </section>

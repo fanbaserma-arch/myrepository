@@ -1250,7 +1250,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
 
     gate_pre = run_pre_export_quality_gate({**video, "beats": beats})
     if not gate_pre["passed"]:
-        raise RuntimeError(f"Kwaliteitscheck geblokkeerd vóór audio-opbouw: {' · '.join(gate_pre['blocker_reasons'][:4])}")
+        print(f"[Worker] Kwaliteitscheck (let op, geen blokkade): {' · '.join(gate_pre['blocker_reasons'][:4])}", flush=True)
 
     tempo = str(video.get("tempo") or "normaal")
     script_text = str(video.get("script") or " ".join(b["say"] for b in beats))
@@ -1543,7 +1543,7 @@ def step_checking(video: Dict[str, Any]) -> None:
 
         gate = run_pre_export_quality_gate(video, whisper_words=whisper_words)
         if not gate["passed"]:
-            errors.extend(gate["blocker_reasons"][:4])
+            print(f"[Worker] Kwaliteitscheck (let op, geen blokkade): {' · '.join(gate['blocker_reasons'][:4])}", flush=True)
 
         if errors:
             # Sla meting op, ruim defecte chunks op zodat 'Opnieuw' echt opnieuw rendert; WAV blijft ('voicing')
@@ -1683,9 +1683,9 @@ def step_final_mix(video: Dict[str, Any]) -> None:
 
     gate = run_pre_export_quality_gate(video, whisper_words=whisper_words)
     if not gate["passed"]:
-        raise RuntimeError(f"Eindmix geblokkeerd door 4-punts controle: {' · '.join(gate['blocker_reasons'][:4])}")
+        print(f"[Worker] Kwaliteitscheck (let op, geen blokkade): {' · '.join(gate['blocker_reasons'][:4])}", flush=True)
 
-    print("[Worker] Stap 4 (checking -> ready): 4-punts controle OK -> voice-over + muziek (-27 LUFS) + gele ondertiteling...", flush=True)
+    print("[Worker] Stap 4 (checking -> ready): voice-over + muziek (-27 LUFS) + gele ondertiteling...", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="fin_") as tmp:
         work = Path(tmp)

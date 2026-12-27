@@ -851,12 +851,6 @@ export default function VideoEditor({
   }
 
   async function handleQueue() {
-    if (exportGate.blocked) {
-      setError(
-        `Export geblokkeerd door 4-punts kwaliteitscheck (${exportGate.passedCount}/4 OK): ${exportGate.blockerReasons[0]}`,
-      );
-      return;
-    }
     if (localOnly || !supabase) {
       setError('De cloud-wachtrij vereist een actieve Supabase-verbinding en database. Controleer bovenaan de SQL-tabel.');
       return;
@@ -866,10 +860,10 @@ export default function VideoEditor({
     setMessage(null);
     try {
       const id = await saveVideoRow('queued');
-      const hasQcWarnings = format === '9:16' && Boolean(qualityCheck?.blocked);
+      const hasWarnings = exportGate.blocked || (format === '9:16' && Boolean(qualityCheck?.blocked));
       setMessage(
-        hasQcWarnings
-          ? 'Video staat in de wachtrij (met aandachtspunten uit de Shorts-check). De Colab-worker pakt dit concept automatisch op.'
+        hasWarnings
+          ? 'Video staat in de wachtrij (met aandachtspunten uit de kwaliteitscheck). De Colab-worker pakt hem direct op.'
           : 'Video staat in de wachtrij (status: In wachtrij). De Colab-worker pakt dit concept automatisch op.',
       );
       await onSaved(id);
@@ -1922,22 +1916,18 @@ export default function VideoEditor({
 
             <button
               type="button"
-              disabled={busy || exportGate.blocked}
+              disabled={busy}
               onClick={handleQueue}
               data-testid="queue-render-button"
               className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {exportGate.blocked
-                ? `Geblokkeerd (${exportGate.passedCount}/4)`
-                : isWorkerActive
-                  ? 'Opnieuw in wachtrij zetten'
-                  : 'Zet in de wachtrij'}
+              {isWorkerActive ? 'Opnieuw in wachtrij zetten' : 'Zet in de wachtrij'}
             </button>
 
             <span className="text-xs text-slate-500 dark:text-slate-400 block w-full pt-1">
               {exportGate.blocked
-                ? `Render geblokkeerd totdat alle 4 kwaliteitscontroles groen zijn: ${exportGate.blockerReasons[0]}`
+                ? `Aandachtspunt (${exportGate.passedCount}/4 OK): ${exportGate.blockerReasons[0]} — je bepaalt zelf wanneer je hem naar de worker stuurt.`
                 : 'Zodra een video op In wachtrij staat, pakt de actieve Google Colab-worker hem automatisch op.'}
             </span>
           </div>
@@ -1971,7 +1961,7 @@ export default function VideoEditor({
           )}
         </section>
 
-        {/* Verplichte 4-punts kwaliteitscheck vóór export (blokkeert render bij fout) */}
+        {/* Adviserende 4-punts kwaliteitscheck (geen blokkade — jij bepaalt zelf) */}
         <section
           data-testid="export-quality-gate"
           className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
@@ -1979,17 +1969,17 @@ export default function VideoEditor({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {exportGate.blocked ? (
-                <ShieldAlert className="h-4 w-4 text-red-500 shrink-0" />
+                <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
               ) : (
                 <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
               )}
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Kwaliteitscheck vóór export ({exportGate.passedCount}/4)
+                  Kwaliteitscheck ({exportGate.passedCount}/4)
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {exportGate.blocked
-                    ? 'Render geblokkeerd — los eerst elk rood punt op.'
+                    ? 'Aandachtspunten — jij bepaalt zelf wanneer je rendert.'
                     : 'Alle 4 controles geslaagd. Klaar om te renderen.'}
                 </p>
               </div>
@@ -2015,7 +2005,7 @@ export default function VideoEditor({
                 className={`rounded-lg border px-2.5 py-2 text-[11px] ${
                   item.passed
                     ? 'border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20'
-                    : 'border-red-300 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/35'
+                    : 'border-amber-300 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/35'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -2023,16 +2013,16 @@ export default function VideoEditor({
                     {item.passed ? (
                       <Check className="h-3.5 w-3.5 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     ) : (
-                      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 text-red-600 dark:text-red-400 shrink-0" />
+                      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 text-amber-600 dark:text-amber-400 shrink-0" />
                     )}
                     <span>{item.label}</span>
                   </span>
                   <span
                     className={`font-mono text-[10px] font-bold shrink-0 ${
-                      item.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
+                      item.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
                     }`}
                   >
-                    {item.passed ? 'OK' : 'BLOK'}
+                    {item.passed ? 'OK' : 'LET OP'}
                   </span>
                 </div>
                 <p className="text-slate-600 dark:text-slate-300 mt-1 leading-snug">{item.detail}</p>
