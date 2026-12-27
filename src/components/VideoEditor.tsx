@@ -54,6 +54,7 @@ import {
   EMOTION_LABELS,
   ExplainerVideoRow,
   FigureAt,
+  FigureGender,
   FigureWho,
   LIGHTING_LABELS,
   POSE_LABELS,

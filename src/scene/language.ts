@@ -78,13 +78,15 @@ export function resolveMatchingVoice(
   if (lang === 'en') {
     if (
       rawVoice === 'en-US-AndrewNeural' ||
+      rawVoice === 'en-US-AvaNeural' ||
+      rawVoice === 'en-US-EmmaNeural' ||
       rawVoice === 'en-US-JennyNeural' ||
       rawVoice === 'en-US-SteffanNeural' ||
       rawVoice === 'en-US-DavisNeural'
     ) {
       return { voice: rawVoice, language: 'en', switched: false };
     }
-    const nextVoice = preferMale || !rawVoice.startsWith('nl-') ? 'en-US-AndrewNeural' : (rawVoice.includes('Maarten') || rawVoice.includes('Arnaud') ? 'en-US-AndrewNeural' : 'en-US-JennyNeural');
+    const nextVoice = preferMale || !rawVoice.startsWith('nl-') ? 'en-US-AndrewNeural' : (rawVoice.includes('Maarten') || rawVoice.includes('Arnaud') ? 'en-US-AndrewNeural' : 'en-US-AvaNeural');
     return { voice: nextVoice, language: 'en', switched: rawVoice !== nextVoice };
   }
 

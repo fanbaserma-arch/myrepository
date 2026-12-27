@@ -1083,19 +1083,29 @@ export function computeStageFrame(
           ? (isVertical ? 36 : 30)
           : (isVertical ? 40 : 32);
       const lineHeight = Math.round(fontSize * 1.22);
-      const padX = isClash ? (isVertical ? 26 : 22) : (isVertical ? 34 : 28);
-      const padY = isClash ? (isVertical ? 18 : 14) : (isVertical ? 22 : 18);
+      const padX =
+        style === 'thought'
+          ? (isVertical ? 42 : 36)
+          : isClash
+            ? (isVertical ? 26 : 22)
+            : (isVertical ? 34 : 28);
+      const padY =
+        style === 'thought'
+          ? (isVertical ? 26 : 22)
+          : isClash
+            ? (isVertical ? 18 : 14)
+            : (isVertical ? 22 : 18);
       const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
       const bw = Math.min(
         isClash ? Math.round(width * 0.44) : Math.round(width * 0.7),
-        Math.max(style === 'check' || style === 'question' ? 140 : 190, Math.round(longest * fontSize * 0.58 + padX * 2)),
+        Math.max(style === 'check' || style === 'question' ? 140 : (style === 'thought' ? 210 : 190), Math.round(longest * fontSize * 0.58 + padX * 2)),
       );
       const bh = lineHeight * lines.length + padY * 2;
       const headTopY =
         camera === 'overhead'
           ? (isVertical ? 1050 : 590) - 96 * speakerFp.scale
           : speakerFp.y - 299 * speakerFp.scale;
-      const tailH = style === 'thought' ? 48 : 28;
+      const tailH = style === 'thought' ? 52 : 28;
       // Stagger colliding bubbles slightly vertically for crisp visual tension
       const staggerY = isClash ? (bi === 0 ? -36 : 22) : 0;
       const bottom = headTopY - tailH - (isVertical ? 22 : 18) + floatY + staggerY;
@@ -1113,8 +1123,8 @@ export function computeStageFrame(
       const right = left + bw;
       const tailTipX = Math.max(left + 32, Math.min(right - 32, speakerFp.x));
       const tailTipY = Math.max(
-        top + bh + (style === 'thought' ? 28 : 12),
-        headTopY - (style === 'thought' ? (isVertical ? 14 : 12) : (isVertical ? 8 : 6)) + floatY,
+        top + bh + (style === 'thought' ? 32 : 12),
+        headTopY - (style === 'thought' ? (isVertical ? 12 : 10) : (isVertical ? 8 : 6)) + floatY,
       );
       bubbles.push({
         who: sb.who,

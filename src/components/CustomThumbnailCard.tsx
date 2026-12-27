@@ -29,6 +29,8 @@ interface Props {
   script?: string;
   format: VideoFormat;
   compact?: boolean;
+  defaultGender?: FigureGender;
+  defaultSecondGender?: FigureGender;
 }
 
 export default function CustomThumbnailCard({
@@ -36,6 +38,8 @@ export default function CustomThumbnailCard({
   script = '',
   format,
   compact = false,
+  defaultGender,
+  defaultSecondGender,
 }: Props) {
   const shortenedTitle = useMemo(() => shortenThumbnailTitle(title), [title]);
   const inferred = useMemo(() => inferThumbnailDefaults(title, script), [title, script]);
@@ -45,9 +49,9 @@ export default function CustomThumbnailCard({
   const [prop, setProp] = useState<BeatProp>(inferred.prop);
   const [pose, setPose] = useState<PoseName>(inferred.pose);
   const [emotion, setEmotion] = useState<BeatEmotion>(inferred.emotion);
-  const [gender, setGender] = useState<FigureGender>(inferred.gender);
+  const [gender, setGender] = useState<FigureGender>(defaultGender ?? inferred.gender);
   const [showSecondPerson, setShowSecondPerson] = useState<boolean>(inferred.showSecondPerson);
-  const [secondGender, setSecondGender] = useState<FigureGender>(inferred.secondGender);
+  const [secondGender, setSecondGender] = useState<FigureGender>(defaultSecondGender ?? inferred.secondGender);
   const [secondPose, setSecondPose] = useState<PoseName>(inferred.secondPose);
   const [secondEmotion, setSecondEmotion] = useState<BeatEmotion>(inferred.secondEmotion);
   const [accentColor, setAccentColor] = useState<string>('#F4E34A');
@@ -57,6 +61,14 @@ export default function CustomThumbnailCard({
   const titleInputId = useId();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  useEffect(() => {
+    if (defaultGender) setGender(defaultGender);
+  }, [defaultGender]);
+
+  useEffect(() => {
+    if (defaultSecondGender) setSecondGender(defaultSecondGender);
+  }, [defaultSecondGender]);
+
   // Sync automatic visual style when switching to a different video/title until the user customizes it
   useEffect(() => {
     if (!userTouchedStyle) {
@@ -64,13 +76,13 @@ export default function CustomThumbnailCard({
       setProp(inferred.prop);
       setPose(inferred.pose);
       setEmotion(inferred.emotion);
-      setGender(inferred.gender);
+      setGender(defaultGender ?? inferred.gender);
       setShowSecondPerson(inferred.showSecondPerson);
-      setSecondGender(inferred.secondGender);
+      setSecondGender(defaultSecondGender ?? inferred.secondGender);
       setSecondPose(inferred.secondPose);
       setSecondEmotion(inferred.secondEmotion);
     }
-  }, [inferred, userTouchedStyle]);
+  }, [inferred, userTouchedStyle, defaultGender, defaultSecondGender]);
 
   const effectiveTitle = (customTitle !== null ? customTitle : shortenedTitle || title).trim() || 'Nieuwe uitlegvideo';
   const dims = useMemo(() => getThumbnailDimensions(format), [format]);

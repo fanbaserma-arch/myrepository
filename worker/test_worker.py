@@ -511,7 +511,7 @@ class WorkerLogicTests(unittest.TestCase):
             ],
         }
         cv, is_ch2, clean2 = worker.resolve_beat_speaker_voice(quote_beat, "en-US-AndrewNeural")
-        self.assertEqual(cv, "en-US-JennyNeural")
+        self.assertEqual(cv, "en-US-AvaNeural")
         self.assertTrue(is_ch2)
         self.assertEqual(clean2, "Stop explaining everything.")
         dlg_sr = scene_renderer.detect_dialogue_info(quote_beat)
@@ -573,7 +573,7 @@ class WorkerLogicTests(unittest.TestCase):
             ],
         }
         cv_nl, is_ch3, clean3 = worker.resolve_beat_speaker_voice(prefix_beat, "nl-NL-FennaNeural")
-        self.assertEqual(cv_nl, "nl-NL-ColetteNeural")
+        self.assertEqual(cv_nl, "nl-BE-DenaNeural")
         self.assertTrue(is_ch3)
         self.assertEqual(clean3, "Dat bedoelde ik niet.")
         self.assertEqual(scene_renderer.detect_dialogue_info(prefix_beat)["who"], "b")
@@ -1544,12 +1544,12 @@ class WorkerLogicTests(unittest.TestCase):
             "speechBubbles": [{"who": "b", "text": "I just got back from Japan.", "style": "normal"}],
         }
         v_fq, is_ch_fq, spoken_fq = worker.resolve_beat_speaker_voice(full_q_girl, "en-US-AndrewNeural")
-        self.assertEqual(v_fq, "en-US-JennyNeural")
+        self.assertEqual(v_fq, "en-US-AvaNeural")
         self.assertTrue(is_ch_fq)
         self.assertEqual(spoken_fq, "I just got back from Japan.")
         self.assertEqual(scene_renderer.detect_dialogue_info(full_q_girl)["who"], "b")
 
-        # 2. Inline citaat van 'someone' / 'she' / 'the girl' splitst in verteller + vrouwenstem
+        # 2. Inline citaat van 'someone' / 'she' / 'the girl' splitst in verteller + natuurlijke jonge vrouwenstem
         inline_japan = {
             "say": 'Someone says, "I just got back from Japan."',
             "figures": [
@@ -1562,14 +1562,15 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(segs_jp[0]["voice"], "en-US-AndrewNeural")
         self.assertEqual(segs_jp[0]["who"], "narrator")
         self.assertEqual(segs_jp[0]["text"], "Someone says.")
-        self.assertEqual(segs_jp[1]["voice"], "en-US-JennyNeural")
+        self.assertEqual(segs_jp[1]["voice"], "en-US-AvaNeural")
+        self.assertEqual(segs_jp[1]["pitch"], "+2Hz")
         self.assertEqual(segs_jp[1]["who"], "b")
         self.assertTrue(segs_jp[1]["is_char"])
         self.assertEqual(segs_jp[1]["text"], "I just got back from Japan.")
 
-        # Als verteller al Jenny is, kiest de app een andere vrouwenstem (Aria)
-        segs_jp_alt = worker.split_beat_tts_segments(inline_japan, "en-US-JennyNeural")
-        self.assertEqual(segs_jp_alt[1]["voice"], "en-US-AriaNeural")
+        # Als verteller al Ava is, kiest de app een alternatieve jonge vrouwenstem (Emma)
+        segs_jp_alt = worker.split_beat_tts_segments(inline_japan, "en-US-AvaNeural")
+        self.assertEqual(segs_jp_alt[1]["voice"], "en-US-EmmaNeural")
 
         # 3. Twee citaten achter elkaar ("their/your brain asks, ... and answers, ...") gaan BEIDE naar vrouwenstem
         brain_beat = {
@@ -1584,8 +1585,8 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual([s["who"] for s in segs_br], ["narrator", "b", "narrator", "b"])
         self.assertNotIn(",.", segs_br[0]["text"])
         self.assertNotIn(",.", segs_br[2]["text"])
-        self.assertEqual(segs_br[1]["voice"], "en-US-JennyNeural")
-        self.assertEqual(segs_br[3]["voice"], "en-US-JennyNeural")
+        self.assertEqual(segs_br[1]["voice"], "en-US-AvaNeural")
+        self.assertEqual(segs_br[3]["voice"], "en-US-AvaNeural")
         self.assertIn("Why am I helping", segs_br[1]["text"])
         self.assertIn("Maybe I like them", segs_br[3]["text"])
 
@@ -1599,8 +1600,8 @@ class WorkerLogicTests(unittest.TestCase):
         }
         segs_yb = worker.split_beat_tts_segments(your_brain_beat, "en-US-AndrewNeural")
         self.assertEqual([s["who"] for s in segs_yb], ["narrator", "b", "narrator", "b"])
-        self.assertEqual(segs_yb[1]["voice"], "en-US-JennyNeural")
-        self.assertEqual(segs_yb[3]["voice"], "en-US-JennyNeural")
+        self.assertEqual(segs_yb[1]["voice"], "en-US-AvaNeural")
+        self.assertEqual(segs_yb[3]["voice"], "en-US-AvaNeural")
 
         # 4. Nederlands inline citaat met omgekeerde woordvolgorde ("En toen zei ze: ...")
         nl_girl = {
@@ -1614,7 +1615,7 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(len(segs_nl_m), 2)
         self.assertEqual(segs_nl_m[1]["voice"], "nl-NL-FennaNeural")
         segs_nl_f = worker.split_beat_tts_segments(nl_girl, "nl-NL-FennaNeural")
-        self.assertEqual(segs_nl_f[1]["voice"], "nl-NL-ColetteNeural")
+        self.assertEqual(segs_nl_f[1]["voice"], "nl-BE-DenaNeural")
         self.assertEqual(scene_renderer.detect_dialogue_info(nl_girl)["who"], "b")
 
         # 5. Losse quote direct na een zin over haar ("She laughed. \"No way!\"")
@@ -1626,7 +1627,7 @@ class WorkerLogicTests(unittest.TestCase):
             ],
         }
         segs_she = worker.split_beat_tts_segments(she_beat, "en-US-AndrewNeural")
-        self.assertEqual([s["voice"] for s in segs_she], ["en-US-AndrewNeural", "en-US-JennyNeural"])
+        self.assertEqual([s["voice"] for s in segs_she], ["en-US-AndrewNeural", "en-US-AvaNeural"])
 
         # 6. Jongen ('a') inline citaat houdt lichte, aparte mannenstem (+4Hz)
         boy_inline = {
@@ -1655,7 +1656,8 @@ class WorkerLogicTests(unittest.TestCase):
                 {"who": "b", "pose": "talk", "at": "right", "gender": "girl"},
             ],
         }
-        self.assertEqual(worker.resolve_beat_speaker_voice(her_pref, "en-US-AndrewNeural")[0], "en-US-JennyNeural")
+        self.assertEqual(worker.resolve_beat_speaker_voice(her_pref, "en-US-AndrewNeural")[0], "en-US-AvaNeural")
+        self.assertEqual(scene_renderer.detect_dialogue_info(her_pref)["who"], "b")
         self.assertEqual(scene_renderer.detect_dialogue_info(her_pref)["who"], "b")
 
         # 9. Sample-precieze stitching + WordBoundary verschuiving

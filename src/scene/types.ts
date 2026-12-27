@@ -274,6 +274,8 @@ export interface RenderProgress {
   psychology_theme?: string;
   smart_topic?: string;
   exact_sentence?: string;
+  default_character_a?: FigureGender;
+  default_character_b?: FigureGender;
   hook_candidates?: Array<{
     hook: string;
     hookType: 'claim_contrast' | 'question_curiosity' | 'story_situation';
@@ -334,10 +336,11 @@ export const EDGE_TTS_VOICES: VoiceOption[] = [
   { id: 'nl-NL-FennaNeural', label: 'Nederlands · Fenna (helder, standaard)' },
   { id: 'nl-NL-ColetteNeural', label: 'Nederlands · Colette (rustig)' },
   { id: 'nl-NL-MaartenNeural', label: 'Nederlands · Maarten (mannelijk)' },
-  { id: 'nl-BE-DenaNeural', label: 'Vlaams · Dena' },
+  { id: 'nl-BE-DenaNeural', label: 'Vlaams · Dena (zacht meisje)' },
   { id: 'nl-BE-ArnaudNeural', label: 'Vlaams · Arnaud' },
-  { id: 'en-US-JennyNeural', label: 'Engels · Jenny' },
-  { id: 'en-US-AndrewNeural', label: 'Engels · Andrew' },
+  { id: 'en-US-AvaNeural', label: 'Engels · Ava (natuurlijk meisje)' },
+  { id: 'en-US-JennyNeural', label: 'Engels · Jenny (neutraal)' },
+  { id: 'en-US-AndrewNeural', label: 'Engels · Andrew (verteller)' },
 ];
 
 export const POSE_LABELS: Record<PoseName, string> = {

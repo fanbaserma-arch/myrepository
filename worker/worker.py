@@ -258,6 +258,8 @@ def ensure_voice_matches_script_language(
     if lang == "en":
         if raw_voice in (
             "en-US-AndrewNeural",
+            "en-US-AvaNeural",
+            "en-US-EmmaNeural",
             "en-US-JennyNeural",
             "en-US-SteffanNeural",
             "en-US-DavisNeural",
@@ -267,7 +269,7 @@ def ensure_voice_matches_script_language(
         ):
             return raw_voice, "en", False
         if raw_voice.startswith("nl-"):
-            next_voice = "en-US-AndrewNeural" if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-JennyNeural"
+            next_voice = "en-US-AndrewNeural" if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-AvaNeural"
         else:
             next_voice = "en-US-AndrewNeural"
         return next_voice, "en", raw_voice != next_voice
@@ -763,10 +765,10 @@ def _distinct_partner_voice(narrator_voice: str, is_female: bool) -> str:
     nv = str(narrator_voice or "en-US-AndrewNeural").strip()
     if nv.startswith("nl-"):
         if is_female:
-            return "nl-NL-ColetteNeural" if nv == "nl-NL-FennaNeural" else "nl-NL-FennaNeural"
+            return "nl-BE-DenaNeural" if nv == "nl-NL-FennaNeural" else "nl-NL-FennaNeural"
         return "nl-BE-ArnaudNeural" if nv == "nl-NL-MaartenNeural" else "nl-NL-MaartenNeural"
     if is_female:
-        return "en-US-AriaNeural" if nv == "en-US-JennyNeural" else "en-US-JennyNeural"
+        return "en-US-EmmaNeural" if nv == "en-US-AvaNeural" else "en-US-AvaNeural"
     return "en-US-DavisNeural" if nv == "en-US-GuyNeural" else "en-US-GuyNeural"
 
 
@@ -793,14 +795,16 @@ def _character_voice_for_who(
     raw_say: str,
     narrator_voice: str,
 ) -> Tuple[str, str]:
-    """Geeft (stemnaam, pitch) voor personage 'a' (lichte mannenstem) of 'b' (vrouwenstem voor meisje)."""
+    """Geeft (stemnaam, pitch) voor personage 'a' (lichte mannenstem) of 'b' (heldere, jeugdige stem voor meisje)."""
     if who == "a":
         v = _distinct_protagonist_male_voice(narrator_voice)
         pitch = "+4Hz" if not v.startswith("nl-") else "+0Hz"
         return v, pitch
     is_female = _is_partner_female(beat, label, raw_say)
     v = _distinct_partner_voice(narrator_voice, is_female=is_female)
-    return v, "+0Hz"
+    # Lichte, jeugdige en vriendelijke toon voor het meisje (+2Hz): klinkt als een charmant meisje, niet kinderachtig
+    pitch = "+2Hz" if is_female else "+0Hz"
+    return v, pitch
 
 
 def resolve_beat_speaker_voice(beat: Dict[str, Any], narrator_voice: str) -> Tuple[str, bool, str]:

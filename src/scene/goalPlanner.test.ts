@@ -160,7 +160,7 @@ test('detectTextLanguage and resolveMatchingVoice prevent Dutch/English mismatch
   assert.equal(fixLegacy.language, 'en');
 
   const fixEnWithNl = resolveMatchingVoice('How to be fun to talk to without being boring', 'nl-NL-FennaNeural', 'nl');
-  assert.equal(fixEnWithNl.voice, 'en-US-JennyNeural');
+  assert.equal(fixEnWithNl.voice, 'en-US-AvaNeural');
   assert.equal(fixEnWithNl.language, 'en');
   assert.equal(fixEnWithNl.switched, true);
 

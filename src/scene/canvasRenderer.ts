@@ -3626,43 +3626,87 @@ export function renderStageToCanvas(
         ctx.fill();
         ctx.stroke();
       } else if (isThought) {
+        const x0 = b.left;
+        const y0 = b.top;
+        const w = b.width;
+        const h = b.height;
+        const x1 = x0 + w;
+        const y1 = y0 + h;
+
+        // Dynamic perimeter lobes covering all 4 corners and contoured sides
         const bumps: Array<[number, number, number]> = [
-          [b.left + b.width * 0.2, b.top + 8, 22],
-          [b.left + b.width * 0.48, b.top + 2, 26],
-          [b.left + b.width * 0.78, b.top + 8, 22],
-          [b.left + b.width - 4, b.top + b.height * 0.45, 22],
-          [b.left + b.width - 6, b.top + b.height * 0.78, 20],
-          [b.left + b.width * 0.75, b.top + b.height - 4, 21],
-          [b.left + b.width * 0.48, b.top + b.height - 1, 22],
-          [b.left + b.width * 0.22, b.top + b.height - 4, 21],
-          [b.left + 4, b.top + b.height * 0.74, 20],
-          [b.left + 4, b.top + b.height * 0.38, 21],
+          [x0 + 18, y0 + 18, 23],
+          [x1 - 18, y0 + 18, 23],
+          [x1 - 18, y1 - 18, 22],
+          [x0 + 18, y1 - 18, 22],
         ];
-        // Outer yellow cloud border ring then solid white interior cover
+
+        const nTop = Math.max(2, Math.min(6, Math.round((w - 50) / 60)));
+        for (let i = 1; i <= nTop; i++) {
+          const t = i / (nTop + 1);
+          const bx = x0 + 18 + t * (w - 36);
+          const arch = Math.sin(t * Math.PI) * 4;
+          const by = y0 + 6 - arch;
+          const br = 24 + Math.sin(t * Math.PI) * 3;
+          bumps.push([bx, by, br]);
+        }
+
+        const nBot = Math.max(2, Math.min(6, Math.round((w - 50) / 65)));
+        for (let i = 1; i <= nBot; i++) {
+          const t = i / (nBot + 1);
+          const bx = x0 + 18 + t * (w - 36);
+          const arch = Math.sin(t * Math.PI) * 3;
+          const by = y1 - 6 + arch;
+          const br = 22 + Math.sin(t * Math.PI) * 3;
+          bumps.push([bx, by, br]);
+        }
+
+        const nSide = Math.max(1, Math.min(4, Math.round((h - 50) / 50)));
+        for (let i = 1; i <= nSide; i++) {
+          const t = i / (nSide + 1);
+          const by = y0 + 18 + t * (h - 36);
+          bumps.push([x0 + 6, by, 22]);
+          bumps.push([x1 - 6, by, 22]);
+        }
+
+        // 1. Draw outer stroke of all cloud lobes in STAGE_ACCENT (#F4E34A) with white fill
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.fillStyle = '#FFFFFF';
         for (const [bx, by, br] of bumps) {
           ctx.beginPath();
           ctx.arc(bx, by, br, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
+
+        // 2. Clear interior intersections so cloud center is pure solid white without internal lines
+        ctx.fillStyle = '#FFFFFF';
         for (const [bx, by, br] of bumps) {
           ctx.beginPath();
           ctx.arc(bx, by, Math.max(4, br - 3.5), 0, Math.PI * 2);
           ctx.fill();
         }
-        drawRoundedRectPath(ctx, b.left + 2, b.top + 2, Math.max(20, b.width - 4), Math.max(20, b.height - 4), 22);
+        drawRoundedRectPath(ctx, x0 + 6, y0 + 6, Math.max(20, w - 12), Math.max(20, h - 12), 22);
         ctx.fill();
-        // Stepping cloud thought dots leading cleanly below bottom cloud bumps to the thinker's crown
-        const startX = (b.tailBaseLeft + b.tailBaseRight) * 0.5;
-        const startY = b.top + b.height + 24;
+
+        // 3. Three gracefully graded thought bubbles descending to thinker's crown
+        const trailStartX = Math.max(x0 + 28, Math.min(x1 - 28, b.tailTipX * 0.65 + cx * 0.35));
+        const trailStartY = y1 + 10;
+        const trailEndX = b.tailTipX;
+        const trailEndY = Math.max(trailStartY + 36, b.tailTipY);
+
         ctx.save();
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.fillStyle = '#FFFFFF';
         for (const [tDot, rad] of [
-          [0.24, 8.5],
-          [0.72, 5.2],
+          [0.20, 13.0],
+          [0.54, 9.0],
+          [0.86, 5.5],
         ] as Array<[number, number]>) {
-          const dx = startX + (b.tailTipX - startX) * tDot;
-          const dy = startY + (b.tailTipY - startY) * tDot;
+          const dx = trailStartX + (trailEndX - trailStartX) * tDot;
+          const dy = trailStartY + (trailEndY - trailStartY) * tDot;
           ctx.beginPath();
           ctx.arc(dx, dy, rad, 0, Math.PI * 2);
           ctx.fill();

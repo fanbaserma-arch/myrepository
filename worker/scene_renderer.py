@@ -3124,9 +3124,9 @@ class FastStageRenderer:
         tmp_dr = ImageDraw.Draw(tmp_img)
         max_tw = max((tmp_dr.textbbox((0, 0), ln, font=font)[2] - tmp_dr.textbbox((0, 0), ln, font=font)[0]) for ln in lines)
         line_h = int(round(fs * 1.24))
-        pad_x = 34 if self.is_vertical else 28
-        pad_y = 22 if self.is_vertical else 18
-        min_bw = 128 if style in ("question", "check") and len(raw_text) <= 2 else 190
+        pad_x = 42 if (self.is_vertical and style == "thought") else (36 if style == "thought" else (34 if self.is_vertical else 28))
+        pad_y = 26 if (self.is_vertical and style == "thought") else (22 if style == "thought" else (22 if self.is_vertical else 18))
+        min_bw = 128 if style in ("question", "check") and len(raw_text) <= 2 else (210 if style == "thought" else 190)
         bw = min(int(self.width * 0.64), max(min_bw, int(max_tw + pad_x * 2)))
         bh = int(line_h * len(lines) + pad_y * 2)
 
@@ -3135,7 +3135,7 @@ class FastStageRenderer:
             if camera == "overhead"
             else speaker_fp["y"] - 299.0 * speaker_fp["scale"]
         )
-        tail_h = 48.0 if style == "thought" else 28.0
+        tail_h = 52.0 if style == "thought" else 28.0
         stagger_y = -24.0 if slot_index == 1 else 0.0
         box_bottom = head_top_y - tail_h - (22.0 if self.is_vertical else 18.0) + float_y + stagger_y
         box_top = box_bottom - bh
@@ -3150,7 +3150,7 @@ class FastStageRenderer:
         box_right = box_left + bw
 
         tail_tip_x = max(box_left + 32.0, min(box_right - 32.0, speaker_fp["x"]))
-        tail_tip_y = head_top_y - ((14.0 if self.is_vertical else 12.0) if style == "thought" else (8.0 if self.is_vertical else 6.0)) + float_y + stagger_y
+        tail_tip_y = head_top_y - ((12.0 if self.is_vertical else 10.0) if style == "thought" else (8.0 if self.is_vertical else 6.0)) + float_y + stagger_y
         tail_base_l = max(box_left + 20.0, tail_tip_x - 18.0)
         tail_base_r = min(box_right - 20.0, tail_tip_x + 18.0)
 
@@ -3188,31 +3188,61 @@ class FastStageRenderer:
             border_col = (*ACCENT_RGB, alpha_val)
             bw_l = lx1 - lx0
             bh_l = ly1 - ly0
-            bumps = [
-                (lx0 + bw_l * 0.20, ly0 + 8.0, 22.0),
-                (lx0 + bw_l * 0.48, ly0 + 2.0, 26.0),
-                (lx0 + bw_l * 0.78, ly0 + 8.0, 22.0),
-                (lx1 - 4.0, ly0 + bh_l * 0.45, 22.0),
-                (lx1 - 6.0, ly0 + bh_l * 0.78, 20.0),
-                (lx0 + bw_l * 0.75, ly1 - 4.0, 21.0),
-                (lx0 + bw_l * 0.48, ly1 - 1.0, 22.0),
-                (lx0 + bw_l * 0.22, ly1 - 4.0, 21.0),
-                (lx0 + 4.0, ly0 + bh_l * 0.74, 20.0),
-                (lx0 + 4.0, ly0 + bh_l * 0.38, 21.0),
+
+            # 4 hoek-bollingen
+            bumps: List[Tuple[float, float, float]] = [
+                (lx0 + 18.0, ly0 + 18.0, 23.0),
+                (lx1 - 18.0, ly0 + 18.0, 23.0),
+                (lx1 - 18.0, ly1 - 18.0, 22.0),
+                (lx0 + 18.0, ly1 - 18.0, 22.0),
             ]
+
+            # Bovenste wolkboogjes met lichte kromming
+            n_top = max(2, min(6, int(round((bw_l - 50.0) / 60.0))))
+            for i in range(1, n_top + 1):
+                t_f = i / (n_top + 1.0)
+                bx = lx0 + 18.0 + t_f * (bw_l - 36.0)
+                arch = math.sin(t_f * math.pi) * 4.0
+                by = ly0 + 6.0 - arch
+                br = 24.0 + math.sin(t_f * math.pi) * 3.0
+                bumps.append((bx, by, br))
+
+            # Onderste wolkboogjes
+            n_bot = max(2, min(6, int(round((bw_l - 50.0) / 65.0))))
+            for i in range(1, n_bot + 1):
+                t_f = i / (n_bot + 1.0)
+                bx = lx0 + 18.0 + t_f * (bw_l - 36.0)
+                arch = math.sin(t_f * math.pi) * 3.0
+                by = ly1 - 6.0 + arch
+                br = 22.0 + math.sin(t_f * math.pi) * 3.0
+                bumps.append((bx, by, br))
+
+            # Zijkant boogjes
+            n_side = max(1, min(4, int(round((bh_l - 50.0) / 50.0))))
+            for i in range(1, n_side + 1):
+                t_f = i / (n_side + 1.0)
+                by = ly0 + 18.0 + t_f * (bh_l - 36.0)
+                bumps.append((lx0 + 6.0, by, 22.0))
+                bumps.append((lx1 - 6.0, by, 22.0))
+
+            # 1. Buitenrand van alle wolkbogen tekenen met gele lijn
             for bx, by, br in bumps:
                 dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=6)
+            # 2. Binnenkant van bogen schoon wit vullen (wist overlappende binnenlijnen)
             for bx, by, br in bumps:
                 ri = max(4.0, br - 3.5)
                 dr.ellipse((bx - ri, by - ri, bx + ri, by + ri), fill=fill_white)
-            dr.rounded_rectangle((lx0 + 2.0, ly0 + 2.0, lx1 - 2.0, ly1 - 2.0), radius=22, fill=fill_white)
-            start_x = (tail_base_l + tail_base_r) * 0.5 - sx0
-            start_y = ly1 + 24.0
+            # 3. Centrale kern egaal wit vullen
+            dr.rounded_rectangle((lx0 + 6.0, ly0 + 6.0, lx1 - 6.0, ly1 - 6.0), radius=22, fill=fill_white)
+
+            # 4. Drie oplopende/aflopende ronde gedachtebubbeltjes naar het hoofd
+            trail_start_x = max(lx0 + 28.0, min(lx1 - 28.0, (tail_tip_x - sx0) * 0.65 + ((lx0 + lx1) * 0.5) * 0.35))
+            trail_start_y = ly1 + 10.0
             tip_lx = tail_tip_x - sx0
-            tip_ly = tail_tip_y - sy0
-            for t_dot, rad in ((0.24, 8.5), (0.72, 5.2)):
-                dx = start_x + (tip_lx - start_x) * t_dot
-                dy = start_y + (tip_ly - start_y) * t_dot
+            tip_ly = max(trail_start_y + 36.0, tail_tip_y - sy0)
+            for t_dot, rad in ((0.20, 13.0), (0.54, 9.0), (0.86, 5.5)):
+                dx = trail_start_x + (tip_lx - trail_start_x) * t_dot
+                dy = trail_start_y + (tip_ly - trail_start_y) * t_dot
                 dr.ellipse((dx - rad, dy - rad, dx + rad, dy + rad), fill=fill_white, outline=border_col, width=4)
         else:
             is_chk = style == "check"

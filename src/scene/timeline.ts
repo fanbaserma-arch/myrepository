@@ -754,11 +754,16 @@ function pickPartnerPose(
   return { poseB: nonRepeat, emotionB };
 }
 
+export interface SplitScriptOptions {
+  defaultPrimaryGender?: FigureGender;
+  defaultSecondaryGender?: FigureGender;
+}
+
 /**
  * Analyseert het script per zin over alle 44 poses, emoties, camera's, decor-props
  * en tegenspelers zodat elke scène maximaal visueel spreekt en niet in herhaling valt.
  */
-export function splitScriptToBeats(script: string): Beat[] {
+export function splitScriptToBeats(script: string, options?: SplitScriptOptions): Beat[] {
   const segments = splitScriptWithSections(script, splitIntoClauses);
   const clauses = segments
     .filter((s): s is { kind: 'clause'; text: string } => s.kind === 'clause')
@@ -1091,13 +1096,15 @@ export function splitScriptToBeats(script: string): Beat[] {
         poseA === 'punch' ||
         poseA === 'walk_and_punch';
       const flipRoles = !keepLeftSide && idx % 2 === 1;
+      const resolvedPrimaryGender: FigureGender = options?.defaultPrimaryGender ?? (isGirlContext ? 'boy' : 'neutral');
+      const resolvedSecondaryGender: FigureGender = options?.defaultSecondaryGender ?? (isGirlContext ? 'girl' : 'neutral');
       const figA: BeatFigure = {
         who: 'a',
         pose: poseA,
         at: flipRoles ? 'right' : 'left',
         emotion: emotionA,
         isMain: true,
-        gender: isGirlContext ? 'boy' : 'neutral',
+        gender: resolvedPrimaryGender,
         ...(scaleA ? { scale: scaleA } : {}),
         ...(fxA ? { fx: fxA } : {}),
       };
@@ -1112,7 +1119,7 @@ export function splitScriptToBeats(script: string): Beat[] {
               : 'confident'
             : partner.emotionB,
         isMain: false,
-        gender: isGirlContext ? 'girl' : 'neutral',
+        gender: resolvedSecondaryGender,
         ...(isManip ? { scale: 0.76 } : {}),
         ...(speechCue?.who === 'b' && speechCue.kind !== 'thought' ? { fx: 'sound_waves' as FigureFx } : {}),
       };
@@ -1123,6 +1130,7 @@ export function splitScriptToBeats(script: string): Beat[] {
         : soloPositions[soloPosCursor % soloPositions.length];
       soloPosCursor += 1;
       const isGirlContext = isGirlScene || scriptHasGirl;
+      const resolvedPrimaryGender: FigureGender = options?.defaultPrimaryGender ?? (isGirlContext ? 'boy' : 'neutral');
       figures = [
         {
           who: 'a',
@@ -1130,7 +1138,7 @@ export function splitScriptToBeats(script: string): Beat[] {
           at,
           emotion: emotionA,
           isMain: true,
-          gender: isGirlContext ? 'boy' : 'neutral',
+          gender: resolvedPrimaryGender,
           ...(scaleA ? { scale: scaleA } : {}),
           ...(fxA ? { fx: fxA } : {}),
         },
@@ -1221,7 +1229,7 @@ export function splitScriptToBeats(script: string): Beat[] {
       ...(speechBubbles ? { speechBubbles } : {}),
       ...(scenicAction ? { scenicAction } : {}),
       title,
-    }, scriptHasGirl);
+    }, scriptHasGirl, options);
   });
 }
 
@@ -1346,14 +1354,25 @@ function detectBeatSpeechOrThought(beat: Beat): { who: 'a' | 'b'; text: string; 
   return null;
 }
 
-export function alignBeatChoreographyToSentence(beat: Beat, isRomanticContext = false): Beat {
+export function alignBeatChoreographyToSentence(
+  beat: Beat,
+  isRomanticContext = false,
+  options?: SplitScriptOptions,
+): Beat {
   if (beat.sectionCard || beat.manualOverride) return beat;
   const say = String(beat.say ?? '').trim();
   if (!say) return beat;
 
   const figs: BeatFigure[] = (beat.figures ?? []).map((f) => ({ ...f, isMain: f.who === 'a' }));
   if (figs.length === 0) {
-    figs.push({ who: 'a', pose: 'explain', at: 'center', emotion: 'confident', isMain: true });
+    figs.push({
+      who: 'a',
+      pose: 'explain',
+      at: 'center',
+      emotion: 'confident',
+      isMain: true,
+      gender: options?.defaultPrimaryGender ?? 'boy',
+    });
   }
 
   const dlg = detectBeatSpeechOrThought({ ...beat, figures: figs });
@@ -1365,14 +1384,21 @@ export function alignBeatChoreographyToSentence(beat: Beat, isRomanticContext = 
       at: 'right',
       emotion: dlg.kind === 'thought' ? 'curious' : 'confident',
       isMain: false,
+      gender: options?.defaultSecondaryGender ?? (isRomanticContext ? 'girl' : 'neutral'),
     });
   }
 
   const romanticHere = isRomanticContext || GIRL_KEYWORD_RE.test(say) || DATING_APPROACH_RE.test(say);
   if (romanticHere) {
     for (const f of figs) {
-      if (!f.gender || f.gender === 'neutral') {
-        f.gender = f.who === 'b' ? 'girl' : 'boy';
+      if (options?.defaultSecondaryGender) {
+        if (!f.gender || f.gender === 'neutral') {
+          f.gender = f.who === 'b' ? options.defaultSecondaryGender : (options?.defaultPrimaryGender ?? 'boy');
+        }
+      } else {
+        if (!f.gender || f.gender === 'neutral') {
+          f.gender = f.who === 'b' ? 'girl' : 'boy';
+        }
       }
     }
   }
@@ -1468,7 +1494,7 @@ export function alignBeatChoreographyToSentence(beat: Beat, isRomanticContext = 
   };
 }
 
-export function sanitizeBeats(beats: Beat[]): Beat[] {
+export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat[] {
   const combinedSay = beats.map((b) => String(b?.say ?? '')).join(' ');
   const scriptHasGirl = GIRL_KEYWORD_RE.test(combinedSay) || DATING_APPROACH_RE.test(combinedSay);
   return beats.map((b) => {
@@ -1491,8 +1517,13 @@ export function sanitizeBeats(beats: Beat[]): Beat[] {
       if (f.gender === 'girl' || f.gender === 'neutral' || f.gender === 'boy') {
         figOut.gender = f.gender;
       }
-      if (!b.manualOverride && isLoveOrGirl && (!figOut.gender || figOut.gender === 'neutral')) {
+      if (options?.defaultSecondaryGender && !b.manualOverride && figWho === 'b') {
+        figOut.gender = options.defaultSecondaryGender;
+      } else if (!b.manualOverride && isLoveOrGirl && (!figOut.gender || figOut.gender === 'neutral')) {
         figOut.gender = figWho === 'b' ? 'girl' : 'boy';
+      }
+      if (options?.defaultPrimaryGender && !b.manualOverride && figWho === 'a') {
+        figOut.gender = options.defaultPrimaryGender;
       }
       if (typeof f.scale === 'number' && Number.isFinite(f.scale)) {
         figOut.scale = Math.max(0.45, Math.min(1.85, f.scale));
