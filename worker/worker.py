@@ -2239,18 +2239,66 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
             str(rendered_mp4),
         ])
 
-        rendered_path = sb_upload_private(
-            f"{uid}/{vid}/rendered.mp4",
-            rendered_mp4.read_bytes(),
-            "video/mp4",
-        )
+        print("[Worker] Rendering afgerond. Start direct kwaliteitscheck & eindmix...", flush=True)
+
+        # Voer direct checking + final mix uit op de lokale rendered_mp4 (zodat we hem niet hoeven te uploaden naar Supabase Storage)
+        fmt = "16:9" if video.get("format") == "16:9" else "9:16"
+        vo_dur = max(1.0, ffprobe_info(vo_wav)["duration"])
+        whisper_words = video.get("whisper_words") or []
+        script_text = str(video.get("script") or "")
+        music_path = video.get("music_path")
+
+        info = ffprobe_info(rendered_mp4)
+        w, h, dur, has_audio = info["width"], info["height"], info["duration"], info["has_audio"]
+        expected_w = 1920 if fmt == "16:9" else 1080
+        expected_h = 1080 if fmt == "16:9" else 1920
+
+        if w != expected_w or h != expected_h or not has_audio or abs(dur - vo_dur) > 0.4:
+            raise RuntimeError(f"Kwaliteitscheck mislukt: resolutie {w}x{h}, audio={has_audio}, duur={dur:.2f}s (verwacht {vo_dur:.2f}s).")
+
+        ass_path = work / "subs.ass"
+        ass_path.write_text(build_ass_subtitles(whisper_words, fmt), encoding="utf-8")
+
+        bgm_path: Optional[Path] = None
+        if isinstance(music_path, str) and music_path.strip() and not music_path.startswith("auto:"):
+            bgm_path = work / f"music_input{Path(music_path).suffix or '.mp3'}"
+            sb_download_private(music_path, bgm_path)
+        else:
+            bgm_path, bgm_desc = resolve_background_music(music_path, script_text, vo_dur, work)
+            print(f"[Worker] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
+
+        sfx_path: Optional[Path] = None
+        if music_path != "auto:none":
+            from music_selector import generate_subtle_sfx_wav
+            beats_raw = sanitize_beats(video.get("beats"))
+            bd_raw = video.get("beat_durations") or []
+            if beats_raw and bd_raw:
+                sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
+
+        final_mp4 = work / "final.mp4"
+        mix_final_video(rendered_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path)
+
+        final_bytes = final_mp4.read_bytes()
+        final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")
+
+        chunk_paths = [
+            c.get("path")
+            for c in done_chunks
+            if isinstance(c, dict)
+        ]
+        sb_delete_private([vo_path, *chunk_paths])
+
         sb_patch(f"explainer_videos?id=eq.{vid}", {
-            "rendered_video_path": rendered_path,
-            "last_completed_step": "rendering",
-            "status": "rendering",
+            "final_video_path": final_path,
+            "file_size_bytes": len(final_bytes),
+            "voiceover_path": None,
+            "rendered_video_path": None,
+            "render_progress": {},
+            "last_completed_step": "ready",
+            "status": "ready",
             "error_message": None,
         })
-        print("[Worker] Rendering afgerond.", flush=True)
+        print(f"[Worker] Eindvideo direct klaar en geupload ({len(final_bytes) / (1024 * 1024):.1f} MB).", flush=True)
 
 
 def step_checking(video: Dict[str, Any]) -> None:
