@@ -311,11 +311,11 @@ _DIALOGUE_PREFIX_RE = re.compile(
 )
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|your\s+brain\s+(?:asks?|answers?|thinks?|says?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
     re.IGNORECASE,
 )
 _OTHER_PERSON_THOUGHT_RE = re.compile(
-    r"\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|underestimates?|underestimated|connects?|connecting|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)",
+    r"\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)",
     re.IGNORECASE,
 )
 _OTHER_PERSON_SPEECH_RE = re.compile(
@@ -386,8 +386,12 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if m_inline:
         attr = m_inline.group(1).lower().strip()
         text = m_inline.group(2).strip()
-        is_thought = bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
-        if any(p in attr for p in ("she ", "they ", "someone ", "other person", "partner", "listener", "zij ")):
+        is_brain = bool(re.search(r"\bbrain\b", attr))
+        is_thought = is_brain or bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
+        if (
+            any(p in attr for p in ("their ", "her ", "his ", "she ", "they ", "someone", "other person", "rival", "partner", "listener", "zij "))
+            or (is_brain and bool(re.search(r"\bwhy am i helping\b", text, re.I)))
+        ):
             who = "b"
         elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
             who = "a"
@@ -1886,7 +1890,6 @@ def _draw_girl_dress_hi(
     dir_sign: int = 1,
     is_back_view: bool = False,
 ) -> None:
-    dark = (7, 8, 12, 255)
     d = float(dir_sign)
     if is_side_view:
         pts: List[Tuple[float, float]] = [xform_torso(-11.0 * d, -213.0)]
@@ -1908,7 +1911,6 @@ def _draw_girl_dress_hi(
         pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-41.0, -91.0), (-29.0, -127.0), (-15.5, -162.0), 10)[1:])
         pts.extend(xform_torso(x, y) for x, y in _sample_quad_pts((-15.5, -162.0), (-19.0, -184.0), (-20.0, -213.0), 8)[1:])
     bd.polygon(pts, fill=body_rgba)
-    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, 2.6 * sc), dark)
 
 
 def _draw_girl_ponytail_hi(
@@ -1921,38 +1923,40 @@ def _draw_girl_ponytail_hi(
     dir_sign: int = 1,
     is_back_view: bool = False,
 ) -> None:
-    sway = math.sin(local_frame * 0.1) * 1.2 if is_back_view else math.sin(local_frame * 0.12) * (3.0 if is_side_view else 2.0)
-    dark = (7, 8, 12, 255)
+    sway = math.sin(local_frame * 0.1) * 1.1 if is_back_view else math.sin(local_frame * 0.12) * (2.6 if is_side_view else 1.8)
     d = float(dir_sign)
     if is_back_view:
-        pts: List[Tuple[float, float]] = [xform_head(-8.5, -278.0)]
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-8.5, -278.0), (0.0, -286.0), (8.5, -278.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((8.5, -278.0), (14.5, -260.0), (10.0, -234.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((10.0, -234.0), (14.5, -200.0), (13.0 + sway, -169.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((13.0 + sway, -169.0), (5.0 + sway * 0.7, -173.0), (-1.0 + sway * 0.6, -177.0), 5)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-1.0 + sway * 0.6, -177.0), (-6.0 + sway * 0.7, -168.0), (-13.0 + sway, -160.0), 5)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-13.0 + sway, -160.0), (-9.0 + sway * 0.4, -196.0), (-14.5, -232.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-14.5, -232.0), (-15.5, -258.0), (-8.5, -278.0), 8)[1:])
+        pts: List[Tuple[float, float]] = [xform_head(-8.0, -280.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-8.0, -280.0), (0.0, -288.0), (8.0, -280.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((8.0, -280.0), (16.5, -264.0), (14.0, -242.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((14.0, -242.0), (19.0, -220.0), (12.5, -198.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((12.5, -198.0), (11.0, -186.0), (15.0 + sway, -177.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((15.0 + sway, -177.0), (7.0 + sway * 0.7, -178.0), (1.5 + sway * 0.6, -184.0), 5)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((1.5 + sway * 0.6, -184.0), (-4.0 + sway * 0.7, -173.0), (-15.0 + sway, -166.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-15.0 + sway, -166.0), (-11.0 + sway * 0.4, -186.0), (-14.5, -208.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-14.5, -208.0), (-19.5, -234.0), (-15.0, -258.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-15.0, -258.0), (-14.0, -271.0), (-8.0, -280.0), 6)[1:])
     elif is_side_view:
-        pts = [xform_head(-40.0 * d, -280.0)]
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-40.0 * d, -280.0), (-66.0 * d, -284.0), (-64.0 * d, -248.0), 10)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-64.0 * d, -248.0), (-65.0 * d, -225.0), (-90.0 * d, -216.0 + sway), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-90.0 * d, -216.0 + sway), (-74.0 * d, -217.0 + sway * 0.9), (-68.0 * d, -225.0 + sway * 0.8), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-68.0 * d, -225.0 + sway * 0.8), (-67.0 * d, -214.0 + sway), (-73.0 * d, -206.0 + sway), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-73.0 * d, -206.0 + sway), (-51.0 * d, -219.0 + sway * 0.5), (-49.0 * d, -248.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-49.0 * d, -248.0), (-48.0 * d, -262.0), (-41.5 * d, -267.0), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.5 * d, -267.0), (-43.5 * d, -274.0), (-40.0 * d, -280.0), 5)[1:])
+        pts = [xform_head(-39.0 * d, -281.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-39.0 * d, -281.0), (-63.0 * d, -288.0), (-68.0 * d, -256.0), 10)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-68.0 * d, -256.0), (-74.0 * d, -225.0), (-100.0 * d, -222.0 + sway), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-100.0 * d, -222.0 + sway), (-81.0 * d, -214.0 + sway * 0.9), (-71.0 * d, -226.0 + sway * 0.8), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-71.0 * d, -226.0 + sway * 0.8), (-73.0 * d, -212.0 + sway), (-84.0 * d, -212.0 + sway), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-84.0 * d, -212.0 + sway), (-56.0 * d, -206.0 + sway * 0.5), (-51.0 * d, -242.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-51.0 * d, -242.0), (-49.0 * d, -259.0), (-41.0 * d, -265.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((-41.0 * d, -265.0), (-44.0 * d, -274.0), (-39.0 * d, -281.0), 5)[1:])
     else:
-        pts = [xform_head(36.5, -282.0)]
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((36.5, -282.0), (55.0, -278.0), (54.0, -245.0), 10)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((54.0, -245.0), (55.0, -225.0), (77.0, -214.0 + sway), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((77.0, -214.0 + sway), (63.0, -216.0 + sway * 0.9), (57.0, -223.0 + sway * 0.8), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((57.0, -223.0 + sway * 0.8), (57.0, -213.0 + sway), (62.0, -206.0 + sway), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((62.0, -206.0 + sway), (43.0, -219.0 + sway * 0.5), (42.0, -245.0), 8)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((42.0, -245.0), (42.0, -261.0), (38.0, -268.0), 6)[1:])
-        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((38.0, -268.0), (39.5, -275.0), (36.5, -282.0), 5)[1:])
+        pts = [xform_head(35.5, -282.0)]
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((35.5, -282.0), (54.0, -284.0), (57.0, -253.0), 10)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((57.0, -253.0), (61.0, -224.0), (85.0, -222.0 + sway), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((85.0, -222.0 + sway), (68.0, -215.0 + sway * 0.9), (59.0, -226.0 + sway * 0.8), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((59.0, -226.0 + sway * 0.8), (61.0, -212.0 + sway), (72.0, -212.0 + sway), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((72.0, -212.0 + sway), (47.0, -207.0 + sway * 0.5), (43.0, -241.0), 8)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((43.0, -241.0), (42.0, -259.0), (38.0, -266.0), 6)[1:])
+        pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((38.0, -266.0), (40.0, -274.0), (35.5, -282.0), 5)[1:])
+    if is_back_view:
+        _draw_thick_round_polyline(bd, pts + [pts[0]], max(2.0, 6.2 * sc), (0, 0, 0, 0))
     bd.polygon(pts, fill=body_rgba)
-    _draw_thick_round_polyline(bd, pts + [pts[0]], max(1.5, (3.2 if is_back_view else 2.4) * sc), dark)
 
 
 def _draw_yellow_scarf_hi(
@@ -2056,7 +2060,7 @@ def _render_figure_sprite(
             oh_pts.extend((cx + x * sc, cy + y * sc + bob) for x, y in _sample_quad_pts((-42.0, 16.0 + hair_sway), (-40.0, 28.0 + hair_sway), (-42.0, 38.0 + hair_sway), 5)[1:])
             oh_pts.extend((cx + x * sc, cy + y * sc + bob) for x, y in _sample_quad_pts((-42.0, 38.0 + hair_sway), (-28.0, 20.0 + hair_sway), (-24.0, 6.0), 6)[1:])
             bd.polygon(oh_pts, fill=body_rgba)
-            _draw_thick_round_polyline(bd, oh_pts + [oh_pts[0]], max(1.5, 3.0 * sc), (7, 8, 12, 255))
+            _draw_thick_round_polyline(bd, oh_pts + [oh_pts[0]], max(1.5, 3.0 * sc), (0, 0, 0, 0))
         # Head crown on top
         hr = 38.0 * sc
         bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=body_rgba)
@@ -2196,7 +2200,7 @@ def _render_figure_sprite(
 
     def draw_outlined_girl_arm(arm: Tuple[float, ...]) -> None:
         pts_a = [xform_torso(x, y) for x, y in _sample_quad_pts((arm[0], arm[1]), (arm[2], arm[3]), (arm[4], arm[5]), 16)]
-        _draw_thick_round_polyline(bd, pts_a, (arm_w + 6.4) * sc, (7, 8, 12, 255))
+        _draw_thick_round_polyline(bd, pts_a, (arm_w + 5.4) * sc, (0, 0, 0, 0))
         draw_smooth_arm(arm, False)
 
     hand_in_front = (not is_girl_back_view) and pose in ("think", "facepalm", "whisper", "gossip_whisper", "salute", "wear_mask")

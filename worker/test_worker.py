@@ -1500,6 +1500,39 @@ class WorkerLogicTests(unittest.TestCase):
         buf_hug = renderer.render_frame_rgb_bytes(85)
         self.assertEqual(len(buf_hug), 1080 * 1920 * 3)
 
+    def test_their_brain_asks_routes_to_other_person_as_thought(self) -> None:
+        raw_beats = [
+            {
+                "say": 'One explanation: their brain asks, "Why am I helping this person?" and answers, "Maybe I like them."',
+                "title": "WHY HELP",
+                "figures": [
+                    {"who": "a", "pose": "talk", "at": "left", "emotion": "confident"},
+                ],
+            },
+            {
+                "say": "Someone is deciding whether they like you.",
+                "title": "DECIDING NOW",
+                "figures": [
+                    {"who": "a", "pose": "lean_in", "at": "left", "emotion": "curious"},
+                    {"who": "b", "pose": "nod", "at": "right", "emotion": "happy"},
+                ],
+            },
+        ]
+        san = worker.sanitize_beats(raw_beats)
+        dlg0 = worker.detect_dialogue_info(san[0])
+        self.assertIsNotNone(dlg0)
+        assert dlg0 is not None
+        self.assertEqual(dlg0["who"], "b")
+        self.assertEqual(dlg0["kind"], "thought")
+        fig_b0 = next(f for f in san[0]["figures"] if f["who"] == "b")
+        self.assertEqual(fig_b0["pose"], "think")
+        self.assertEqual(san[0]["speechBubbles"][0]["who"], "b")
+        self.assertEqual(san[0]["speechBubbles"][0]["style"], "thought")
+
+        fig_b1 = next(f for f in san[1]["figures"] if f["who"] == "b")
+        self.assertEqual(fig_b1["pose"], "think")
+        self.assertEqual(fig_b1["emotion"], "curious")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

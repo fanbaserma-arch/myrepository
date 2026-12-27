@@ -1538,10 +1538,6 @@ function drawGirlDress(
 ): void {
   ctx.save();
   ctx.fillStyle = bodyColor;
-  ctx.strokeStyle = STAGE_BG_COLOR;
-  ctx.lineWidth = 2.6;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
 
   ctx.beginPath();
   if (isSideView) {
@@ -1569,7 +1565,6 @@ function drawGirlDress(
   }
   ctx.closePath();
   ctx.fill();
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -1581,49 +1576,58 @@ function drawGirlPonytail(
   dir: 1 | -1 = 1,
   isBackView = false,
 ): void {
-  const sway = isBackView ? Math.sin(localFrame * 0.1) * 1.2 : Math.sin(localFrame * 0.12) * (isSideView ? 3.0 : 2.0);
+  const sway = isBackView ? Math.sin(localFrame * 0.1) * 1.1 : Math.sin(localFrame * 0.12) * (isSideView ? 2.6 : 1.8);
   ctx.save();
-  ctx.fillStyle = bodyColor;
-  ctx.strokeStyle = STAGE_BG_COLOR;
-  ctx.lineWidth = isBackView ? 3.0 : 2.4;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
   ctx.beginPath();
   if (isBackView) {
-    // ACHTERKANT: smooth rounded tie high on back of head, flowing past waist (-162) with clean V-fork tips
-    ctx.moveTo(-8.5, -278);
-    ctx.quadraticCurveTo(0, -286, 8.5, -278);
-    ctx.quadraticCurveTo(14.5, -260, 10, -234);
-    ctx.quadraticCurveTo(14.5, -200, 13 + sway, -169);
-    ctx.quadraticCurveTo(5 + sway * 0.7, -173, -1 + sway * 0.6, -177);
-    ctx.quadraticCurveTo(-6 + sway * 0.7, -168, -13 + sway, -160);
-    ctx.quadraticCurveTo(-9 + sway * 0.4, -196, -14.5, -232);
-    ctx.quadraticCurveTo(-15.5, -258, -8.5, -278);
+    // ACHTERKANT: rounded high tie, organic hourglass wave down mid-back ending above waist flare with asymmetric flicked V-tips
+    ctx.moveTo(-8, -280);
+    ctx.quadraticCurveTo(0, -288, 8, -280);
+    ctx.quadraticCurveTo(16.5, -264, 14, -242);
+    ctx.quadraticCurveTo(19, -220, 12.5, -198);
+    ctx.quadraticCurveTo(11, -186, 15 + sway, -177);
+    ctx.quadraticCurveTo(7 + sway * 0.7, -178, 1.5 + sway * 0.6, -184);
+    ctx.quadraticCurveTo(-4 + sway * 0.7, -173, -15 + sway, -166);
+    ctx.quadraticCurveTo(-11 + sway * 0.4, -186, -14.5, -208);
+    ctx.quadraticCurveTo(-19.5, -234, -15, -258);
+    ctx.quadraticCurveTo(-14, -271, -8, -280);
   } else if (isSideView) {
-    // LINKERZIJKANT / RECHTERZIJKANT: clean gap behind head, S-wave sweeping into two upward-flicked tips
-    ctx.moveTo(-40 * dir, -280);
-    ctx.quadraticCurveTo(-66 * dir, -284, -64 * dir, -248);
-    ctx.quadraticCurveTo(-65 * dir, -225, -90 * dir, -216 + sway);
-    ctx.quadraticCurveTo(-74 * dir, -217 + sway * 0.9, -68 * dir, -225 + sway * 0.8);
-    ctx.quadraticCurveTo(-67 * dir, -214 + sway, -73 * dir, -206 + sway);
-    ctx.quadraticCurveTo(-51 * dir, -219 + sway * 0.5, -49 * dir, -248);
-    ctx.quadraticCurveTo(-48 * dir, -262, -41.5 * dir, -267);
-    ctx.quadraticCurveTo(-43.5 * dir, -274, -40 * dir, -280);
+    // LINKERZIJKANT / RECHTERZIJKANT: clean gap behind head, graceful S-wave belly dipping lower with upward-curling crescent tips
+    ctx.moveTo(-39 * dir, -281);
+    ctx.quadraticCurveTo(-63 * dir, -288, -68 * dir, -256);
+    ctx.quadraticCurveTo(-74 * dir, -225, -100 * dir, -222 + sway);
+    ctx.quadraticCurveTo(-81 * dir, -214 + sway * 0.9, -71 * dir, -226 + sway * 0.8);
+    ctx.quadraticCurveTo(-73 * dir, -212 + sway, -84 * dir, -212 + sway);
+    ctx.quadraticCurveTo(-56 * dir, -206 + sway * 0.5, -51 * dir, -242);
+    ctx.quadraticCurveTo(-49 * dir, -259, -41 * dir, -265);
+    ctx.quadraticCurveTo(-44 * dir, -274, -39 * dir, -281);
   } else {
-    // VOORKANT: ponytail hangs off viewer-right (+x) side of head matching 1:1 front reference
-    ctx.moveTo(36.5, -282);
-    ctx.quadraticCurveTo(55, -278, 54, -245);
-    ctx.quadraticCurveTo(55, -225, 77, -214 + sway);
-    ctx.quadraticCurveTo(63, -216 + sway * 0.9, 57, -223 + sway * 0.8);
-    ctx.quadraticCurveTo(57, -213 + sway, 62, -206 + sway);
-    ctx.quadraticCurveTo(43, -219 + sway * 0.5, 42, -245);
-    ctx.quadraticCurveTo(42, -261, 38, -268);
-    ctx.quadraticCurveTo(39.5, -275, 36.5, -282);
+    // VOORKANT: high attachment off viewer-right side of head, full S-wave belly, horizontal upturned crescent tips
+    ctx.moveTo(35.5, -282);
+    ctx.quadraticCurveTo(54, -284, 57, -253);
+    ctx.quadraticCurveTo(61, -224, 85, -222 + sway);
+    ctx.quadraticCurveTo(68, -215 + sway * 0.9, 59, -226 + sway * 0.8);
+    ctx.quadraticCurveTo(61, -212 + sway, 72, -212 + sway);
+    ctx.quadraticCurveTo(47, -207 + sway * 0.5, 43, -241);
+    ctx.quadraticCurveTo(42, -259, 38, -266);
+    ctx.quadraticCurveTo(40, -274, 35.5, -282);
   }
   ctx.closePath();
+
+  if (isBackView) {
+    // Transparent cutout ONLY where ponytail overlaps white head/dress on back view — zero outer black border
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = 'rgba(0,0,0,1)';
+    ctx.lineWidth = 6.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = bodyColor;
   ctx.fill();
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -1755,8 +1759,9 @@ export function drawPictogramFigureToContext(
 
   const drawOutlinedGirlArm = (arm: [number, number, number, number, number, number]) => {
     figCtx.save();
-    figCtx.strokeStyle = STAGE_BG_COLOR;
-    figCtx.lineWidth = armWidth + 6.4;
+    figCtx.globalCompositeOperation = 'destination-out';
+    figCtx.strokeStyle = 'rgba(0,0,0,1)';
+    figCtx.lineWidth = armWidth + 5.4;
     figCtx.lineCap = 'round';
     figCtx.lineJoin = 'round';
     figCtx.beginPath();

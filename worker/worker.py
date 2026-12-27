@@ -587,11 +587,11 @@ _DIALOGUE_PREFIX_RE = re.compile(
 # Alleen dubbele aanhalingstekens triggeren een personage-stem (enkele apostroffen niet!).
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|tell(?:\s+(?:them|him|her|yourself))?)|your\s+brain\s+(?:asks?|answers?|thinks?|says?)|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*:?\s*["“]([^"“”]{2,})["”]',
+    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|she\s+(?:says|asks|replies|tells|thinks?|wonders?)|they\s+(?:say|ask|think|wonder|assume)|someone\s+(?:says|asks|thinks?|wonders?)|the\s+other\s+person\s+(?:says|asks|thinks?|wonders?)|(?:your|the)\s+(?:partner|listener)\s+(?:says|asks|thinks?|wonders?)|he\s+(?:says|asks)|hij\s+zegt|zij\s+zegt|zij\s+denkt|jij\s+zegt)\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
     re.IGNORECASE,
 )
 _OTHER_PERSON_THOUGHT_RE = re.compile(
-    r"\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|underestimates?|underestimated|connects?|connecting|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)",
+    r"\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)",
     re.IGNORECASE,
 )
 _OTHER_PERSON_SPEECH_RE = re.compile(
@@ -670,8 +670,12 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if m_inline:
         attr = m_inline.group(1).lower().strip()
         text = m_inline.group(2).strip()
-        is_thought = bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
-        if any(p in attr for p in ("she ", "they ", "someone ", "other person", "partner", "listener", "zij ")):
+        is_brain = bool(re.search(r"\bbrain\b", attr))
+        is_thought = is_brain or bool(re.search(r"\b(think|thinks|wonder|wonders|assume|assumes|denkt)\b", attr))
+        if (
+            any(p in attr for p in ("their ", "her ", "his ", "she ", "they ", "someone", "other person", "rival", "partner", "listener", "zij "))
+            or (is_brain and bool(re.search(r"\bwhy am i helping\b", text, re.I)))
+        ):
             who = "b"
         elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
             who = "a"
@@ -1222,14 +1226,26 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
                 else:
                     fobj["pose"] = "walk_toward" if re.search(r"\b(closer|warm|approach|dichterbij)\b", say, re.I) else "lean_in"
             emo = str(fobj.get("emotion") or "neutral")
-            if emo in ("sad", "tense", "angry", "anxious", "disgusted", "ashamed", "fear", "overwhelmed", "neutral"):
+            if emo in ("sad", "tense", "angry", "anxious", "disgusted", "ashamed", "fear", "overwhelmed", "shocked", "neutral"):
                 fobj["emotion"] = "confident" if (fobj.get("who") == "a" and fobj.get("pose") in ("explain", "point")) else "happy"
-            if fobj.get("fx") in ("angry_steam", "dragon_shout", "gloom_lines", "sweat_drops", "overthink_spiral"):
+            if fobj.get("fx") in ("angry_steam", "dragon_shout", "gloom_lines", "sweat_drops", "overthink_spiral", "shock_burst"):
                 fobj.pop("fx", None)
         if item.get("prop") in ("broken_heart", "warning", "fist", "chain", "exclamation"):
             item["prop"] = "heart" if (is_romantic or re.search(r"\b(like|warm|love|kind|heart|positiv|friend)\b", say, re.I)) else "star"
         if item.get("lighting") == "dramatic":
             item["lighting"] = "warm_glow"
+
+    # Voorkom vrolijk knikkende tegenspeler tijdens paniek / schaamte / nep-gedrag van hoofdpersoon
+    fig_a_obj = next((f for f in figs if f.get("who") != "b"), None)
+    fig_b_obj = next((f for f in figs if f.get("who") == "b"), None)
+    if fig_a_obj and fig_b_obj and not is_positive_warm:
+        a_distressed = (
+            str(fig_a_obj.get("emotion") or "neutral") in ("overwhelmed", "anxious", "ashamed", "sad", "disgusted")
+            or str(fig_a_obj.get("pose") or "idle") in ("sit_think", "cower_small", "slump_sad", "wear_mask", "facepalm")
+        )
+        if a_distressed and (fig_b_obj.get("emotion") == "happy" or fig_b_obj.get("pose") == "nod"):
+            fig_b_obj["pose"] = "arms_crossed" if fig_a_obj.get("pose") == "wear_mask" else "listen"
+            fig_b_obj["emotion"] = "tense" if fig_a_obj.get("pose") == "wear_mask" else "curious"
 
     # Vertaal andermans gedachten ('thought') & spraak ('speech') strikt naar de juiste figuur
     if dlg:
@@ -1245,8 +1261,10 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
         for fobj in figs:
             if fobj.get("who") == target_who:
                 if kind == "thought":
-                    if fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away"):
+                    if fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away", "nod", "listen", "idle", "explain"):
                         fobj["pose"] = "think"
+                    if not is_positive_warm and fobj.get("emotion") == "happy":
+                        fobj["emotion"] = "curious"
                     if fobj.get("fx") in ("sound_waves", "dragon_shout"):
                         fobj.pop("fx", None)
                 else:
@@ -1257,8 +1275,10 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
             else:
                 if fobj.get("fx") in ("sound_waves", "dragon_shout"):
                     fobj.pop("fx", None)
-                if fobj.get("pose") == "talk":
+                if fobj.get("pose") == "talk" or (target_who == "b" and fobj.get("pose") == "hands_up" and fobj.get("emotion") == "shocked"):
                     fobj["pose"] = "listen"
+                    if fobj.get("emotion") == "shocked":
+                        fobj["emotion"] = "curious"
 
     item["figures"] = figs
     return item

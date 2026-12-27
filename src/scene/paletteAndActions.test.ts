@@ -334,13 +334,15 @@ test('Other-person speech & thoughts attribute to b with thought cloud on think 
   }
 });
 
-test('Canvas renderer draws all 4 girl silhouette views (front, left, right, back) and thought clouds without errors', () => {
+test('Canvas renderer draws all 4 girl silhouette views (front, left, right, back) and thought clouds without errors or outer black border', () => {
+  const ops: Array<{ op: string; strokeStyle?: string; globalCompositeOperation?: string }> = [];
   const makeMockCtx = () =>
     new Proxy(
       {
         canvas: { width: 1080, height: 1920 },
         fillStyle: '#07080c',
         strokeStyle: '#FFFFFF',
+        globalCompositeOperation: 'source-over',
         lineWidth: 1,
         lineCap: 'round',
         lineJoin: 'round',
@@ -348,6 +350,19 @@ test('Canvas renderer draws all 4 girl silhouette views (front, left, right, bac
         font: '400 24px sans-serif',
         textAlign: 'center',
         textBaseline: 'middle',
+        stroke() {
+          ops.push({
+            op: 'stroke',
+            strokeStyle: String((this as { strokeStyle?: string }).strokeStyle ?? ''),
+            globalCompositeOperation: String((this as { globalCompositeOperation?: string }).globalCompositeOperation ?? ''),
+          });
+        },
+        fill() {
+          ops.push({
+            op: 'fill',
+            globalCompositeOperation: String((this as { globalCompositeOperation?: string }).globalCompositeOperation ?? ''),
+          });
+        },
         createLinearGradient: () => ({ addColorStop: () => undefined }),
         createRadialGradient: () => ({ addColorStop: () => undefined }),
         measureText: (t: string) => ({ width: t.length * 14 }),
@@ -410,6 +425,11 @@ test('Canvas renderer draws all 4 girl silhouette views (front, left, right, bac
       );
       renderStageToCanvas(mockCtx, '9:16', tl, 8);
     }
+
+    assert.ok(
+      ops.some((o) => o.op === 'stroke' && o.globalCompositeOperation === 'destination-out'),
+      'Expected destination-out transparent cutout strokes on girl arms / back ponytail',
+    );
   } finally {
     if (prevDoc === undefined) {
       delete (globalThis as { document?: unknown }).document;
@@ -417,6 +437,38 @@ test('Canvas renderer draws all 4 girl silhouette views (front, left, right, bac
       (globalThis as { document?: unknown }).document = prevDoc;
     }
   }
+});
+
+test('their brain asks routes to person b as thought cloud, and 5-habits cues match script semantics', () => {
+  const brainBeats = splitScriptToBeats(
+    'Franklin asked a rival to lend him a rare book, and the man warmed up to him. One explanation: their brain asks, "Why am I helping this person?" and answers, "Maybe I like them."',
+  );
+  const brainBeat = brainBeats.find((b) => b.say.includes('their brain asks'));
+  assert.ok(brainBeat, 'Expected intact beat for "their brain asks"');
+  const bFig = brainBeat.figures.find((f) => f.who === 'b');
+  assert.ok(bFig, 'Expected figure b on "their brain asks"');
+  assert.equal(bFig.pose, 'think');
+  assert.equal(bFig.emotion, 'curious');
+  assert.notEqual(bFig.fx, 'sound_waves');
+  assert.equal(brainBeat.speechBubbles?.[0]?.who, 'b');
+  assert.equal(brainBeat.speechBubbles?.[0]?.style, 'thought');
+
+  const habits = splitScriptToBeats(
+    'Someone is deciding whether they like you. Here are five habits worth trying. You spill your coffee in a meeting. Your instinct is to panic. So send that message. Don\'t reject yourself on their behalf.',
+  );
+  const deciding = habits.find((b) => b.say.includes('deciding whether'));
+  assert.equal(deciding?.figures.find((f) => f.who === 'b')?.pose, 'think');
+
+  const worth = habits.find((b) => b.say.includes('worth trying'));
+  assert.notEqual(worth?.prop, 'money');
+
+  const sendMsg = habits.find((b) => b.say.includes('send that message'));
+  assert.equal(sendMsg?.figures.find((f) => f.who === 'a')?.pose, 'scroll_phone');
+  assert.equal(sendMsg?.prop, 'phone');
+
+  const noReject = habits.find((b) => b.say.includes('reject yourself'));
+  assert.notEqual(noReject?.figures.find((f) => f.who === 'a')?.pose, 'step_back');
+  assert.notEqual(noReject?.figures.find((f) => f.who === 'a')?.pose, 'cower_small');
 });
 
 
