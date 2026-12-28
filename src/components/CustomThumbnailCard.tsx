@@ -7,6 +7,8 @@ import {
   shortenThumbnailTitle,
   THUMBNAIL_ACCENTS,
   THUMBNAIL_VARIANTS,
+  ThumbnailArrowDirection,
+  ThumbnailSide,
   ThumbnailVariant,
 } from '@/scene/thumbnailGenerator';
 import {
@@ -52,10 +54,13 @@ export default function CustomThumbnailCard({
   const [pose, setPose] = useState<PoseName>(inferred.pose);
   const [emotion, setEmotion] = useState<BeatEmotion>(inferred.emotion);
   const [gender, setGender] = useState<FigureGender>(defaultGender ?? inferred.gender);
+  const [primarySide, setPrimarySide] = useState<ThumbnailSide>('left');
   const [showSecondPerson, setShowSecondPerson] = useState<boolean>(inferred.showSecondPerson);
   const [secondGender, setSecondGender] = useState<FigureGender>(defaultSecondGender ?? inferred.secondGender);
   const [secondPose, setSecondPose] = useState<PoseName>(inferred.secondPose);
   const [secondEmotion, setSecondEmotion] = useState<BeatEmotion>(inferred.secondEmotion);
+  const [secondSide, setSecondSide] = useState<ThumbnailSide>('right');
+  const [arrowDirection, setArrowDirection] = useState<ThumbnailArrowDirection>('auto');
   const [accentColor, setAccentColor] = useState<string>('#F4E34A');
   const [characterScale, setCharacterScale] = useState<number>(1);
   const [secondCharacterScale, setSecondCharacterScale] = useState<number>(1);
@@ -120,10 +125,13 @@ export default function CustomThumbnailCard({
         pose,
         emotion,
         gender,
+        primarySide,
         showSecondPerson,
         secondGender,
         secondPose,
         secondEmotion,
+        secondSide,
+        arrowDirection,
         accentColor,
         scriptHint: script,
         characterScale,
@@ -143,7 +151,7 @@ export default function CustomThumbnailCard({
       };
     }
     return undefined;
-  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, showSecondPerson, secondGender, secondPose, secondEmotion, accentColor, script, characterScale, secondCharacterScale]);
+  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, primarySide, showSecondPerson, secondGender, secondPose, secondEmotion, secondSide, arrowDirection, accentColor, script, characterScale, secondCharacterScale]);
 
   function handleDownloadPng() {
     const canvas = canvasRef.current;
@@ -171,10 +179,13 @@ export default function CustomThumbnailCard({
     setPose(inferred.pose);
     setEmotion(inferred.emotion);
     setGender(inferred.gender);
+    setPrimarySide('left');
     setShowSecondPerson(inferred.showSecondPerson);
     setSecondGender(inferred.secondGender);
     setSecondPose(inferred.secondPose);
     setSecondEmotion(inferred.secondEmotion);
+    setSecondSide('right');
+    setArrowDirection('auto');
     setAccentColor('#F4E34A');
     setCharacterScale(1);
     setSecondCharacterScale(1);
@@ -263,7 +274,13 @@ export default function CustomThumbnailCard({
               >
                 Korte tekst op thumbnail
               </label>
-              {(customTitle !== null || userTouchedStyle || characterScale !== 1 || secondCharacterScale !== 1) && (
+              {(customTitle !== null ||
+                userTouchedStyle ||
+                characterScale !== 1 ||
+                secondCharacterScale !== 1 ||
+                primarySide !== 'left' ||
+                secondSide !== 'right' ||
+                arrowDirection !== 'auto') && (
                 <button
                   type="button"
                   onClick={handleReset}
@@ -363,28 +380,56 @@ export default function CustomThumbnailCard({
                 </button>
               </div>
 
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                <span>Geel:</span>
-                <select
-                  aria-label="Geslacht hoofdpersoon"
-                  value={gender}
-                  onChange={(e) => {
-                    setUserTouchedStyle(true);
-                    setGender(e.target.value as FigureGender);
-                  }}
-                  className="min-h-[30px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] text-slate-900 dark:text-white"
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  <span>Geel:</span>
+                  <select
+                    aria-label="Geslacht hoofdpersoon"
+                    value={gender}
+                    onChange={(e) => {
+                      setUserTouchedStyle(true);
+                      setGender(e.target.value as FigureGender);
+                    }}
+                    className="min-h-[30px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] text-slate-900 dark:text-white"
+                  >
+                    <option value="boy">Jongen</option>
+                    <option value="girl">Meisje</option>
+                    <option value="neutral">Neutraal</option>
+                  </select>
+                </label>
+
+                <div
+                  className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5"
+                  role="group"
+                  aria-label="Positie gele hoofdpersoon"
                 >
-                  <option value="boy">Jongen</option>
-                  <option value="girl">Meisje</option>
-                  <option value="neutral">Neutraal</option>
-                </select>
-              </label>
+                  {(['left', 'right'] as const).map((side) => {
+                    const active = primarySide === side;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        data-testid={`primary-side-${side}`}
+                        aria-pressed={active}
+                        onClick={() => setPrimarySide(side)}
+                        className={`min-h-[26px] rounded-md px-2 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {side === 'left' ? 'Links' : 'Rechts'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {showSecondPerson && (
               <div
                 className={`grid gap-2 pt-1 border-t border-slate-200 dark:border-slate-700/70 ${
-                  compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'
+                  compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'
                 }`}
               >
                 <label className="block space-y-1">
@@ -405,6 +450,37 @@ export default function CustomThumbnailCard({
                     <option value="neutral">Neutraal</option>
                   </select>
                 </label>
+
+                <div className="space-y-1">
+                  <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Positie 2e persoon (wit)
+                  </span>
+                  <div
+                    className="grid grid-cols-2 gap-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 min-h-[34px]"
+                    role="group"
+                    aria-label="Positie witte bijpersoon"
+                  >
+                    {(['left', 'right'] as const).map((side) => {
+                      const active = secondSide === side;
+                      return (
+                        <button
+                          key={side}
+                          type="button"
+                          data-testid={`second-side-${side}`}
+                          aria-pressed={active}
+                          onClick={() => setSecondSide(side)}
+                          className={`rounded-lg px-2 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {side === 'left' ? 'Links' : 'Rechts'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
@@ -609,6 +685,44 @@ export default function CustomThumbnailCard({
                       }`}
                       style={{ backgroundColor: ac.hex }}
                     />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="col-span-2 space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Pijlrichting
+              </span>
+              <div
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+                role="group"
+                aria-label="Richting van de pijl"
+              >
+                {(
+                  [
+                    { id: 'auto', label: 'Automatisch' },
+                    { id: 'left_to_right', label: 'Naar rechts →' },
+                    { id: 'right_to_left', label: '← Naar links' },
+                    { id: 'none', label: 'Geen pijl' },
+                  ] as const
+                ).map((opt) => {
+                  const active = arrowDirection === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`arrow-dir-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => setArrowDirection(opt.id)}
+                      className={`min-h-[32px] rounded-xl border px-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
                   );
                 })}
               </div>

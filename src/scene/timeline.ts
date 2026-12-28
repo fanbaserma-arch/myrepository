@@ -5,6 +5,7 @@ import {
   ALLOWED_FIGURE_FX,
   ALLOWED_LIGHTINGS,
   ALLOWED_PROPS,
+  ALLOWED_ROOM_SETTINGS,
   ALLOWED_SCENIC_ACTIONS,
   BarrierState,
   Beat,
@@ -66,6 +67,13 @@ export function sanitizeScenicAction(action: unknown): ScenicAction | undefined 
     return action === 'none' ? undefined : (action as ScenicAction);
   }
   return undefined;
+}
+
+export function sanitizeRoomSetting(setting: unknown): RoomSetting {
+  if (typeof setting === 'string' && (ALLOWED_ROOM_SETTINGS as readonly string[]).includes(setting)) {
+    return setting as RoomSetting;
+  }
+  return 'none';
 }
 
 export function normalizeBeatTitle(raw: string): string {
@@ -130,6 +138,10 @@ const SAD_LONELY_RE = /\b(verdriet\w*|somber\w*|eenzaam\w*|alleen\s+voel\w*|hope
 const IN_LOVE_RE = /\b(verliefd|stapelverliefd|vlinders|hartjes|in\s+love|head\s+over\s+heels|crush|butterflies|smitten)\b/i;
 const HUG_RE = /\b(knuffel\w*|omhelz\w*|vasthouden|houdt? elkaar vast|troost\w*|hugs?|hugging|embrace\w*|hold(?:s|ing)? close)\b/i;
 const KISS_RE = /\b(kus\w*|zoen\w*|kiss(?:es|ed|ing)?)\b/i;
+const DOORWAY_FAST_WALK_RE = /\b(doorway\s+through|rush\s+(?:through|past)|hurry\s+through|fast\s+walk|quick\s+walk|door\s+door|deur\s+doorloop|rennen\s+door|doorloop\w*)\b/i;
+const KING_THRONE_RE = /\b(strong\s+feel\s+like\s+a\s+king|koning|throne|troon|stoel\s+van\s+een\s+koning|koninklijk|king'?s?\s+chair|royal|powerful\s+seat)\b/i;
+const PUT_ON_CROWN_RE = /\b(kroon\s+op\s*(?:zijn|haar|je|het)?\s*(?:hoofd)?|put\s+on\s+(?:a\s+)?crown|wears?\s+(?:a\s+)?crown|crowned)\b/i;
+
 const WALK_AND_PUNCH_RE = /\b((?:loopt?|lopen|stapt?|stappen|komt?|walk(?:s|ed|ing)?)\s+(?:naar|op|toward|up to).{0,24}(?:stoot|vuist|slaat|slaan|klap|punch|hit|strike)|punch(?:es|ed|ing)?\s+(?:in\s+the\s+face|him|her|someone)|stoot\s+in\s+(?:het\s+)?gezicht|klap\s+in\s+(?:het\s+)?gezicht)\b/i;
 const PUNCH_RE = /\b(op\s+de\s+vuist|vuist(?:en|slag)?|slaan|slaat|sloeg|sla\s+iemand|iemand\s+(?:een\s+(?:klap|stoot|dreun|tik|hoek)\s+gev\w*|slaan)|geef\w*\s+.*?\s+(?:klap|stoot|dreun)|klap\w*|stomp\w*|knok\w*|gevecht\w*|vecht(?:en|t)?|uithal(?:en|t)|haalt?\s+(?:\w+\s+){0,2}uit|uitgehaald|stoot|aanval\w*|knock[- ]?out|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|hit(?:s|ting)?\s+(?:him|her|someone|them)|brawl|fight(?:s|ing)?|strike)\b/i;
 const DOOR_SLAM_RE = /\b(deur.{0,28}(?:dicht(?:gooi\w*|slaat|slaan|smijt\w*|klap\w*|knal\w*|doen|doet)?|in\s+(?:zijn|haar|het)\s+gezicht)|(?:gooit?|gooi|smijt\w*|klapt?|knalt?|sluit|dichtgooi\w*|dichtslaat|dichtslaan|dichtsmijt\w*).{0,24}\bdeur\b|buitensluit\w*|slam(?:s|med|ming)?\s+(?:the\s+)?door|shut(?:s|ting)?\s+(?:the\s+)?door\s*(?:hard|in\s+(?:their|his|her)\s+face)?|slammed\s+shut)\b/i;
@@ -161,6 +173,9 @@ const OTHER_PERSON_WARM_RE = /\b(?:she|they|someone|somebody|the\s+other\s+perso
 const OTHER_PERSON_TALKING_RE = /\b(?:once|when|as|while|if)\s+(?:they|she|he|the\s+other\s+person|someone)\s*(?:'re|are|is)?\s*talking\b|\b(?:she|they|someone|somebody|the\s+other\s+person|the\s+girl|the\s+woman|zij|ze|de\s+ander|het\s+meisje)\s+(?:is\s+|are\s+|starts?\s+)?(?:talking|praten|aan\s+het\s+praten)\b/i;
 
 const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
+  walk_fast: [/\b(rush\s+through\s+doorways|rush\s+through|hurry\s+through|fast\s+walk|quick\s+walk|doorway|doorways|deur\s+doorloop|rennen\s+door)\b/i],
+  sit_throne: [KING_THRONE_RE],
+  wear_crown: [PUT_ON_CROWN_RE],
   litter_trash: [LITTER_TRASH_RE],
   scroll_phone: [PHONE_IGNORE_RE],
   cower_small: [PEOPLE_PLEASE_RE],
@@ -1049,6 +1064,9 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const isNl = false;
     const ranked = rankPosesForSentence(say);
 
+    const isFastWalk = DOORWAY_FAST_WALK_RE.test(say);
+    const isKingThrone = KING_THRONE_RE.test(say);
+    const isPutOnCrown = PUT_ON_CROWN_RE.test(say);
     const isAngryGroup = ANGRY_GROUP_RE.test(say);
     const isLitter = LITTER_TRASH_RE.test(say);
     const isNoControl = NO_SELF_CONTROL_RE.test(say);
@@ -1097,7 +1115,10 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
 
     let explicitMatched = true;
     let poseA: PoseName = ranked[0] ?? neutralCycle[idx % neutralCycle.length];
-    if (isLitter) poseA = 'litter_trash';
+    if (isFastWalk) poseA = 'walk_fast';
+    else if (isKingThrone) poseA = 'sit_throne';
+    else if (isPutOnCrown) poseA = 'wear_crown';
+    else if (isLitter) poseA = 'litter_trash';
     else if (isAngryGroup) poseA = 'shout';
     else if (isNoControl || WALK_AND_PUNCH_RE.test(say)) poseA = 'walk_and_punch';
     else if (PUNCH_RE.test(say)) poseA = 'punch';
@@ -1211,7 +1232,9 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (poseA === 'stop_hand' || poseA === 'shield_pose' || poseA === 'climb_stairs' || poseA === 'salute') emotionA = 'confident';
 
     let scenicAction: ScenicAction | undefined;
-    if (isAngryGroup) scenicAction = 'table_group';
+    if (isFastWalk) scenicAction = 'grand_doorway';
+    else if (isKingThrone || isPutOnCrown) scenicAction = 'throne_chair';
+    else if (isAngryGroup) scenicAction = 'table_group';
     else if (isLitter) scenicAction = 'trash_bin';
     else if (isManip) scenicAction = 'puppet_strings';
     else if (isPhoneIgnore) scenicAction = 'phone_glow';
@@ -1221,6 +1244,9 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
 
     const hasScenicScene =
       Boolean(scenicAction) ||
+      poseA === 'walk_fast' ||
+      poseA === 'sit_throne' ||
+      poseA === 'wear_crown' ||
       poseA === 'door_slam' ||
       poseA === 'open_door' ||
       poseA === 'climb_stairs' ||

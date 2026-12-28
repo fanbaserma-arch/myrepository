@@ -41,6 +41,7 @@ import {
   ALLOWED_LIGHTINGS,
   ALLOWED_POSES,
   ALLOWED_PROPS,
+  ALLOWED_ROOM_SETTINGS,
   ALLOWED_SCENIC_ACTIONS,
   Beat,
   BeatArrow,
@@ -60,6 +61,8 @@ import {
   PoseName,
   PROP_LABELS,
   RenderProgress,
+  ROOM_SETTING_LABELS,
+  RoomSetting,
   SCENIC_ACTION_LABELS,
   SceneLighting,
   ScenicAction,
@@ -2120,6 +2123,26 @@ export default function VideoEditor({
                           {ALLOWED_SCENIC_ACTIONS.map((sa) => (
                             <option key={sa} value={sa}>
                               {SCENIC_ACTION_LABELS[sa]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium text-slate-500">Ruimte / Omgeving</span>
+                        <select
+                          disabled={isWorkerActive}
+                          value={b.roomSetting ?? 'none'}
+                          onChange={(e) => {
+                            const nextRoom = e.target.value as RoomSetting;
+                            updateBeat(idx, { roomSetting: nextRoom === 'none' ? undefined : nextRoom });
+                          }}
+                          aria-label={`Ruimte beat ${idx + 1}`}
+                          className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-60"
+                        >
+                          {ALLOWED_ROOM_SETTINGS.map((rs) => (
+                            <option key={rs} value={rs}>
+                              {ROOM_SETTING_LABELS[rs]}
                             </option>
                           ))}
                         </select>

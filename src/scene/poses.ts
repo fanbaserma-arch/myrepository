@@ -1054,6 +1054,61 @@ function computeBasePoseGeometry(
         rightHand: 'fist',
       };
     }
+    case 'walk_fast': {
+      // Dynamic leaning forward stride rushing rapidly through doorways
+      const stride = Math.sin(beatFrame * 0.45) * 22;
+      const bob = Math.abs(Math.sin(beatFrame * 0.45)) * 8;
+      return {
+        torsoRotate: 18 + Math.sin(beatFrame * 0.22) * 3,
+        torsoDx: 14 + stride * 0.2,
+        torsoDy: breath * 0.4 - bob,
+        headDx: 12,
+        headDy: -4,
+        headRotate: 6,
+        eyeOffsetX: 6.0,
+        leftLeg: [-16, -114, -38 + stride, -11],
+        rightLeg: [16, -114, 42 - stride, -11],
+        leftArm: [-22, -196, -46 - stride * 0.5, -162, -62 - stride * 0.8, -132],
+        rightArm: [22, -196, 48 + stride * 0.5, -162, 72 + stride * 0.8, -132],
+        leftHand: 'swing',
+        rightHand: 'swing',
+      };
+    }
+    case 'sit_throne': {
+      // Powerful relaxed posture seated in a grand king's throne, legs crossed/relaxed, arm resting
+      const breathSit = Math.sin(beatFrame * 0.08) * 1.5;
+      return {
+        torsoRotate: -2,
+        torsoDy: 32 + breathSit,
+        headDy: -28 + breathSit * 0.5,
+        headRotate: -2,
+        eyeOffsetX: 4.0,
+        leftLeg: [-18, -48, -32, 0],
+        rightLeg: [18, -48, 12, -22], // crossed ankle on throne
+        leftArm: [-22, -136, -52, -104, -76, -72], // arm resting on throne armrest
+        rightArm: [22, -136, 46, -112, 64, -84],
+        leftHand: 'open',
+        rightHand: 'fist',
+      };
+    }
+    case 'wear_crown': {
+      // Majestic crowning gesture placing or adjusting crown on head with pride
+      const crownT = easeOut(Math.min(1, beatFrame / 14));
+      return {
+        torsoRotate: lerp(0, -4, crownT),
+        torsoDy: breath * 0.6 - 3,
+        headDy: headBreath - 2,
+        headRotate: lerp(0, -5, crownT),
+        eyeOffsetX: 5.0,
+        leftLeg: NEUTRAL_LEFT_LEG,
+        rightLeg: NEUTRAL_RIGHT_LEG,
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -34, -152, -28, -110], crownT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 32, -224, 4, -264], crownT),
+        outlineRightArm: true,
+        leftHand: 'neutral',
+        rightHand: 'open',
+      };
+    }
     case 'gossip_whisper': {
       // Leaning forward conspiratorially with hand cupped around mouth
       const jitter = Math.sin(beatFrame * 0.34) * 2.5;
@@ -1130,7 +1185,10 @@ export function poseShouldMirrorOnRight(pose: PoseName): boolean {
     pose === 'brag_tall' ||
     pose === 'gossip_whisper' ||
     pose === 'scared' ||
-    pose === 'smile'
+    pose === 'smile' ||
+    pose === 'walk_fast' ||
+    pose === 'sit_throne' ||
+    pose === 'wear_crown'
   );
 }
 

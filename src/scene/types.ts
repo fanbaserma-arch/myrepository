@@ -44,6 +44,9 @@ export const ALLOWED_POSES = [
   'slump_sad',
   'brag_tall',
   'gossip_whisper',
+  'walk_fast',
+  'sit_throne',
+  'wear_crown',
 ] as const;
 
 export const ALLOWED_EMOTIONS = [
@@ -95,6 +98,8 @@ export const ALLOWED_SCENIC_ACTIONS = [
   'pedestal',
   'gossip_arcs',
   'clock_giant',
+  'throne_chair',
+  'grand_doorway',
 ] as const;
 
 export const ALLOWED_PROPS = [
@@ -159,7 +164,18 @@ export type CharacterAccessory = 'yellow_scarf' | 'plain';
 export type FigureGender = 'neutral' | 'girl' | 'boy';
 export type BarrierState = 'none' | 'growing' | 'tall' | 'cracking' | 'breaking' | 'gone';
 export type ContrastTone = 'none' | 'wrong' | 'pause' | 'right';
-export type RoomSetting = 'none' | 'conversation_room';
+export const ALLOWED_ROOM_SETTINGS = [
+  'none',
+  'conversation_room',
+  'office_desk',
+  'kitchen',
+  'grand_doorway',
+  'throne_room',
+  'street_road',
+  'car_interior',
+] as const;
+
+export type RoomSetting = (typeof ALLOWED_ROOM_SETTINGS)[number];
 export type StoryStage = 'problem' | 'reaction' | 'turning_point' | 'new_behaviour' | 'result';
 export type HandShape = 'neutral' | 'fist' | 'open' | 'point';
 export type FigureWho = 'a' | 'b';
@@ -443,6 +459,17 @@ export const SCENIC_ACTION_LABELS: Record<ScenicAction, string> = {
   pedestal: 'Voetstuk / podium',
   gossip_arcs: 'Fluistergolven achter rug',
   clock_giant: 'Grote tikkende klok',
+};
+
+export const ROOM_SETTING_LABELS: Record<RoomSetting, string> = {
+  none: 'Standaard achtergrond',
+  conversation_room: 'Stijlvolle kamer met raam',
+  office_desk: 'Kantoor met bureau & pc',
+  kitchen: 'Keuken met aanrecht & tafel',
+  grand_doorway: 'Majestueuze deuropening',
+  throne_room: 'Koninklijke troonzaal',
+  street_road: 'Stedelijke straat & weg',
+  car_interior: 'Auto interieur & uitzicht',
 };
 
 export const LIGHTING_LABELS: Record<SceneLighting, string> = {

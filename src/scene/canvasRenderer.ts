@@ -2700,6 +2700,70 @@ export function drawScenicProp(ctx: CanvasRenderingContext2D, prop: ComputedScen
     ctx.beginPath();
     ctx.arc(0, 0, 8, 0, Math.PI * 2);
     ctx.fill();
+  } else if (prop.kind === 'throne_chair') {
+    // Grand king's throne with high royal backrest, plush dark upholstery, and golden crown emblem
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 6;
+    drawRoundedRectPath(ctx, -76, -310, 152, 310, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    // Royal gold trim accents around the throne backrest
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 4;
+    drawRoundedRectPath(ctx, -66, -300, 132, 290, 14);
+    ctx.stroke();
+
+    // High golden crown emblem carved at the very top of the throne
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.beginPath();
+    ctx.moveTo(-24, -310);
+    ctx.lineTo(-30, -342);
+    ctx.lineTo(-12, -326);
+    ctx.lineTo(0, -348);
+    ctx.lineTo(12, -326);
+    ctx.lineTo(30, -342);
+    ctx.lineTo(24, -310);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sturdy armrests
+    ctx.fillStyle = '#262626';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    drawRoundedRectPath(ctx, -94, -140, 36, 120, 10);
+    drawRoundedRectPath(ctx, 58, -140, 36, 120, 10);
+    ctx.fill();
+    ctx.stroke();
+  } else if (prop.kind === 'grand_doorway') {
+    // Majestic open doorway for walking fast through doorways
+    ctx.fillStyle = 'rgba(244, 227, 74, 0.22)';
+    drawRoundedRectPath(ctx, -90, -370, 180, 370, 16);
+    ctx.fill();
+
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 8;
+    drawRoundedRectPath(ctx, -90, -370, 180, 370, 16);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    drawRoundedRectPath(ctx, -78, -358, 156, 356, 10);
+    ctx.stroke();
+
+    // Bright yellow light rays streaming through doorway
+    const ray = ctx.createLinearGradient(0, -20, 0, 80);
+    ray.addColorStop(0, 'rgba(244, 227, 74, 0.35)');
+    ray.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    ctx.fillStyle = ray;
+    ctx.beginPath();
+    ctx.moveTo(-80, 0);
+    ctx.lineTo(80, 0);
+    ctx.lineTo(160, 75);
+    ctx.lineTo(-160, 75);
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -2815,78 +2879,173 @@ function drawRoomSetting(
   floorY: number,
   contrastTone: ContrastTone,
 ): void {
-  if (roomSetting !== 'conversation_room') return;
+  if (roomSetting === 'none') return;
   ctx.save();
 
-  // Subtle neutral floor ground plane extended well beyond viewport
-  const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.6);
-  floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
-  floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.90)');
-  ctx.fillStyle = floorGrad;
-  ctx.fillRect(-width * 0.6, floorY, width * 2.2, height * 1.1);
+  const accentColor = contrastTone === 'right' ? 'rgba(244, 227, 74, 0.45)' : 'rgba(255, 255, 255, 0.25)';
 
-  // Subtle wall baseboard line (strictly white/yellow)
-  ctx.strokeStyle =
-    contrastTone === 'wrong'
-      ? 'rgba(255, 255, 255, 0.32)'
-      : contrastTone === 'right'
-        ? 'rgba(244, 227, 74, 0.42)'
-        : 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(-width * 0.5, floorY);
-  ctx.lineTo(width * 1.5, floorY);
-  ctx.stroke();
+  if (roomSetting === 'office_desk') {
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.5);
+    floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+    floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.95)');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-width * 0.5, floorY, width * 2, height);
 
-  // Minimal left & right room wall framing panels
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.lineWidth = 3;
-  const wallTop = floorY - (height > width ? 700 : 480);
-  const padX = width * 0.07;
-  ctx.beginPath();
-  ctx.moveTo(padX, wallTop);
-  ctx.lineTo(padX, floorY);
-  ctx.moveTo(padX + 26, wallTop + 26);
-  ctx.lineTo(padX + 26, floorY);
-  ctx.moveTo(width - padX, wallTop);
-  ctx.lineTo(width - padX, floorY);
-  ctx.moveTo(width - padX - 26, wallTop + 26);
-  ctx.lineTo(width - padX - 26, floorY);
-  ctx.stroke();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, floorY);
+    ctx.lineTo(width, floorY);
+    ctx.stroke();
 
-  // Minimalist shared rug strip linking both characters (strictly white/yellow alpha)
-  ctx.fillStyle =
-    contrastTone === 'wrong'
-      ? 'rgba(255, 255, 255, 0.05)'
-      : contrastTone === 'right'
-        ? 'rgba(244, 227, 74, 0.10)'
-        : 'rgba(244, 227, 74, 0.06)';
-  ctx.beginPath();
-  ctx.ellipse(width * 0.5, floorY + 12, width * 0.36, height > width ? 20 : 16, 0, 0, Math.PI * 2);
-  ctx.fill();
+    // Bookshelf on wall
+    ctx.strokeRect(width * 0.08, floorY - 260, 150, 260);
+    ctx.beginPath();
+    ctx.moveTo(width * 0.08, floorY - 170); ctx.lineTo(width * 0.08 + 150, floorY - 170);
+    ctx.moveTo(width * 0.08, floorY - 85); ctx.lineTo(width * 0.08 + 150, floorY - 85);
+    ctx.stroke();
 
-  // Quiet background window silhouette centered high on the back wall
-  const winW = height > width ? 250 : 280;
-  const winH = height > width ? 210 : 170;
-  const winX = width * 0.5 - winW / 2;
-  const winY = floorY - (height > width ? 590 : 400);
-  ctx.fillStyle =
-    contrastTone === 'wrong'
-      ? 'rgba(0, 0, 0, 0.45)'
-      : contrastTone === 'right'
-        ? 'rgba(244, 227, 74, 0.12)'
-        : 'rgba(255, 255, 255, 0.06)';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-  ctx.lineWidth = 3;
-  drawRoundedRectPath(ctx, winX, winY, winW, winH, 6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(width * 0.5, winY);
-  ctx.lineTo(width * 0.5, winY + winH);
-  ctx.moveTo(winX, winY + winH * 0.5);
-  ctx.lineTo(winX + winW, winY + winH * 0.5);
-  ctx.stroke();
+    // Office Desk & computer monitor
+    const deskX = width * 0.58;
+    const deskY = floorY - 135;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(deskX - 110, deskY, 220, 135);
+    ctx.strokeRect(deskX - 110, deskY, 220, 135);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(deskX - 55, deskY - 95, 110, 80);
+    ctx.strokeRect(deskX - 55, deskY - 95, 110, 80);
+    ctx.fillRect(deskX - 10, deskY - 15, 20, 15);
+  } else if (roomSetting === 'kitchen') {
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.5);
+    floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+    floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.95)');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-width * 0.5, floorY, width * 2, height);
+
+    // Counter
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(width * 0.05, floorY - 140, 280, 140);
+    ctx.strokeRect(width * 0.05, floorY - 140, 280, 140);
+    ctx.strokeRect(width * 0.05, floorY - 300, 280, 100);
+    // Table
+    ctx.strokeRect(width * 0.62, floorY - 115, 200, 115);
+  } else if (roomSetting === 'grand_doorway') {
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.5);
+    floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
+    floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.95)');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-width * 0.5, floorY, width * 2, height);
+
+    const doorW = 240;
+    const doorH = 400;
+    const doorX = width * 0.5 - doorW / 2;
+    const doorY = floorY - doorH;
+
+    const beam = ctx.createRadialGradient(width * 0.5, floorY - doorH * 0.5, 20, width * 0.5, floorY, doorW * 1.6);
+    beam.addColorStop(0, 'rgba(244, 227, 74, 0.30)');
+    beam.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(doorX - 120, doorY, doorW + 240, doorH);
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(doorX, doorY, doorW, doorH);
+    ctx.beginPath();
+    ctx.moveTo(doorX, doorY);
+    ctx.lineTo(doorX - 60, doorY + 45);
+    ctx.lineTo(doorX - 60, doorY + doorH - 45);
+    ctx.lineTo(doorX, doorY + doorH);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(width * 0.5, doorY, doorW / 2, Math.PI, 0);
+    ctx.stroke();
+  } else if (roomSetting === 'throne_room') {
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.5);
+    floorGrad.addColorStop(0, 'rgba(244, 227, 74, 0.12)');
+    floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.95)');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-width * 0.5, floorY, width * 2, height);
+
+    ctx.fillStyle = 'rgba(244, 227, 74, 0.16)';
+    ctx.fillRect(width * 0.32, floorY, width * 0.36, height * 0.4);
+
+    const tX = width * 0.5;
+    const tY = floorY - 260;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.strokeStyle = '#F4E34A';
+    ctx.lineWidth = 3;
+    ctx.fillRect(tX - 80, tY, 160, 260);
+    ctx.strokeRect(tX - 80, tY, 160, 260);
+    ctx.beginPath();
+    ctx.moveTo(tX - 80, tY);
+    ctx.lineTo(tX, tY - 70);
+    ctx.lineTo(tX + 80, tY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (roomSetting === 'street_road') {
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+    skyGrad.addColorStop(0, 'rgba(7, 8, 12, 1)');
+    skyGrad.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, floorY);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.fillRect(width * 0.04, floorY - 300, 180, 300);
+    ctx.fillRect(width * 0.74, floorY - 360, 200, 360);
+
+    ctx.fillStyle = '#07080C';
+    ctx.beginPath();
+    ctx.moveTo(width * 0.15, floorY);
+    ctx.lineTo(width * 0.85, floorY);
+    ctx.lineTo(width * 0.96, floorY + height * 0.5);
+    ctx.lineTo(width * 0.04, floorY + height * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#F4E34A';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([20, 15]);
+    ctx.beginPath();
+    ctx.moveTo(width * 0.5, floorY);
+    ctx.lineTo(width * 0.5, floorY + height * 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (roomSetting === 'car_interior') {
+    ctx.fillStyle = 'rgba(7, 8, 12, 0.92)';
+    ctx.fillRect(0, floorY - 90, width, height - floorY + 90);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(width * 0.5, floorY + 45, 95, Math.PI, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeRect(width * 0.08, 30, width * 0.84, floorY - 130);
+  } else {
+    // conversation_room
+    const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.6);
+    floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+    floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.90)');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-width * 0.6, floorY, width * 2.2, height * 1.1);
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.5, floorY);
+    ctx.lineTo(width * 1.5, floorY);
+    ctx.stroke();
+
+    const winW = 300;
+    const winH = 190;
+    const winX = width * 0.5 - winW / 2;
+    const winY = floorY - 400;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 3;
+    drawRoundedRectPath(ctx, winX, winY, winW, winH, 6);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   ctx.restore();
 }

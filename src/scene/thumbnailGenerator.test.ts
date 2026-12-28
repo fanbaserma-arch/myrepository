@@ -333,3 +333,313 @@ test('renderCustomThumbnail scales primary and secondary characters cleanly acro
     }
   }
 });
+
+test('renderCustomThumbnail honors primarySide and secondSide across solo, swapped, and same-side layouts', () => {
+  interface PlacedFigure {
+    x: number;
+    isMain: boolean;
+  }
+
+  const makeCapturingCtx = () => {
+    const figures: PlacedFigure[] = [];
+    let lastTranslateX = 0;
+    const gradient = { addColorStop: () => undefined };
+    const ctx: Record<string, unknown> = {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '16px sans-serif',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      save: () => undefined,
+      restore: () => undefined,
+      beginPath: () => undefined,
+      closePath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      bezierCurveTo: () => undefined,
+      arc: () => undefined,
+      ellipse: () => undefined,
+      rect: () => undefined,
+      roundRect: () => undefined,
+      clip: () => undefined,
+      fill: () => undefined,
+      stroke: () => undefined,
+      fillRect: () => undefined,
+      strokeRect: () => undefined,
+      clearRect: () => undefined,
+      fillText: () => undefined,
+      drawImage: () => {
+        const sc = String(ctx.shadowColor);
+        if (sc.includes('244, 227, 74')) {
+          figures.push({ x: lastTranslateX, isMain: true });
+        } else if (sc.includes('255, 255, 255')) {
+          figures.push({ x: lastTranslateX, isMain: false });
+        }
+      },
+      translate: (x: number) => {
+        lastTranslateX = x;
+      },
+      rotate: () => undefined,
+      scale: () => undefined,
+      setLineDash: () => undefined,
+      measureText: (t: string) => ({ width: String(t).length * 24 }),
+      createRadialGradient: () => gradient,
+      createLinearGradient: () => gradient,
+      createPattern: () => ({}),
+    };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, figures };
+  };
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => {
+      const offscreen = makeCapturingCtx();
+      return { width: 0, height: 0, getContext: () => offscreen.ctx };
+    },
+  };
+
+  try {
+    const capture = (opts: Parameters<typeof renderCustomThumbnail>[1]) => {
+      const mock = makeCapturingCtx();
+      renderCustomThumbnail(mock.ctx, opts);
+      return mock.figures;
+    };
+
+    for (const format of ['9:16', '16:9'] as const) {
+      const width = format === '9:16' ? 1080 : 1920;
+
+      // Solo: yellow protagonist moves cleanly to left or right half across variants
+      for (const variant of ['spotlight', 'cinema', 'editorial', 'halo', 'poster', 'duel', 'split_vs'] as const) {
+        const leftFig = capture({
+          title: 'Test Titel',
+          format,
+          variant,
+          pose: 'point',
+          emotion: 'calm',
+          prop: 'lightbulb',
+          showSecondPerson: false,
+          primarySide: 'left',
+        });
+        const rightFig = capture({
+          title: 'Test Titel',
+          format,
+          variant,
+          pose: 'point',
+          emotion: 'calm',
+          prop: 'lightbulb',
+          showSecondPerson: false,
+          primarySide: 'right',
+        });
+        assert.equal(leftFig.length, 1, `expected 1 figure for solo ${variant} (${format})`);
+        assert.equal(rightFig.length, 1, `expected 1 figure for solo ${variant} (${format})`);
+        assert.ok(leftFig[0].x < width * 0.5, `solo primarySide=left on ${variant} (${format}) got x=${leftFig[0].x}`);
+        assert.ok(rightFig[0].x > width * 0.5, `solo primarySide=right on ${variant} (${format}) got x=${rightFig[0].x}`);
+      }
+
+      // Two persons swapped: yellow right + white left
+      for (const variant of ['duel', 'spotlight', 'halo', 'editorial'] as const) {
+        const swapped = capture({
+          title: 'Twee Personen',
+          format,
+          variant,
+          pose: 'explain',
+          secondPose: 'listen',
+          showSecondPerson: true,
+          primarySide: 'right',
+          secondSide: 'left',
+        });
+        const yellow = swapped.find((f) => f.isMain);
+        const white = swapped.find((f) => !f.isMain);
+        assert.ok(yellow && white, `expected both characters on ${variant} (${format})`);
+        assert.ok(yellow.x > width * 0.5, `swapped yellow should be on right (${yellow.x} vs ${width})`);
+        assert.ok(white.x < width * 0.5, `swapped white should be on left (${white.x} vs ${width})`);
+
+        // Both on the right side without overlapping
+        const bothRight = capture({
+          title: 'Beide Rechts',
+          format,
+          variant,
+          pose: 'explain',
+          secondPose: 'listen',
+          showSecondPerson: true,
+          primarySide: 'right',
+          secondSide: 'right',
+        });
+        const yR = bothRight.find((f) => f.isMain)!;
+        const wR = bothRight.find((f) => !f.isMain)!;
+        assert.ok(yR.x > width * 0.5 && wR.x > width * 0.5, `both right should stay in right half (${yR.x}, ${wR.x})`);
+        assert.ok(Math.abs(yR.x - wR.x) >= 80, `same-side figures must not overlap (${yR.x} vs ${wR.x})`);
+
+        // Both on the left side without overlapping
+        const bothLeft = capture({
+          title: 'Beide Links',
+          format,
+          variant,
+          pose: 'explain',
+          secondPose: 'listen',
+          showSecondPerson: true,
+          primarySide: 'left',
+          secondSide: 'left',
+        });
+        const yL = bothLeft.find((f) => f.isMain)!;
+        const wL = bothLeft.find((f) => !f.isMain)!;
+        assert.ok(yL.x < width * 0.5 && wL.x < width * 0.5, `both left should stay in left half (${yL.x}, ${wL.x})`);
+        assert.ok(Math.abs(yL.x - wL.x) >= 80, `same-side figures must not overlap (${yL.x} vs ${wL.x})`);
+      }
+    }
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
+
+test('renderCustomThumbnail honors arrowDirection (left_to_right, right_to_left, none, auto)', () => {
+  interface ArrowSpan {
+    startX: number;
+    endX: number;
+  }
+
+  const makeArrowCtx = (recordArrows: boolean) => {
+    const arrows: ArrowSpan[] = [];
+    let lastMoveX = 0;
+    let pendingQuad: ArrowSpan | null = null;
+    const gradient = { addColorStop: () => undefined };
+    const ctx: Record<string, unknown> = {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '16px sans-serif',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      save: () => undefined,
+      restore: () => undefined,
+      beginPath: () => {
+        pendingQuad = null;
+      },
+      closePath: () => undefined,
+      moveTo: (x: number) => {
+        lastMoveX = x;
+      },
+      lineTo: () => undefined,
+      quadraticCurveTo: (_cx: number, _cy: number, x: number) => {
+        pendingQuad = { startX: lastMoveX, endX: x };
+      },
+      bezierCurveTo: () => undefined,
+      arc: () => undefined,
+      ellipse: () => undefined,
+      rect: () => undefined,
+      roundRect: () => undefined,
+      clip: () => undefined,
+      fill: () => {
+        pendingQuad = null;
+      },
+      stroke: () => {
+        if (
+          recordArrows &&
+          pendingQuad &&
+          String(ctx.strokeStyle).toUpperCase() === '#F4E34A' &&
+          (Number(ctx.lineWidth) === 12 || Number(ctx.lineWidth) === 10)
+        ) {
+          arrows.push(pendingQuad);
+        }
+        pendingQuad = null;
+      },
+      fillRect: () => undefined,
+      strokeRect: () => undefined,
+      clearRect: () => undefined,
+      fillText: () => undefined,
+      drawImage: () => undefined,
+      translate: () => undefined,
+      rotate: () => undefined,
+      scale: () => undefined,
+      setLineDash: () => undefined,
+      measureText: (t: string) => ({ width: String(t).length * 24 }),
+      createRadialGradient: () => gradient,
+      createLinearGradient: () => gradient,
+      createPattern: () => ({}),
+    };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, arrows };
+  };
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => {
+      const offscreen = makeArrowCtx(false);
+      return { width: 0, height: 0, getContext: () => offscreen.ctx };
+    },
+  };
+
+  try {
+    const capture = (opts: Parameters<typeof renderCustomThumbnail>[1]) => {
+      const mock = makeArrowCtx(true);
+      renderCustomThumbnail(mock.ctx, opts);
+      return mock.arrows;
+    };
+
+    const ltrDuel = capture({
+      title: 'Pijl test',
+      format: '9:16',
+      variant: 'duel',
+      prop: 'none',
+      showSecondPerson: true,
+      arrowDirection: 'left_to_right',
+    });
+    assert.equal(ltrDuel.length, 1);
+    assert.ok(ltrDuel[0].endX > ltrDuel[0].startX, `expected left_to_right (${ltrDuel[0].startX} -> ${ltrDuel[0].endX})`);
+
+    const rtlDuel = capture({
+      title: 'Pijl test',
+      format: '9:16',
+      variant: 'duel',
+      prop: 'none',
+      showSecondPerson: true,
+      arrowDirection: 'right_to_left',
+    });
+    assert.equal(rtlDuel.length, 1);
+    assert.ok(rtlDuel[0].endX < rtlDuel[0].startX, `expected right_to_left (${rtlDuel[0].startX} -> ${rtlDuel[0].endX})`);
+
+    const noneDuel = capture({
+      title: 'Pijl test',
+      format: '9:16',
+      variant: 'duel',
+      prop: 'none',
+      showSecondPerson: true,
+      arrowDirection: 'none',
+    });
+    assert.equal(noneDuel.length, 0, 'arrowDirection=none should suppress arrow in duel');
+
+    const rtlSpotlightSolo = capture({
+      title: 'Solo pijl',
+      format: '16:9',
+      variant: 'spotlight',
+      prop: 'none',
+      showSecondPerson: false,
+      arrowDirection: 'right_to_left',
+    });
+    assert.equal(rtlSpotlightSolo.length, 1);
+    assert.ok(rtlSpotlightSolo[0].endX < rtlSpotlightSolo[0].startX);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
