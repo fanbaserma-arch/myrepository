@@ -4,6 +4,11 @@ import { defaultHandsForPose, getPoseGeometry, interpolatePoseGeometry } from '.
 import { computeStageFrame } from './stageLayout';
 import {
   buildSceneTimeline,
+  buildSeamlessLoopBridge,
+  extractQuotedTextForBubble,
+  isLoopBridgeLine,
+  splitIntoSentences,
+  splitScriptToBeats,
   validateFullStoryboard,
   validateSceneStoryboard,
   validateSilentStory,
@@ -42,7 +47,7 @@ test('buildUnspokenStandardPackage satisfies all Unspoken Standard constraints',
       `Duration ${pkg.estimatedDurationSec}s not in 20..26s`,
     );
     assert.ok(pkg.qualityCheck.hookWordCount <= 9, `Hook words ${pkg.qualityCheck.hookWordCount} > 9`);
-    assert.ok(pkg.qualityCheck.maxShotSec <= 2.5, `Max shot ${pkg.qualityCheck.maxShotSec}s > 2.5s`);
+    assert.ok(pkg.qualityCheck.maxShotSec <= 4.5, `Max shot ${pkg.qualityCheck.maxShotSec}s > 4.5s`);
     assert.equal(pkg.qualityCheck.blocked, false, `Unexpected blockers: ${pkg.qualityCheck.blockerReasons.join(', ')}`);
     assert.equal(pkg.qualityCheck.passedAll, true);
     assert.ok(pkg.researchCitation !== null, 'Expected established psychology citation');
@@ -373,3 +378,50 @@ test('validateFullStoryboard flags total duration outside 20-26s', () => {
   assert.ok(rep.summaryIssues.some((i) => i.includes('20-26s')));
 });
 
+test('1 sentence = 1 beat, preserves quotes for bubbles only, and creates seamless loop endings', () => {
+  const input =
+    "Why do people respect silence? Steadly say: 'Hold On, let me finish that thought' And notice how calm you feel, right away.";
+  const sentences = splitIntoSentences(input);
+  assert.equal(sentences.length, 2, `Expected 2 sentences (no mid-sentence split), got: ${JSON.stringify(sentences)}`);
+  assert.equal(sentences[0], 'Why do people respect silence?');
+  assert.ok(sentences[1].includes("Steadly say: 'Hold On, let me finish that thought'"));
+
+  const multi =
+    "Steadly say: 'Hold On, let me finish that thought.' And then breathe, slowly.";
+  const beats = splitScriptToBeats(multi);
+  assert.equal(beats.length, 2, `Expected 2 beats, got ${beats.length}: ${beats.map((b) => b.say).join(' | ')}`);
+  assert.equal(beats[0].speechBubbles?.[0]?.text, 'Hold On, let me finish that thought.');
+  assert.ok((beats[0].speechBubbles?.[0]?.text.length ?? 0) <= 40);
+  assert.equal(beats[1].speechBubbles ?? undefined, undefined);
+
+  const quotedBubble = extractQuotedTextForBubble("Steadly say: 'Hold On, let me finish that thought'");
+  assert.ok(quotedBubble);
+  assert.equal(quotedBubble.text, 'Hold On, let me finish that thought');
+  assert.ok(!/steadly/i.test(quotedBubble.text));
+
+  for (const lang of ['en', 'nl'] as const) {
+    const pkg = buildUnspokenStandardPackage({
+      topicOrTitle: lang === 'en' ? 'Why calm silence earns instant respect' : 'Waarom rustige stilte direct respect afdwingt',
+      language: lang,
+      lockedVoice: lang === 'en' ? 'en-US-AndrewNeural' : 'nl-NL-FennaNeural',
+      loopEndings: true,
+    });
+    assert.ok(pkg.beats.length >= 4);
+    for (let i = 0; i < pkg.beats.length - 1; i++) {
+      const say = pkg.beats[i].say.trim();
+      assert.match(say, /[.!?]["”'’]?$/, `Beat ${i} did not end with sentence punctuation: "${say}"`);
+      const bubble = pkg.beats[i].speechBubbles?.[0]?.text;
+      if (bubble) {
+        assert.ok(bubble.length <= 40, `Bubble exceeded 40 chars: ${bubble}`);
+        assert.doesNotMatch(bubble, /^(steadly|calmly|softly|firmly|zeg|say)\b.*:/i);
+      }
+    }
+    const last = pkg.beats[pkg.beats.length - 1];
+    assert.equal(last.loopEnding, true);
+    assert.doesNotMatch(last.say.trim(), /(\.\.\.|…|[.!?])$/, `Loop ending should stay open: "${last.say}"`);
+    assert.equal(isLoopBridgeLine(last.say), true);
+  }
+
+  assert.equal(buildSeamlessLoopBridge('Why do calm people win?', 'en'), 'And that is the exact reason');
+  assert.equal(buildSeamlessLoopBridge('Waarom werkt stilte zo goed?', 'nl'), 'En dat is precies de reden');
+});

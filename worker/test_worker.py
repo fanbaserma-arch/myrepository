@@ -803,7 +803,7 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertFalse(payload["quality_check"]["blocked"])
         self.assertTrue(55 <= payload["quality_check"]["word_count"] <= 70)
         self.assertTrue(20.0 <= payload["quality_check"]["estimated_seconds"] <= 26.0)
-        self.assertLessEqual(payload["quality_check"]["max_shot_sec"], 2.5)
+        self.assertLessEqual(payload["quality_check"]["max_shot_sec"], 4.5)
         self.assertGreater(payload["words_per_second"], 0)
         self.assertTrue(payload["audit"]["has_seamless_loop"])
         self.assertGreaterEqual(payload["audit"]["total_score"], 75)
@@ -1833,6 +1833,123 @@ class WorkerLogicTests(unittest.TestCase):
         )
         self.assertEqual(aligned["speechBubbles"][0]["text"], "Hold On, let me finish that thought")
 
+    def test_one_sentence_per_beat_quotes_and_seamless_loop(self) -> None:
+        import viral_engine
+
+        for lang, voice, topic in (
+            ("en", "en-US-AndrewNeural", "Why calm silence commands respect"),
+            ("nl", "nl-NL-FennaNeural", "Waarom rustige stilte direct respect afdwingt"),
+        ):
+            payload = viral_engine.build_viral_short_payload(
+                topic,
+                locked_voice=voice,
+                language=lang,
+                loop_endings=True,
+            )
+            beats = payload["beats"]
+            self.assertGreaterEqual(len(beats), 4)
+            # 1 zin = 1 beat: alle beats vóór de loop-brug eindigen op . / ! / ?
+            for idx, b in enumerate(beats[:-1]):
+                say = str(b.get("say") or "").strip()
+                self.assertRegex(say, r"[.!?][\"”'’]?$", f"Beat {idx} ({lang}) lijkt midden in zin geknipt: {say!r}")
+                bubbles = b.get("speechBubbles") or []
+                for bub in bubbles:
+                    btext = str(bub.get("text") or "")
+                    self.assertLessEqual(len(btext), worker.MAX_SPEECH_BUBBLE_CHARS)
+                    self.assertIsNone(re.search(r"^(steadly|calmly|softly|say|zeg)\b.*:", btext, re.IGNORECASE))
+            # Naadloze loop op de laatste beat (zonder punt of ...)
+            last = beats[-1]
+            self.assertTrue(last.get("loopEnding"))
+            self.assertNotRegex(str(last.get("say") or "").strip(), r"(\.\.\.|…|[.!?])$")
+            self.assertTrue(worker.is_loop_bridge_beat(last, beats[0], payload))
+
+        # Quotes & komma's splitsen nooit 1 zin in 2 beats
+        split = viral_engine._split_for_short_shots(
+            "Steadly say: 'Hold On, let me finish that thought.' And then breathe, slowly.",
+            "snel",
+        )
+        self.assertEqual(len(split), 2)
+        self.assertIn("Hold On, let me finish that thought.", split[0])
+
+        # Open loop TTS tekst krijgt geen punt erachter
+        open_txt = worker._prepare_expressive_tts_text(
+            "And that is why you should...",
+            "neutral",
+            allow_open_end=True,
+        )
+        self.assertEqual(open_txt, "And that is why you should")
+
+        # Co-articulatie plakt eerste 1-2 woorden van beat 1 achter laatste zin
+        synth, real_last, dummy = worker.prepare_loop_bridge_tts_text(
+            "And that is why you should",
+            "Stop chasing people who don't text back.",
+        )
+        self.assertEqual(real_last, "And that is why you should")
+        self.assertEqual(dummy, "stop chasing")
+        self.assertEqual(synth, "And that is why you should stop chasing.")
+
+        # Exact knippen vóór het eerste dummy-woord + dummy-woorden uit captions filteren
+        raw_bounds = [
+            {"text": "And", "offset": 0.00, "duration": 0.14},
+            {"text": "that", "offset": 0.15, "duration": 0.16},
+            {"text": "is", "offset": 0.32, "duration": 0.10},
+            {"text": "why", "offset": 0.43, "duration": 0.18},
+            {"text": "you", "offset": 0.62, "duration": 0.12},
+            {"text": "should", "offset": 0.75, "duration": 0.24},
+            {"text": "stop", "offset": 1.03, "duration": 0.22},
+            {"text": "chasing", "offset": 1.26, "duration": 0.30},
+        ]
+        cut_sec, real_bounds = worker.compute_loop_cut_sec(raw_bounds, "And that is why you should")
+        self.assertIsNotNone(cut_sec)
+        assert cut_sec is not None
+        self.assertGreaterEqual(cut_sec, 0.99)
+        self.assertLessEqual(cut_sec, 1.03)
+        self.assertEqual([b["text"] for b in real_bounds], ["And", "that", "is", "why", "you", "should"])
+
+        # Contraction-tokenisatie wordt ook netjes herkend
+        contraction_bounds = [
+            {"text": "So", "offset": 0.00, "duration": 0.14},
+            {"text": "don", "offset": 0.15, "duration": 0.12},
+            {"text": "'t", "offset": 0.27, "duration": 0.09},
+            {"text": "wait", "offset": 0.40, "duration": 0.22},
+        ]
+        cut_c, bounds_c = worker.compute_loop_cut_sec(contraction_bounds, "So don't")
+        self.assertIsNotNone(cut_c)
+        assert cut_c is not None
+        self.assertLessEqual(cut_c, 0.40)
+        self.assertEqual(len(bounds_c), 3)
+
+        # Veilige fallback wanneer dummy-woorden ontbreken
+        cut_none, bounds_none = worker.compute_loop_cut_sec(raw_bounds[:6], "And that is why you should")
+        self.assertIsNone(cut_none)
+        self.assertEqual(bounds_none, [])
+
+        # Controleer dat convert_beat_mp3_to_wav met cut_after_sec + trail_pad_sec=0.0 exact trimt
+        with tempfile.TemporaryDirectory(prefix="looptrim_") as tmp:
+            work = Path(tmp)
+            src_mp3 = work / "loop_src.mp3"
+            out_wav = work / "loop_out.wav"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=2.0",
+                    "-c:a", "libmp3lame", "-q:a", "4", str(src_mp3),
+                ],
+                check=True,
+            )
+            trim_lead = worker.convert_beat_mp3_to_wav(
+                src_mp3,
+                out_wav,
+                trim_silence=False,
+                cut_after_sec=1.0,
+                fade_out_sec=0.012,
+                trail_pad_sec=0.0,
+            )
+            self.assertEqual(trim_lead, 0.0)
+            actual_dur = worker.ffprobe_info(out_wav)["duration"]
+            self.assertAlmostEqual(actual_dur, 1.0, delta=0.06)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

@@ -251,6 +251,8 @@ export interface Beat {
   sectionCard?: SectionCard;
   /** When true, the user manually edited this beat and auto-choreography MUST NOT overwrite their choices */
   manualOverride?: boolean;
+  /** When true, voiceover synthesizes this beat with open-ended prosody flowing seamlessly into beat 1 */
+  loopEnding?: boolean;
 }
 
 export interface WhisperWord {

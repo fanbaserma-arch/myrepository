@@ -24,7 +24,7 @@ MIN_DURATION_SEC = 20.0
 MIN_SPOKEN_WORDS = 55
 MAX_SPOKEN_WORDS = 70
 MAX_HOOK_WORDS = 9
-MAX_SHOT_SEC = 2.5
+MAX_SHOT_SEC = 4.5
 MIN_LEARNING_LOOP_VIDEOS = 10
 
 _FILLER_OPENERS_RE = re.compile(
@@ -40,7 +40,7 @@ _HOOK_TRIGGER_RE = re.compile(
     re.IGNORECASE,
 )
 _LOOP_BRIDGE_RE = re.compile(
-    r"\b(daarom|precies daarom|en daarom|en dat is waarom|and that's why|which is why|dat is de reden|onthoud dus|the reason|zo zie je|and remember)\b",
+    r"\b(daarom|precies daarom|en daarom|en dat is|dat is de reden|de reden|onthoud dus|nu zie je|dat verklaart|that is the exact reason|why you should|explains the exact reason|shifts the moment|finally know|all starts when|and that's why|which is why|the reason|zo zie je|and remember)\b",
     re.IGNORECASE,
 )
 _TITLE_POWER_RE = re.compile(
@@ -140,7 +140,8 @@ def audit_short_retention(
         last
         and len(safe_beats) >= 3
         and (
-            _LOOP_BRIDGE_RE.search(str(last["say"]))
+            last.get("loopEnding") is True
+            or _LOOP_BRIDGE_RE.search(str(last["say"]))
             or str(last["say"]).strip().endswith("...")
             or str(last["say"]).strip().endswith("?")
         )
@@ -1038,22 +1039,109 @@ def generate_five_hooks(topic: str, theme: str, language: str, bp: Optional[Dict
     return hooks[:5]
 
 
-def _split_for_short_shots(text: str, tempo: str, max_words: int = 6) -> List[str]:
-    words = [w for w in str(text or "").strip().split() if w]
-    if not words:
+def _split_sentences_outside_quotes(text: str) -> List[str]:
+    """Splits strikt op zinseinden (. ! ? buiten quotes) — nooit midden in een zin of citaat."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not cleaned:
         return []
-    if len(words) <= max_words and estimate_beat_seconds(text, tempo) <= MAX_SHOT_SEC:
-        return [" ".join(words)]
-    num_chunks = max(2, math.ceil(len(words) / max_words))
-    base_size = len(words) // num_chunks
-    remainder = len(words) % num_chunks
     out: List[str] = []
-    idx = 0
-    for c_idx in range(num_chunks):
-        size = base_size + (1 if c_idx < remainder else 0)
-        out.append(" ".join(words[idx: idx + size]))
-        idx += size
+    quote_char: Optional[str] = None
+    cur: List[str] = []
+    n = len(cleaned)
+    for i, ch in enumerate(cleaned):
+        prev_ch = cleaned[i - 1] if i > 0 else ""
+        next_ch = cleaned[i + 1] if i + 1 < n else ""
+        is_dbl = ch in ('"', "“", "”")
+        is_sgl = ch in ("'", "‘", "’")
+        is_sgl_open = (
+            is_sgl
+            and quote_char is None
+            and (i == 0 or prev_ch in " \t:,—-([")
+            and bool(re.match(r"[A-Za-zÀ-ÿ0-9]", next_ch))
+        )
+        is_sgl_close = (
+            is_sgl
+            and quote_char == "single"
+            and not bool(re.match(r"[A-Za-zÀ-ÿ]", next_ch))
+        )
+        if is_dbl and quote_char != "single":
+            was_dbl = quote_char == "double"
+            quote_char = None if was_dbl else "double"
+            cur.append(ch)
+            if was_dbl and prev_ch in ".!?" and next_ch.isspace():
+                if not re.match(r"^[a-zà-ÿ]", cleaned[i + 1:].lstrip()):
+                    seg = "".join(cur).strip()
+                    if seg:
+                        out.append(seg)
+                    cur = []
+            continue
+        if is_sgl_open:
+            quote_char = "single"
+            cur.append(ch)
+            continue
+        if is_sgl_close:
+            quote_char = None
+            cur.append(ch)
+            if prev_ch in ".!?" and next_ch.isspace():
+                if not re.match(r"^[a-zà-ÿ]", cleaned[i + 1:].lstrip()):
+                    seg = "".join(cur).strip()
+                    if seg:
+                        out.append(seg)
+                    cur = []
+            continue
+        cur.append(ch)
+        if quote_char is None and ch in ".!?" and next_ch.isspace():
+            # Splits niet midden in een weglatingsteken ("...")
+            if ch == "." and (prev_ch == "." or next_ch == "."):
+                continue
+            seg = "".join(cur).strip()
+            if seg:
+                out.append(seg)
+            cur = []
+    tail = "".join(cur).strip()
+    if tail:
+        out.append(tail)
     return out
+
+
+def build_seamless_loop_bridge(first_sentence: str, lang: str) -> str:
+    clean_first = re.sub(r'^["“”\'‘’]+', "", str(first_sentence or "")).strip().lower()
+    first_word = re.sub(r"[^a-zà-ÿ'-]", "", (clean_first.split() or [""])[0])
+    if lang == "nl":
+        if first_word == "waarom":
+            return "En dat is precies de reden"
+        if first_word == "wat":
+            return "En nu zie je meteen"
+        if first_word == "hoe":
+            return "En precies daarom snap je"
+        if first_word == "stop":
+            return "En precies daarom zeg ik"
+        if first_word in ("nooit", "altijd"):
+            return "En precies daarom geldt"
+        if first_word in ("wanneer", "als", "zodra"):
+            return "En alles verandert meteen"
+        if first_word in ("de", "mensen"):
+            return "En precies daarom begrijp je"
+        return "En dat is de reden voor"
+    if first_word == "why":
+        return "And that is the exact reason"
+    if first_word == "what":
+        return "And now you finally know"
+    if first_word == "how":
+        return "And that is simply"
+    if first_word in ("stop", "never", "don't", "dont"):
+        return "And that is why you should"
+    if first_word in ("when", "if"):
+        return "And everything shifts the moment"
+    if first_word in ("most", "people"):
+        return "Which explains the exact reason"
+    return "And it all starts when"
+
+
+def _split_for_short_shots(text: str, tempo: str, max_words: int = 12) -> List[str]:
+    """Behoudt 1 volledige zin per beat (deelt nooit 1 zin op in 2 stukken)."""
+    _ = (tempo, max_words)
+    return _split_sentences_outside_quotes(text)
 
 
 def run_quality_check(
@@ -1165,52 +1253,53 @@ def build_viral_short_payload(
         # 1) Hook (0-2s, <=9w) 2) Open vraag (2-6s) 3) Veelgemaakte fout (6-12s)
         # 4) Beter alternatief + EXACT te gebruiken zin (12-20s) 5) Payoff die terugloopt (20-26s)
         exact_sentence = (
-            '"Let me sleep on this and tell you tomorrow."'
+            '"Let me sleep on this tonight."'
             if theme == "grenzen"
-            else '"Good hearing that—take your time tonight."'
+            else '"No rush, text me when free."'
             if theme == "liefde"
-            else '"Tell me plainly what you mean by that."'
+            else '"Tell me plainly what you mean."'
             if theme == "respect"
-            else '"One calm step tomorrow is enough tonight."'
+            else '"One calm step tomorrow is enough."'
             if theme == "rust"
-            else '"That sounds heavier than you expected today."'
+            else '"That sounds heavy, tell me more."'
         )
+        loop_bridge_en = build_seamless_loop_bridge(opener, "en") if loop_endings else "Calm always wins the room."
         theme_scripts_en = {
             "liefde": (
-                "Have you noticed people pull away when you try harder?",
-                "Most reply instantly and drop every boundary just to keep the vibe warm.",
-                f"Instead stay grounded, hold your evening pace, and send one calm line: {exact_sentence}",
-                "Warmth returns the moment pressure vanishes, which explains why...",
+                "Why do people pull away when you try harder?",
+                "Most reply instantly and drop every boundary right away.",
+                f"Hold your pace and send calmly: {exact_sentence}",
+                "Warmth returns once pressure vanishes.",
             ),
             "grenzen": (
-                "Why do we say yes right before resenting everyone involved?",
-                "Over-explaining fake excuses invites others to keep pushing past your line safely.",
-                f"Keep one clear boundary with relaxed warmth and simply say this exact sentence: {exact_sentence}",
-                "Good people respect calm walls fast, which proves why...",
+                "Why do we say yes and resent it later?",
+                "Fake excuses invite others to push past your line.",
+                f"Skip excuses and say calmly: {exact_sentence}",
+                "Good people respect calm boundaries fast.",
             ),
             "rust": (
-                "Why does your brain replay awkward moments right at midnight?",
-                "Fighting anxious thoughts out loud feeds your inner alarm even harder at night.",
-                f"Park one small step on paper before bed and tell yourself calmly: {exact_sentence}",
-                "Your nervous system settles fast once tomorrow is held, showing why...",
+                "Why does your brain replay mistakes at midnight?",
+                "Fighting anxious thoughts feeds your inner alarm harder.",
+                f"Park one step and tell yourself: {exact_sentence}",
+                "Your mind settles once tomorrow is held.",
             ),
             "respect": (
-                "Have you noticed louder voices rarely own a tense room?",
-                "Laughing off a sharp subtle jab teaches everyone your line is negotiable.",
-                f"Pause two seconds with steady eye contact and ask plainly: {exact_sentence}",
-                "Composure shifts the whole table back toward you, explaining why...",
+                "Why do louder voices rarely own the room?",
+                "Laughing off subtle jabs invites the next one fast.",
+                f"Pause two seconds and ask plainly: {exact_sentence}",
+                "Composure shifts the whole table toward you.",
             ),
             "signalen": (
-                "Why do polite smiles hide what people really mean right now?",
-                "Watching only faces misses tense feet pointing straight toward the doorway.",
-                f"Hold three calm seconds after talking and test one direct reflection: {exact_sentence}",
-                "True motives surface cleanly in silence, proving why...",
+                "Why do polite smiles hide what people mean?",
+                "Watching only faces misses tense feet pointing away.",
+                f"Wait three calm seconds and ask: {exact_sentence}",
+                "True motives surface cleanly in silence.",
             ),
             "gesprek": (
-                "Why do rapid fire questions turn good talks stiff in seconds?",
-                "Jumping straight to cold solutions makes the other person feel quietly unheard.",
-                f"Trade one warm observation before asking more by using this exact sentence: {exact_sentence}",
-                "People open up far deeper when heard first, explaining why...",
+                "Why do rapid questions turn talks stiff fast?",
+                "Cold solutions leave the other person quietly unheard.",
+                f"Share one warm line first: {exact_sentence}",
+                "People open up deeper when heard first.",
             ),
         }
         open_q, mistake, better_alt, payoff = theme_scripts_en.get(theme, theme_scripts_en["gesprek"])
@@ -1221,7 +1310,8 @@ def build_viral_short_payload(
             (open_q, "OPEN QUESTION"),
             (mistake, "COMMON MISTAKE"),
             (better_alt, "EXACT LINE"),
-            (payoff, "THE LOOP"),
+            (payoff, "THE PAYOFF"),
+            (loop_bridge_en, "THE LOOP" if loop_endings else "KEY TAKEAWAY"),
         ]
     else:
         if chosen_hook == "question_curiosity":
@@ -1232,52 +1322,53 @@ def build_viral_short_payload(
             opener_title = "STOP DEZE FOUT"
 
         exact_sentence = (
-            '"Ik kom hier morgen even rustig op terug."'
+            '"Ik kom hier morgen rustig op terug."'
             if theme == "grenzen"
-            else '"Klinkt goed, spreek je morgen rustig verder."'
+            else '"Geen haast, app me wanneer het lukt."'
             if theme == "liefde"
             else '"Wat bedoelde je daar precies mee?"'
             if theme == "respect"
             else '"Eén klein plan voor morgen is genoeg."'
             if theme == "rust"
-            else '"Dat klinkt eerlijk gezegd best zwaar vandaag."'
+            else '"Dat klinkt eerlijk gezegd best zwaar."'
         )
+        loop_bridge_nl = build_seamless_loop_bridge(opener, "nl") if loop_endings else "Rust wint altijd het gesprek."
         theme_scripts_nl = {
             "liefde": (
-                "Waarom trekt iemand weg zodra jij steeds sneller beschikbaar bent?",
-                "Steeds binnen twee tellen alles aanpassen maakt warmte vanzelfsprekend en gehaast.",
-                f"Houd je eigen ritme vast, glimlach ontspannen en stuur één rustige zin: {exact_sentence}",
-                "Nieuwsgierigheid keert meteen terug zonder duwen, precies waarom...",
+                "Waarom trekt iemand weg als jij harder rent?",
+                "Metéén alles aanpassen maakt warmte gehaast en gewoontjes.",
+                f"Houd je ritme en stuur kalm: {exact_sentence}",
+                "Nieuwsgierigheid keert meteen terug zonder duwen.",
             ),
             "grenzen": (
-                "Waarom zeg je toch ja terwijl alles in je nee schreeuwt?",
-                "Lange smoesjes verzinnen maakt jouw grens meteen onderhandelbaar voor de ander.",
-                f"Blijf vriendelijk, leg niets extra uit en gebruik deze exacte zin: {exact_sentence}",
-                "Mensen voelen direct waar jouw lijn ligt, precies waarom...",
+                "Waarom zeg je ja terwijl je nee voelt?",
+                "Lange smoesjes maken jouw grens meteen onderhandelbaar.",
+                f"Blijf vriendelijk en zeg rustig: {exact_sentence}",
+                "Mensen voelen direct waar jouw lijn ligt.",
             ),
             "rust": (
-                "Waarom speelt je brein juist laat in de nacht oude fouten af?",
-                "Vechten tegen piekergedachten zet je innerlijke stress-alarm alleen maar harder aan.",
-                f"Schrijf één taak op papier voor morgen en zeg rustig tegen jezelf: {exact_sentence}",
-                "Je hoofd komt tot rust zodra morgen vaststaat, precies waarom...",
+                "Waarom speelt je brein laat fouten opnieuw af?",
+                "Vechten tegen gedachten zet je stress-alarm harder aan.",
+                f"Schrijf één taak op en zeg: {exact_sentence}",
+                "Je hoofd komt meteen sneller tot rust.",
             ),
             "respect": (
-                "Waarom wekt de rustigste persoon aan tafel vaak het meeste respect?",
-                "Beleefd meelachen met een vervelende steek nodigt direct de volgende prik uit.",
-                f"Wacht twee tellen met rustig oogcontact en stel deze exacte vraag: {exact_sentence}",
-                "De hele spanning valt meteen stil aan tafel, precies waarom...",
+                "Waarom wekt de rustigste spreker het meeste respect?",
+                "Beleefd meelachen nodigt direct de volgende prik uit.",
+                f"Wacht twee tellen en vraag kalm: {exact_sentence}",
+                "De spanning valt meteen stil aan tafel.",
             ),
             "signalen": (
-                "Waarom liegt een beleefde glimlach vaak over wat iemand echt wil?",
-                "Wie alleen naar woorden kijkt mist dat voeten en adem al vertrokken zijn.",
-                f"Houd na je vraag drie tellen stilte en benoem kalm wat je ziet: {exact_sentence}",
-                "De echte reactie komt vanzelf boven in stilte, precies waarom...",
+                "Waarom liegt een beleefde glimlach zo vaak?",
+                "Alleen woorden horen mist wat het lichaam laat zien.",
+                f"Houd drie tellen stilte en vraag: {exact_sentence}",
+                "De echte reactie komt vanzelf boven.",
             ),
             "gesprek": (
-                "Waarom klapt een gesprek dicht zodra het op een verhoor lijkt?",
-                "Metéén slimme oplossingen geven laat iemands gevoel compleet links liggen.",
-                f"Deel eerst een korte reactie op hun gevoel met deze exacte zin: {exact_sentence}",
-                "Mensen openen zich meteen zodra jij echt luistert, precies waarom...",
+                "Waarom klapt een gesprek dicht bij veel vragen?",
+                "Metéén oplossingen geven laat het gevoel links liggen.",
+                f"Reageer eerst warm met deze zin: {exact_sentence}",
+                "Mensen openen zich zodra jij echt luistert.",
             ),
         }
         open_q, mistake, better_alt, payoff = theme_scripts_nl.get(theme, theme_scripts_nl["gesprek"])
@@ -1288,33 +1379,54 @@ def build_viral_short_payload(
             (open_q, "OPEN VRAAG"),
             (mistake, "DE VALKUIL"),
             (better_alt, "EXACTE ZIN"),
-            (payoff, "ONTHOUD DIT"),
+            (payoff, "HET RESULTAAT"),
+            (loop_bridge_nl, "NAADLOZE LOOP" if loop_endings else "ONTHOUD DIT"),
         ]
 
-    # Splitst elk van de 5 fases in snelle shots van <= 2.4s zodat max_shot_sec <= 2.5s altijd klopt
+    # 1 volledige zin = 1 beat (nooit 1 zin opknippen in 2 losse beats!)
     choreo = _THEME_CHOREOGRAPHY.get(theme, _THEME_CHOREOGRAPHY["gesprek"])
     shot_pairs: List[Tuple[str, str]] = []
     for st_idx, (seg_text, seg_title) in enumerate(stage_specs):
-        # Houd hook <= 9 woorden en splits elke fase > 2.5s naar strakke visuele wissels
         src_seg = _clamp_hook_words(seg_text, MAX_HOOK_WORDS) if st_idx == 0 else seg_text
-        sub = _split_for_short_shots(src_seg, "snel", max_words=6)
+        sub = _split_sentences_outside_quotes(src_seg)
         for p in sub:
             shot_pairs.append((p, seg_title))
 
-    # Zorg dat totaalwoordenaantal minimaal 55 woorden haalt voordat we de quality gate draaien
+    # Voeg complete korte zinnen toe (nooit halve zinnen!) tot minimaal 55 woorden
     pad_count = 0
     pad_phrases = (
-        ("That single shift lowers quiet resistance.", "Your tone stays steady without extra words.")
+        (
+            "That single shift lowers quiet resistance immediately.",
+            "Your tone stays steady without extra words.",
+            "Nobody feels pushed into defending themselves.",
+        )
         if resolved_lang == "en"
-        else ("Dat kleine verschil haalt direct spanning weg.", "Je toon blijft rustig zonder extra uitleg.")
+        else (
+            "Dat kleine verschil haalt direct spanning weg.",
+            "Je toon blijft rustig zonder extra uitleg.",
+            "Niemand voelt zich zo onder druk gezet.",
+        )
     )
-    while sum(len(p[0].split()) for p in shot_pairs) < MIN_SPOKEN_WORDS and pad_count < len(pad_phrases):
-        ins_pos = max(1, len(shot_pairs) - 1)
+    while (
+        (
+            sum(len(p[0].split()) for p in shot_pairs) < max(MIN_SPOKEN_WORDS, 59)
+            or sum(estimate_beat_seconds(p[0], "snel") for p in shot_pairs) < 20.5
+        )
+        and pad_count < len(pad_phrases)
+    ):
+        ins_pos = max(2, len(shot_pairs) - 2)
         pad_title = "QUIET CONTROL" if resolved_lang == "en" else "STILLE CONTROLE"
         shot_pairs.insert(ins_pos, (pad_phrases[pad_count], pad_title))
         pad_count += 1
 
-    # Bewaak 55–70 woorden & <= 26s door indien nodig shots licht te trimmen of 1 extra punchy detail toe te voegen
+    # Verwijder eventuele opvulzin als > 70 woorden — hak NOOIT midden in een zin!
+    pad_set = set(pad_phrases)
+    while sum(len(p[0].split()) for p in shot_pairs) > MAX_SPOKEN_WORDS:
+        drop_idx = next((i for i in range(len(shot_pairs) - 1, -1, -1) if shot_pairs[i][0] in pad_set), None)
+        if drop_idx is None:
+            break
+        shot_pairs.pop(drop_idx)
+
     def _assemble_beats(pairs: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
         out_beats: List[Dict[str, Any]] = []
         total_b = len(pairs)
@@ -1350,40 +1462,32 @@ def build_viral_short_payload(
                 for fobj in figs:
                     if not fobj.get("gender") or fobj.get("gender") == "neutral":
                         fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
-            out_beats.append({
+            beat_obj: Dict[str, Any] = {
                 "say": say_line,
                 "title": beat_title,
                 "prop": preset["prop"],
                 "lighting": "spotlight" if is_first else ("halo" if is_last else preset["lighting"]),
                 "figures": figs,
-            })
+            }
+            if is_last and loop_endings:
+                beat_obj["loopEnding"] = True
+            # Zet alleen de geciteerde woorden in het tekstwolkje (zonder aanloopzin!)
+            dlg_info = worker.detect_dialogue_info(beat_obj)
+            if dlg_info and dlg_info.get("text"):
+                b_style = "thought" if dlg_info.get("kind") == "thought" else "normal"
+                b_who = dlg_info["who"] if (dlg_info["who"] == "a" or len(figs) > 1) else "a"
+                beat_obj["speechBubbles"] = [{
+                    "who": b_who,
+                    "text": str(dlg_info["text"])[:worker.MAX_SPEECH_BUBBLE_CHARS],
+                    "style": b_style,
+                }]
+            out_beats.append(beat_obj)
         return worker.sanitize_beats(out_beats)
 
     clean_beats = _assemble_beats(shot_pairs)
     script_text = " ".join(b["say"] for b in clean_beats)
     research_citation = find_verified_research_source(f"{clean_topic} {script_text}", theme=theme)
     quality_check = run_quality_check(title, clean_beats, "snel", research_citation)
-
-    # Regenerate / trim loop als > 70w of > 26s of > 2.5s shot
-    for _attempt in range(3):
-        if not quality_check["blocked"]:
-            break
-        # Kort middelste shots licht in maar houd exacte zin + hook + loop intact
-        trimmed_pairs: List[Tuple[str, str]] = []
-        total_wc = sum(len(p[0].split()) for p in shot_pairs)
-        for idx, (txt, ttl) in enumerate(shot_pairs):
-            wds = txt.split()
-            if idx > 1 and idx < len(shot_pairs) - 1 and total_wc > MAX_SPOKEN_WORDS - 2 and len(wds) > 5:
-                drop_n = min(len(wds) - 4, total_wc - (MAX_SPOKEN_WORDS - 2))
-                wds = wds[: len(wds) - drop_n]
-                total_wc -= drop_n
-            elif len(wds) > 6:
-                wds = wds[:6]
-            trimmed_pairs.append((" ".join(wds), ttl))
-        shot_pairs = trimmed_pairs
-        clean_beats = _assemble_beats(shot_pairs)
-        script_text = " ".join(b["say"] for b in clean_beats)
-        quality_check = run_quality_check(title, clean_beats, "snel", research_citation)
 
     min_s = int(MIN_DURATION_SEC)
     max_s = int(MAX_DURATION_SEC)

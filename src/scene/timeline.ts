@@ -294,21 +294,51 @@ const SEMANTIC_INTENTS: IntentCue[] = [
 
 function splitOutsideQuotes(text: string, isBoundary: (ch: string, nextCh: string, prevCh: string) => boolean): string[] {
   const out: string[] = [];
-  let inQuotes = false;
+  let quoteChar: 'double' | 'single' | null = null;
   let cur = '';
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     const prevCh = i > 0 ? text[i - 1] : '';
     const nextCh = text[i + 1] ?? '';
-    if (ch === '"' || ch === '“' || ch === '”') {
-      const wasInQuotes = inQuotes;
-      inQuotes = !inQuotes;
+    const isDoubleQuote = ch === '"' || ch === '“' || ch === '”';
+    const isSingleQuote = ch === "'" || ch === '‘' || ch === '’';
+    const isSingleOpening =
+      isSingleQuote &&
+      quoteChar === null &&
+      (i === 0 || /[\s:,—\-([]/.test(prevCh)) &&
+      /[A-Za-zÀ-ÿ0-9]/.test(nextCh);
+    const isSingleClosing =
+      isSingleQuote &&
+      quoteChar === 'single' &&
+      !/[A-Za-zÀ-ÿ]/.test(nextCh);
+
+    if (isDoubleQuote && quoteChar !== 'single') {
+      const wasInQuotes = quoteChar === 'double';
+      quoteChar = wasInQuotes ? null : 'double';
       cur += ch;
       // Split cleanly after closing quote that terminates a sentence (e.g. `." ` or `?" `)
       if (wasInQuotes && (prevCh === '.' || prevCh === '!' || prevCh === '?') && /\s/.test(nextCh)) {
         const rest = text.slice(i + 1).trimStart();
-        const continuesSameSentence = /^(?:and|or|but|because|so|then|while|as|he|she|they|the|your|our|my|said|asked|replied)\b/i.test(rest) &&
-          !/^(?:And\s+suddenly|But\s+|Then\s+|Instead|In\s+studies|They\s+probably|He\s+was|She\s+was|The\s+evidence|You're|It\s+)/.test(rest);
+        const continuesSameSentence = /^[a-zà-ÿ]/.test(rest);
+        if (!continuesSameSentence) {
+          const trimmed = cur.replace(/\s+/g, ' ').trim();
+          if (trimmed) out.push(trimmed);
+          cur = '';
+        }
+      }
+      continue;
+    }
+    if (isSingleOpening) {
+      quoteChar = 'single';
+      cur += ch;
+      continue;
+    }
+    if (isSingleClosing) {
+      quoteChar = null;
+      cur += ch;
+      if ((prevCh === '.' || prevCh === '!' || prevCh === '?') && /\s/.test(nextCh)) {
+        const rest = text.slice(i + 1).trimStart();
+        const continuesSameSentence = /^[a-zà-ÿ]/.test(rest);
         if (!continuesSameSentence) {
           const trimmed = cur.replace(/\s+/g, ' ').trim();
           if (trimmed) out.push(trimmed);
@@ -318,7 +348,7 @@ function splitOutsideQuotes(text: string, isBoundary: (ch: string, nextCh: strin
       continue;
     }
     cur += ch;
-    if (!inQuotes && isBoundary(ch, nextCh, prevCh)) {
+    if (quoteChar === null && isBoundary(ch, nextCh, prevCh)) {
       const trimmed = cur.replace(/\s+/g, ' ').trim();
       if (trimmed) out.push(trimmed);
       cur = '';
@@ -329,7 +359,7 @@ function splitOutsideQuotes(text: string, isBoundary: (ch: string, nextCh: strin
   return out;
 }
 
-function splitIntoClauses(script: string): string[] {
+export function splitIntoSentences(script: string): string[] {
   const cleaned = script.replace(/\r\n/g, '\n').trim();
   if (!cleaned) return [];
 
@@ -337,41 +367,20 @@ function splitIntoClauses(script: string): string[] {
   const sentences: string[] = [];
   for (const para of paragraphs) {
     sentences.push(
-      ...splitOutsideQuotes(para, (ch, nextCh) => (ch === '.' || ch === '!' || ch === '?') && /\s/.test(nextCh)),
+      ...splitOutsideQuotes(para, (ch, nextCh, prevCh) => {
+        if (ch !== '.' && ch !== '!' && ch !== '?') return false;
+        // Do not split inside ellipsis ("...")
+        if (ch === '.' && (nextCh === '.' || prevCh === '.')) return false;
+        return /\s/.test(nextCh);
+      }),
     );
   }
+  return sentences.filter(Boolean);
+}
 
-  const clauses: string[] = [];
-  for (const s of sentences) {
-    const words = s.split(/\s+/);
-    const hasQuotes = /["“”]/.test(s);
-    if (words.length <= (hasQuotes ? 24 : 18)) {
-      clauses.push(s);
-      continue;
-    }
-    const parts = splitOutsideQuotes(s, (ch, nextCh) => (ch === ';' || ch === ':' || ch === '\u2014' || ch === ',') && /\s/.test(nextCh));
-    if (parts.length <= 1) {
-      clauses.push(s);
-      continue;
-    }
-    let acc = '';
-    for (const part of parts) {
-      if (!acc) {
-        acc = part;
-      } else if ((acc + ' ' + part).split(/\s+/).length <= 16) {
-        acc = `${acc} ${part}`;
-      } else {
-        if (acc.split(/\s+/).length >= 4) {
-          clauses.push(acc);
-          acc = part;
-        } else {
-          acc = `${acc} ${part}`;
-        }
-      }
-    }
-    if (acc) clauses.push(acc);
-  }
-  return clauses;
+function splitIntoClauses(script: string): string[] {
+  // 1 full sentence = 1 beat; a new beat only starts after . / ! / ? (outside quotes) or newline.
+  return splitIntoSentences(script);
 }
 
 const HEADLINE_START_CONJ = new Set([
@@ -602,6 +611,53 @@ function extractSpeakerQuoteCue(sentence: string): { who: 'a' | 'b'; text: strin
     return { who, text, kind: isThought ? 'thought' : 'speech' };
   }
   return null;
+}
+
+export function extractQuotedTextForBubble(sentence: string): { who: 'a' | 'b'; text: string; kind: 'speech' | 'thought' } | null {
+  const cue = extractSpeakerQuoteCue(sentence);
+  if (cue && cue.text) {
+    return { who: cue.who, text: cue.text.slice(0, MAX_SPEECH_BUBBLE_CHARS), kind: cue.kind };
+  }
+  const mFull = TL_FULL_QUOTE_RE.exec(String(sentence || '').trim());
+  if (mFull) {
+    return { who: 'a', text: mFull[1].trim().slice(0, MAX_SPEECH_BUBBLE_CHARS), kind: 'speech' };
+  }
+  return null;
+}
+
+export function buildSeamlessLoopBridge(firstSentence: string, lang: 'en' | 'nl'): string {
+  const cleanFirst = String(firstSentence || '')
+    .replace(/^["“”'‘’]+/, '')
+    .trim()
+    .toLowerCase();
+  const firstWord = (cleanFirst.split(/\s+/)[0] || '').replace(/[^a-zà-ÿ'-]/gi, '');
+  if (lang === 'nl') {
+    if (firstWord === 'waarom') return 'En dat is precies de reden';
+    if (firstWord === 'wat') return 'En nu zie je meteen';
+    if (firstWord === 'hoe') return 'En precies daarom snap je';
+    if (firstWord === 'stop') return 'En precies daarom zeg ik';
+    if (firstWord === 'nooit' || firstWord === 'altijd') return 'En precies daarom geldt';
+    if (firstWord === 'wanneer' || firstWord === 'als' || firstWord === 'zodra') return 'En alles verandert meteen';
+    if (firstWord === 'de' || firstWord === 'mensen') return 'En precies daarom begrijp je';
+    return 'En dat is de reden voor';
+  }
+  if (firstWord === 'why') return 'And that is the exact reason';
+  if (firstWord === 'what') return 'And now you finally know';
+  if (firstWord === 'how') return 'And that is simply';
+  if (firstWord === 'stop' || firstWord === 'never' || firstWord === "don't" || firstWord === 'dont') {
+    return 'And that is why you should';
+  }
+  if (firstWord === 'when' || firstWord === 'if') return 'And everything shifts the moment';
+  if (firstWord === 'most' || firstWord === 'people') return 'Which explains the exact reason';
+  return 'And it all starts when';
+}
+
+export function isLoopBridgeLine(lastSay: string): boolean {
+  const t = String(lastSay || '').trim();
+  if (!t) return false;
+  if (t.endsWith('...') || t.endsWith('…') || t.endsWith(',') || t.endsWith('—')) return true;
+  if (!/[.!?]$/.test(t)) return true;
+  return /\b(daarom|precies daarom|en dat is|de reden|dat verklaart|that is the exact reason|why you should|explains the exact reason|shifts the moment|finally know|all starts when|which is why|and that's why)\b/i.test(t);
 }
 
 // Broad expressive pose cycle for high visual variety across non-scenic narration beats
@@ -1655,6 +1711,9 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
       out.sectionCard = num
         ? { number: num, title: b.sectionCard.title.trim().slice(0, 90) }
         : { title: b.sectionCard.title.trim().slice(0, 90) };
+    }
+    if (b.loopEnding === true) {
+      out.loopEnding = true;
     }
     if (b.manualOverride === true) {
       out.manualOverride = true;

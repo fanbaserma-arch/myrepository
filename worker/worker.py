@@ -559,7 +559,7 @@ _QUOTE_RE = re.compile(r'["“”\']([^"“”\']{4,})["“”\']')
 _KNOWN_ACRONYMS = {"AI", "IQ", "TV", "USA", "EU", "UK", "CEO", "VIP", "PC", "ADHD", "OCD", "DM"}
 
 
-def _prepare_expressive_tts_text(say: str, mode: str) -> str:
+def _prepare_expressive_tts_text(say: str, mode: str, allow_open_end: bool = False) -> str:
     txt = re.sub(r"\s+", " ", say).strip()
     if not txt:
         return txt
@@ -577,10 +577,118 @@ def _prepare_expressive_tts_text(say: str, mode: str) -> str:
     if mode in ("shout", "emphatic"):
         # Laat directe quotes met een kleine aanlooppauze duidelijk uitkomen
         txt = re.sub(r'(?<!,)\s+(["“][^"”]{4,}["”])', r', \1', txt)
+    if allow_open_end:
+        # Laat een loop-brug bewust open zodat de intonatie niet omlaag valt
+        txt = re.sub(r"(?:\.{2,}|[….,!?;:—-]+)\s*$", "", txt).strip()
+        return txt
     # Zorg dat iedere zin schoon eindigt met leesteken zodat het laatste woord ("down") nooit wordt afgehakt
     if not re.search(r'[.!?…"\”]$', txt):
         txt += "."
     return txt
+
+
+_WORKER_LOOP_BRIDGE_RE = re.compile(
+    r"\b(daarom|precies daarom|en daarom|en dat is|dat is de reden|de reden|nu zie je|dat verklaart|that is the exact reason|why you should|explains the exact reason|shifts the moment|finally know|all starts when|which is why|and that's why)\b",
+    re.IGNORECASE,
+)
+
+
+def is_loop_bridge_beat(
+    last_beat: Dict[str, Any],
+    first_beat: Dict[str, Any],
+    video: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Bepaalt of de laatste zin naadloos moet overlopen in het eerste woord van beat 1."""
+    if not isinstance(last_beat, dict) or not isinstance(first_beat, dict):
+        return False
+    if isinstance(video, dict) and video.get("loop_endings") is False:
+        return False
+    if last_beat.get("loopEnding") is True:
+        return True
+    if isinstance(video, dict) and video.get("loop_endings") is True:
+        return True
+    raw_last = str(last_beat.get("say") or "").strip()
+    if not raw_last:
+        return False
+    if raw_last.endswith(("...", "…", ",", "—")):
+        return True
+    if not re.search(r"[.!?]$", raw_last):
+        return True
+    return bool(_WORKER_LOOP_BRIDGE_RE.search(raw_last))
+
+
+def extract_loop_continuation_words(first_say: str, count: int = 2) -> str:
+    """Pakt de eerste 1–2 gesproken woorden van beat 1 voor natuurlijke co-articulatie aan het einde."""
+    clean = re.sub(r"\[[^\[\]]{1,90}\]", "", str(first_say or ""))
+    clean = re.sub(r'^["“”\'‘’\s]+', "", clean).strip()
+    toks = [re.sub(r'^["“”\'‘’]+|["“”\'‘’.,!?;:…—-]+$', "", t) for t in clean.split()]
+    toks = [t for t in toks if re.search(r"[A-Za-zÀ-ÿ0-9]", t)]
+    if not toks:
+        return ""
+    picked: List[str] = []
+    for t in toks[: max(1, count)]:
+        if t == "I" or t in _KNOWN_ACRONYMS:
+            picked.append(t)
+        else:
+            picked.append(t.lower())
+    return " ".join(picked)
+
+
+def prepare_loop_bridge_tts_text(last_say: str, first_say: str) -> Tuple[str, str, str]:
+    """Geeft (synth_text_met_brug, schone_echte_laatste_zin, dummy_brugwoorden)."""
+    real_last = _prepare_expressive_tts_text(str(last_say or ""), "neutral", allow_open_end=True)
+    lead_words = extract_loop_continuation_words(first_say, count=2)
+    if not real_last or not lead_words:
+        return (real_last + "." if real_last and not re.search(r"[.!?]$", real_last) else real_last), real_last, ""
+    synth_text = f"{real_last} {lead_words}."
+    return synth_text, real_last, lead_words
+
+
+def compute_loop_cut_sec(
+    raw_bounds: List[Dict[str, Any]],
+    real_last_text: str,
+) -> Tuple[Optional[float], List[Dict[str, Any]]]:
+    """Vindt op de milliseconde waar de echte laatste zin eindigt (vóór de dummy loop-woorden)."""
+    expected_toks = [_norm_alnum_token(t) for t in str(real_last_text or "").split()]
+    expected_toks = [t for t in expected_toks if t]
+    valid_bounds = [b for b in (raw_bounds or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
+    if not expected_toks or len(valid_bounds) <= len(expected_toks):
+        return None, []
+
+    b_idx = 0
+    for exp_tok in expected_toks:
+        if b_idx >= len(valid_bounds):
+            return None, []
+        acc = ""
+        matched_any = False
+        while b_idx < len(valid_bounds):
+            cur_norm = _norm_alnum_token(str(valid_bounds[b_idx].get("text") or ""))
+            if not cur_norm:
+                b_idx += 1
+                continue
+            acc += cur_norm
+            b_idx += 1
+            matched_any = True
+            if acc == exp_tok or len(acc) >= len(exp_tok):
+                break
+        if not matched_any:
+            return None, []
+
+    # Er moet minstens 1 dummy-vervolgwoord na b_idx zitten om veilig te knippen
+    if b_idx <= 0 or b_idx >= len(valid_bounds):
+        return None, []
+
+    real_bounds = valid_bounds[:b_idx]
+    last_real = real_bounds[-1]
+    next_dummy = valid_bounds[b_idx]
+    last_real_end = float(last_real.get("offset") or 0.0) + max(0.06, float(last_real.get("duration") or 0.12))
+    dummy_start = float(next_dummy.get("offset") or last_real_end)
+    if dummy_start <= 0.05:
+        return None, []
+    # Knip altijd vóór het eerste dummy-woord zodat je dat dummy-woord NOOIT hoort
+    gap = max(0.0, dummy_start - last_real_end)
+    cut_sec = min(dummy_start, last_real_end + min(0.025, gap * 0.5))
+    return round(cut_sec, 4), real_bounds
 
 
 MAX_SPEECH_BUBBLE_CHARS = 40
@@ -1062,10 +1170,13 @@ def convert_beat_mp3_to_wav(
     wav_path: Path,
     af_filter: str = "",
     trim_silence: bool = True,
+    cut_after_sec: Optional[float] = None,
+    fade_out_sec: float = 0.0,
+    trail_pad_sec: float = 0.090,
 ) -> float:
     """Trimt UITSLUITEND aanloop- en uitloopstilte op exact 1 sample (0.0227ms).
-    Interne pauzes binnen de zin worden NOOIT verwijderd, zodat elk WordBoundary-woord
-    tot op de milliseconde exact gelijk blijft lopen met de audio."""
+    Bij een naadloze loop wordt exact geknipt vóór de dummy-vervolgwoorden (cut_after_sec),
+    met een micro-fade (fade_out_sec) en zonder dode eindstilte (trail_pad_sec=0)."""
     import array
     import wave
 
@@ -1089,13 +1200,27 @@ def convert_beat_mp3_to_wav(
                         tail_idx = i
                         break
                 trim_lead = lead_idx / float(sample_rate)
+                if cut_after_sec is not None:
+                    cut_sample = max(lead_idx + 1, min(len(samples) - 1, int(round(cut_after_sec * sample_rate))))
+                    tail_idx = min(tail_idx, cut_sample)
                 trimmed = array.array("h", samples[lead_idx : tail_idx + 1])
             else:
                 trimmed = array.array("h", samples)
-            # Kleine ademruimte (90ms) aan het einde zodat slotwoorden zoals 'down' nooit worden afgekapt
-            trimmed.extend(array.array("h", [0] * int(0.090 * sample_rate)))
         else:
-            trimmed = samples
+            if cut_after_sec is not None:
+                cut_sample = max(1, min(len(samples), int(round(cut_after_sec * sample_rate))))
+                trimmed = array.array("h", samples[:cut_sample])
+            else:
+                trimmed = array.array("h", samples)
+        if fade_out_sec > 0 and len(trimmed) > 8:
+            fade_n = min(len(trimmed), max(4, int(round(fade_out_sec * sample_rate))))
+            start_fade = len(trimmed) - fade_n
+            for fi in range(fade_n):
+                gain = 1.0 - (fi + 1) / float(fade_n)
+                trimmed[start_fade + fi] = int(round(trimmed[start_fade + fi] * gain))
+        # Kleine ademruimte (90ms) voor gewone beats; 0ms voor naadloze loop-eindes
+        if trail_pad_sec > 0 and (trim_silence or cut_after_sec is not None):
+            trimmed.extend(array.array("h", [0] * int(round(trail_pad_sec * sample_rate))))
 
         raw_wav = wav_path if not af_filter else wav_path.with_suffix(".raw.wav")
         with wave.open(str(raw_wav), "wb") as wf:
@@ -1118,7 +1243,8 @@ def convert_beat_mp3_to_wav(
     filters: List[str] = []
     if trim_silence:
         filters.append(SILENCE_TRIM_FILTER)
-        filters.append("apad=pad_dur=0.09")
+        if trail_pad_sec > 0:
+            filters.append(f"apad=pad_dur={trail_pad_sec:.3f}")
     if af_filter:
         filters.append(af_filter)
     if filters:
@@ -1735,6 +1861,8 @@ def sanitize_beats(
             if sc_num:
                 sc_obj["number"] = sc_num
             item["sectionCard"] = sc_obj
+        if b.get("loopEnding") is True:
+            item["loopEnding"] = True
         if is_manual:
             item["manualOverride"] = True
             out.append(item)
@@ -2032,6 +2160,16 @@ def step_voicing(video: Dict[str, Any]) -> None:
         concat_parts: List[Path] = []
         beat_durations: List[float] = []
 
+        spoken_indices = [i for i, b in enumerate(beats) if not isinstance(b.get("sectionCard"), dict) and str(b.get("say") or "").strip()]
+        first_spoken_idx = spoken_indices[0] if len(spoken_indices) >= 2 else None
+        last_spoken_idx = spoken_indices[-1] if len(spoken_indices) >= 2 else None
+        loop_active = bool(
+            first_spoken_idx is not None
+            and last_spoken_idx is not None
+            and is_loop_bridge_beat(beats[last_spoken_idx], beats[first_spoken_idx], video)
+        )
+        loop_meta: Optional[Dict[str, Any]] = None
+
         tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
         beat_segments_map: Dict[int, List[Dict[str, Any]]] = {}
         narrator_count = 0
@@ -2040,8 +2178,16 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 continue
             segs = split_beat_tts_segments(b, voice)
             beat_segments_map[idx] = segs
+            is_loop_target = loop_active and idx == last_spoken_idx and len(segs) == 1
             if len(segs) == 1:
                 seg0 = segs[0]
+                synth_text = seg0["text"]
+                if is_loop_target:
+                    l_synth, l_real, l_lead = prepare_loop_bridge_tts_text(b.get("say") or "", beats[first_spoken_idx].get("say") or "")
+                    if l_lead:
+                        synth_text = l_synth
+                        loop_meta = {"idx": idx, "real_text": l_real, "lead": l_lead, "voice": seg0["voice"], "pitch": seg0["pitch"], "rate": profiles[idx]["rate"]}
+                        print(f"[Worker] Naadloze loop actief op beat {idx + 1}: co-articulatie richting '{l_lead}'.", flush=True)
                 if seg0["is_char"]:
                     print(
                         f"[Worker] Beat {idx + 1} (personage '{seg0['who']}'): stemwissel -> {seg0['voice']} (pitch={seg0['pitch']}) + tekstwolkje.",
@@ -2052,7 +2198,7 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 tts_jobs.append((
                     idx * 1000,
                     seg0["voice"],
-                    seg0["text"],
+                    synth_text,
                     profiles[idx]["rate"],
                     seg0["pitch"],
                     "+0%",
@@ -2100,9 +2246,30 @@ def step_voicing(video: Dict[str, Any]) -> None:
                 beat_trim_leads.append(0.0)
             else:
                 mp3_p = work / f"beat_{idx:03d}.mp3"
-                trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
-                beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
-                bounds_map[idx] = raw_bounds_map.get(idx * 1000, [])
+                raw_b = raw_bounds_map.get(idx * 1000, [])
+                if loop_meta and idx == loop_meta["idx"]:
+                    cut_sec, real_b = compute_loop_cut_sec(raw_b, loop_meta["real_text"])
+                    if cut_sec is not None:
+                        trim_lead = convert_beat_mp3_to_wav(
+                            mp3_p, wav_p, "", cut_after_sec=cut_sec, fade_out_sec=0.012, trail_pad_sec=0.0,
+                        )
+                        bounds_map[idx] = real_b
+                    else:
+                        # Veilige fallback: spreek alleen de echte laatste zin in zonder dummy-woorden
+                        fb_mp3 = work / f"beat_{idx:03d}_loopfb.mp3"
+                        fb_bounds_map = asyncio.run(_tts_batch_async([(
+                            idx * 1000, loop_meta["voice"], loop_meta["real_text"],
+                            loop_meta["rate"], loop_meta["pitch"], "+0%", fb_mp3,
+                        )], concurrency=1))
+                        trim_lead = convert_beat_mp3_to_wav(
+                            fb_mp3, wav_p, "", fade_out_sec=0.012, trail_pad_sec=0.0,
+                        )
+                        bounds_map[idx] = fb_bounds_map.get(idx * 1000, [])
+                    beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
+                else:
+                    trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+                    beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
+                    bounds_map[idx] = raw_b
             info = ffprobe_info(wav_p)
             speech_dur = info["duration"]
             if speech_dur <= 0:
@@ -2328,7 +2495,10 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
                 sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
 
         final_mp4 = work / "final.mp4"
-        mix_final_video(rendered_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path)
+        beats_for_loop = sanitize_beats(video.get("beats"))
+        spoken_b = [b for b in beats_for_loop if not isinstance(b.get("sectionCard"), dict) and str(b.get("say") or "").strip()]
+        is_loop = len(spoken_b) >= 2 and is_loop_bridge_beat(spoken_b[-1], spoken_b[0], video)
+        mix_final_video(rendered_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop)
 
         final_bytes = final_mp4.read_bytes()
         final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")
@@ -2434,6 +2604,7 @@ def mix_final_video(
     work: Path,
     bgm_path: Optional[Path] = None,
     sfx_path: Optional[Path] = None,
+    seamless_loop: bool = False,
 ) -> None:
     """Normaliseert stem (-16 LUFS), subtiele muziek (-27 LUFS) en optionele zachte SFX vóór amix en brandt ASS-ondertiteling in."""
     vo_dur = max(0.5, ffprobe_info(vo_wav)["duration"])
@@ -2458,8 +2629,8 @@ def mix_final_video(
 
     if use_music and bgm_path is not None:
         bgm_norm = work / "music_norm.wav"
-        fade_in_d = min(0.9, vo_dur * 0.25)
-        fade_out_d = min(1.2, vo_dur * 0.30)
+        fade_in_d = 0.03 if seamless_loop else min(0.9, vo_dur * 0.25)
+        fade_out_d = 0.03 if seamless_loop else min(1.2, vo_dur * 0.30)
         fade_out_st = max(fade_in_d + 0.05, vo_dur - fade_out_d)
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -2568,7 +2739,10 @@ def step_final_mix(video: Dict[str, Any]) -> None:
                 sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
 
         final_mp4 = work / "final.mp4"
-        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path)
+        beats_for_loop = sanitize_beats(video.get("beats"))
+        spoken_b = [b for b in beats_for_loop if not isinstance(b.get("sectionCard"), dict) and str(b.get("say") or "").strip()]
+        is_loop = len(spoken_b) >= 2 and is_loop_bridge_beat(spoken_b[-1], spoken_b[0], video)
+        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop)
 
         final_bytes = final_mp4.read_bytes()
         final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")

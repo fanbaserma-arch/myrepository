@@ -12,10 +12,13 @@ import {
 } from './psychologyEngine';
 import { shortenThumbnailTitle } from './thumbnailGenerator';
 import {
+  buildSeamlessLoopBridge,
   estimateBeatSeconds,
+  extractQuotedTextForBubble,
   normalizeBeatTitle,
   sanitizeBeats,
   SilentStoryCheckResult,
+  splitIntoSentences,
   StoryboardValidationReport,
   validateFullStoryboard,
   validateSilentStory,
@@ -837,153 +840,128 @@ interface UnspokenTemplate {
 const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
   liefde: {
     questionLine: 'Why does pulling closer after cold replies backfire?',
-    mistakePart1: 'Most people panic right away.',
-    mistakePart2: 'They send double texts hoping for warmth.',
-    shiftLead: 'Stay calm and send one clear message:',
-    exactSentence: '"No rush, ping me when your week clears up."',
+    mistakePart1: 'Most people panic and send double texts.',
+    mistakePart2: 'That anxious energy pushes real warmth away.',
+    shiftLead: 'Stay calm and send one message:',
+    exactSentence: '"No rush, text me when free."',
     payoffPart1: 'Real respect returns without chasing them.',
-    payoffLoop: 'Which brings us straight back to',
+    payoffLoop: 'And that is why you should',
     researchKeywords: ['chase', 'text', 'attraction'],
   },
   gesprek: {
     questionLine: 'What turns polite small talk dead so fast?',
-    mistakePart1: 'Most people fire rapid questions.',
-    mistakePart2: 'It feels like a stressful job interview.',
-    shiftLead: 'Drop the next question and say:',
-    exactSentence: '"You look like you had an eventful morning."',
+    mistakePart1: 'Most people fire rapid questions nonstop.',
+    mistakePart2: 'It feels like a cold job interview.',
+    shiftLead: 'Drop the question and say:',
+    exactSentence: '"Looks like you had a wild morning."',
     payoffPart1: 'Their guard drops right away.',
-    payoffLoop: 'Which solves the exact reason',
+    payoffLoop: 'And now you finally know',
     researchKeywords: ['talk', 'listen', 'conversation'],
   },
   respect: {
-    questionLine: 'Why do people talk right over gentle speakers?',
+    questionLine: 'Why do people talk over gentle speakers?',
     mistakePart1: 'Most people rush faster and smile awkwardly.',
     mistakePart2: 'Hurrying makes your words sound uncertain.',
-    shiftLead: 'Hold calm eye contact and say steadily:',
+    shiftLead: 'Hold eye contact and say steadily:',
     exactSentence: '"Hold on, let me finish that thought."',
     payoffPart1: 'The whole room pauses to listen.',
-    payoffLoop: 'And that brings us back to',
+    payoffLoop: 'And that is the exact reason',
     researchKeywords: ['respect', 'calm', 'voice'],
   },
   grenzen: {
-    questionLine: 'Why do long apologies invite people to push harder?',
+    questionLine: 'Why do long apologies invite harder pressure?',
     mistakePart1: 'Most people invent three soft excuses.',
     mistakePart2: 'Too many reasons sound completely negotiable.',
     shiftLead: 'Skip every excuse and say calmly:',
     exactSentence: '"I cannot make that work this week."',
     payoffPart1: 'Guilt fades the instant you stand firm.',
-    payoffLoop: 'Which explains cleanly',
+    payoffLoop: 'And that is the exact reason',
     researchKeywords: ['boundary', 'say no', 'excuse'],
   },
   rust: {
-    questionLine: 'Why does fighting anxious thoughts make nights louder?',
+    questionLine: 'Why does fighting anxious thoughts get louder?',
     mistakePart1: 'Most people argue with every thought.',
-    mistakePart2: 'Forcing calm keeps your alarm system running.',
+    mistakePart2: 'Forcing calm keeps your alarm running.',
     shiftLead: 'Exhale slowly and label it plainly:',
-    exactSentence: '"My brain is running worst-case guesses right now."',
+    exactSentence: '"My brain is guessing the worst again."',
     payoffPart1: 'Tension settles when you name it.',
-    payoffLoop: 'Which finally answers',
+    payoffLoop: 'And that is the exact reason',
     researchKeywords: ['overthink', 'night', 'calm'],
   },
   signalen: {
-    questionLine: 'What happens the second you stop filling silence?',
+    questionLine: 'What happens when you stop filling silence?',
     mistakePart1: 'Most people rush to fill pauses.',
     mistakePart2: 'Nervous chatter hides what they really feel.',
-    shiftLead: 'Count three calm seconds and gently ask:',
+    shiftLead: 'Wait three calm seconds and ask:',
     exactSentence: '"Take a second, what feels off there?"',
     payoffPart1: 'Honest intent surfaces without forcing anything.',
-    payoffLoop: 'And that reveals',
+    payoffLoop: 'And now you finally know',
     researchKeywords: ['silence', 'pause', 'body language'],
   },
 };
 
 const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
   liefde: {
-    questionLine: 'Waarom werkt harder trekken bij afstand altijd averechts?',
+    questionLine: 'Waarom werkt harder trekken bij afstand averechts?',
     mistakePart1: 'De meeste mensen raken direct onrustig.',
-    mistakePart2: 'Ze sturen drie appjes achter elkaar voor zekerheid.',
+    mistakePart2: 'Drie appjes sturen haalt alle spanning weg.',
     shiftLead: 'Blijf kalm en stuur precies dit:',
-    exactSentence: '"Geen haast, app me maar als het rustiger is."',
+    exactSentence: '"Geen haast, app me wanneer het lukt."',
     payoffPart1: 'Spanning herstelt zonder dat jij smeekt.',
-    payoffLoop: 'Precies daarom geldt de vraag',
+    payoffLoop: 'En dat is precies de reden',
     researchKeywords: ['chase', 'text', 'attraction'],
   },
   gesprek: {
     questionLine: 'Wat maakt beleefde praatjes zo snel doodsaai?',
     mistakePart1: 'De meeste mensen stapelen snelle vragen.',
     mistakePart2: 'Dat voelt al snel als een kruisverhoor.',
-    shiftLead: 'Sla de vraag over en zeg luchtig:',
-    exactSentence: '"Jij ziet eruit alsof je drukke uren had."',
+    shiftLead: 'Sla de vraag over en zeg:',
+    exactSentence: '"Jij hebt zeker drukke uren gehad."',
     payoffPart1: 'De ander opent zich vanzelf meteen.',
-    payoffLoop: 'En dat verklaart meteen',
+    payoffLoop: 'En nu zie je meteen',
     researchKeywords: ['talk', 'listen', 'conversation'],
   },
   respect: {
-    questionLine: 'Waarom praten mensen dwars door zachte sprekers heen?',
-    mistakePart1: 'De meeste mensen gaan sneller en zachter praten.',
+    questionLine: 'Waarom praten mensen door zachte sprekers heen?',
+    mistakePart1: 'De meeste mensen gaan sneller praten.',
     mistakePart2: 'Haast maakt elke goede zin meteen lichter.',
     shiftLead: 'Kijk rustig op en zeg helder:',
     exactSentence: '"Wacht even, ik maak mijn punt af."',
     payoffPart1: 'De hele tafel valt rustig stil.',
-    payoffLoop: 'Precies daarom draait alles om',
+    payoffLoop: 'En dat is precies de reden',
     researchKeywords: ['respect', 'calm', 'voice'],
   },
   grenzen: {
-    questionLine: 'Waarom nodigen lange smoesjes uit tot nog meer druk?',
+    questionLine: 'Waarom geven lange smoesjes nog meer druk?',
     mistakePart1: 'De meeste mensen verzinnen zachte excuses.',
     mistakePart2: 'Te veel uitleg klinkt direct onderhandelbaar.',
     shiftLead: 'Sla smoesjes over en zeg rustig:',
     exactSentence: '"Dat lukt mij deze week echt niet."',
     payoffPart1: 'Druk zakt zodra jij helder blijft.',
-    payoffLoop: 'En dat verklaart direct',
+    payoffLoop: 'En dat is precies de reden',
     researchKeywords: ['boundary', 'say no', 'excuse'],
   },
   rust: {
-    questionLine: 'Waarom maakt vechten tegen gedachten de nacht alleen luider?',
+    questionLine: 'Waarom maakt vechten tegen gedachten het luider?',
     mistakePart1: 'De meeste mensen discussiëren in hun hoofd.',
     mistakePart2: 'Dat houdt jouw alarmsysteem juist wakker.',
     shiftLead: 'Adem rustig uit en benoem nuchter:',
-    exactSentence: '"Mijn brein draait nu alleen maar rampscenario’s."',
+    exactSentence: '"Mijn brein maakt het nu te groot."',
     payoffPart1: 'Onrust daalt zodra je het benoemt.',
-    payoffLoop: 'Precies daarom blijft de vraag',
+    payoffLoop: 'En dat is precies de reden',
     researchKeywords: ['overthink', 'night', 'calm'],
   },
   signalen: {
-    questionLine: 'Wat gebeurt er zodra jij geen stiltes opvult?',
+    questionLine: 'Wat gebeurt er als je stiltes laat?',
     mistakePart1: 'De meeste mensen praten spanning meteen weg.',
-    mistakePart2: 'Haastig gepraat verbergt wat iemand echt bedoelt.',
-    shiftLead: 'Tel rustig drie seconden en vraag kalm:',
+    mistakePart2: 'Haast verbergt wat iemand echt bedoelt.',
+    shiftLead: 'Tel drie seconden en vraag kalm:',
     exactSentence: '"Neem even tijd, wat wringt er precies?"',
     payoffPart1: 'De echte bedoeling komt kalm boven.',
-    payoffLoop: 'En dat laat meteen zien',
+    payoffLoop: 'En nu zie je meteen',
     researchKeywords: ['silence', 'pause', 'body language'],
   },
 };
-
-function chunkShotTexts(
-  text: string,
-  tempo: VideoTempo,
-  maxShotSec = 2.4,
-): string[] {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-  if (words.length === 0) return [];
-  const maxWordsPerShot = 6;
-  if (words.length <= maxWordsPerShot && estimateBeatSeconds(words.join(' '), tempo) <= maxShotSec) {
-    return [words.join(' ')];
-  }
-  const numChunks = Math.max(2, Math.ceil(words.length / maxWordsPerShot));
-  const baseSize = Math.floor(words.length / numChunks);
-  const remainder = words.length % numChunks;
-  const out: string[] = [];
-  let cursor = 0;
-  for (let c = 0; c < numChunks; c++) {
-    const size = baseSize + (c < remainder ? 1 : 0);
-    const slice = words.slice(cursor, cursor + size).join(' ');
-    if (slice) out.push(slice);
-    cursor += size;
-  }
-  return out;
-}
 
 function buildChoreographyStep(
   theme: PsychologyThemeId,
@@ -1161,15 +1139,15 @@ export function runQualityCheckChecklist(params: {
     },
     {
       key: 'max_shot',
-      label: 'Visuele wissel (elke shot ≤ 2.5s)',
-      passed: maxShotSec > 0 && maxShotSec <= 2.5,
-      blocking: maxShotSec > 2.5 || maxShotSec === 0,
+      label: 'Visuele wissel (1 zin per beat ≤ 4.5s)',
+      passed: maxShotSec > 0 && maxShotSec <= 4.5,
+      blocking: maxShotSec > 4.5 || maxShotSec === 0,
       actual: `${maxShotSec.toFixed(1)}s max`,
-      target: '1.5–2.5s per shot',
+      target: '1 zin per beat (≤ 4.5s)',
       detail:
-        maxShotSec > 2.5
-          ? `Shot duurt ${maxShotSec.toFixed(1)}s (> 2.5s): splits op voor visuele verandering.`
-          : 'Elke visual wisselt binnen 2.5s van pose, zoom of scène.',
+        maxShotSec > 4.5
+          ? `Zin duurt ${maxShotSec.toFixed(1)}s (> 4.5s): schrijf deze zin korter in plaats van hem op te knippen.`
+          : 'Elke zin vormt één natuurlijke beat zonder onderbreking.',
     },
     {
       key: 'no_fluff',
@@ -1230,12 +1208,14 @@ export function buildUnspokenStandardPackage(params: {
   blueprint?: QuestionHookBlueprint;
   themeOverride?: PsychologyThemeId;
   researchNotes?: string[];
+  loopEndings?: boolean;
 }): UnspokenStandardPackage {
   const rawTitle = params.topicOrTitle.replace(/\s+/g, ' ').trim() || 'Quiet authority under pressure';
   const theme: PsychologyThemeId =
     params.themeOverride ?? params.blueprint?.theme ?? classifyPsychologyTheme(rawTitle);
   const lang: 'en' | 'nl' =
     params.language ?? (params.lockedVoice.startsWith('en-') ? 'en' : 'nl');
+  const useLoopEnding = params.loopEndings !== false;
 
   const hookCandidates = generateFiveHooks({
     topic: rawTitle,
@@ -1250,90 +1230,88 @@ export function buildUnspokenStandardPackage(params: {
   const researchCitation =
     findVerifiedResearchSource(`${rawTitle} ${tpl.researchKeywords.join(' ')}`, theme);
 
-  // Build & enforce 55-70 words, 20-26s, hook <= 9 words, and every shot <= 2.5s via regenerate loop.
+  // Build 1 full sentence per beat, enforce 55-70 words & 20-26s, hook <= 9 words, quote-only bubbles, and seamless loop ending.
   let chosenHook = hookCandidates[0];
   let beats: Beat[] = [];
   let qualityCheck: QualityCheckResult | null = null;
 
   for (let attempt = 0; attempt < hookCandidates.length; attempt++) {
     const candidate = hookCandidates[attempt];
-    const loopWords = tpl.payoffLoop.split(/\s+/).filter(Boolean);
-    const hookTail = candidate.hook
-      .replace(/^[A-Za-zÀ-ÿ]+\s+/, '')
-      .replace(/[?.!]+$/, '')
-      .toLowerCase();
-    const fullLoopLine =
-      attempt >= 3
-        ? `${tpl.payoffLoop} ${hookTail.split(' ').slice(0, 4).join(' ')}...`
-        : `${tpl.payoffLoop} ${hookTail.split(' ').slice(0, 5).join(' ')}...`;
+    const loopLine = useLoopEnding
+      ? buildSeamlessLoopBridge(candidate.hook, lang)
+      : (lang === 'nl' ? 'Rust wint altijd het gesprek.' : 'Calm always wins the room.');
 
     const sections: Array<{
       section: 'hook' | 'question' | 'mistake' | 'alternative' | 'payoff';
       beatTitle: string;
-      text: string;
+      sentences: string[];
     }> = [
-      { section: 'hook', beatTitle: candidate.beatTitle, text: candidate.hook },
+      { section: 'hook', beatTitle: candidate.beatTitle, sentences: [clampWordsMax(candidate.hook, 9)] },
       {
         section: 'question',
         beatTitle: lang === 'nl' ? 'DE VRAAG' : 'OPEN QUESTION',
-        text: params.blueprint?.question && lang === 'nl'
-          ? clampWordsMax(params.blueprint.question, 11)
-          : tpl.questionLine,
+        sentences: [
+          params.blueprint?.question && lang === 'nl'
+            ? clampWordsMax(params.blueprint.question, 11)
+            : tpl.questionLine,
+        ],
       },
       {
         section: 'mistake',
         beatTitle: lang === 'nl' ? 'VEELGEMAAKTE FOUT' : 'COMMON MISTAKE',
-        text: `${tpl.mistakePart1} ${tpl.mistakePart2}`,
+        sentences: [tpl.mistakePart1, tpl.mistakePart2],
       },
       {
         section: 'alternative',
         beatTitle: lang === 'nl' ? 'WAT WEL WERKT' : 'USE THIS LINE',
-        text: `${tpl.shiftLead} ${tpl.exactSentence}`,
+        sentences: [`${tpl.shiftLead} ${tpl.exactSentence}`],
       },
       {
         section: 'payoff',
         beatTitle: lang === 'nl' ? 'HET RESULTAAT' : 'THE PAYOFF',
-        text: `${tpl.payoffPart1} ${fullLoopLine}`,
+        sentences: [tpl.payoffPart1, loopLine],
       },
     ];
 
-    // Check total word budget and normalize into 55..70 words cleanly.
-    const fillerBridgeEn = 'Quiet timing changes everything.';
-    const fillerBridgeNl = 'Rustige timing verandert het hele moment.';
-    let rawJoined = sections.map((s) => s.text).join(' ');
-    let wc = countSpokenWords(rawJoined);
+    // Pad with complete short sentences (never fragments!) if under 55 words
+    const extraSentences = lang === 'nl'
+      ? [
+          'Rustige timing verandert meteen het hele moment.',
+          'Zo blijft de spanning precies aan jouw kant.',
+          'Niemand voelt zich dan onder druk gezet.',
+        ]
+      : [
+          'Quiet timing changes the whole moment immediately.',
+          'Notice how fast the tension drops.',
+          'Nobody feels pushed into defending themselves.',
+        ];
+    let extraIdx = 0;
+    let wc = countSpokenWords(sections.flatMap((s) => s.sentences).join(' '));
+    while (wc < 55 && extraIdx < extraSentences.length) {
+      sections[2].sentences.push(extraSentences[extraIdx]);
+      extraIdx++;
+      wc = countSpokenWords(sections.flatMap((s) => s.sentences).join(' '));
+    }
 
-    if (wc < 55) {
-      sections[2].text = `${sections[2].text} ${lang === 'nl' ? fillerBridgeNl : fillerBridgeEn}`;
-      rawJoined = sections.map((s) => s.text).join(' ');
-      wc = countSpokenWords(rawJoined);
-    }
-    if (wc < 55) {
-      sections[4].text = `${sections[4].text} ${lang === 'nl' ? 'Het verschil begint direct.' : 'Notice how fast everything shifts.'}`;
-      rawJoined = sections.map((s) => s.text).join(' ');
-      wc = countSpokenWords(rawJoined);
-    }
-    if (wc > 70) {
-      const trimExcess = wc - 67;
-      const pWords = sections[4].text.split(/\s+/).filter(Boolean);
-      const keepLoop = loopWords.length + 3;
-      const trimmedCount = Math.max(keepLoop, pWords.length - trimExcess);
-      sections[4].text = `${pWords.slice(0, trimmedCount).join(' ').replace(/[.,!?]+$/, '')}...`;
+    // Drop optional filler sentences cleanly if > 70 words (never chop inside a sentence!)
+    while (wc > 70 && sections[2].sentences.length > 2) {
+      sections[2].sentences.pop();
+      wc = countSpokenWords(sections.flatMap((s) => s.sentences).join(' '));
     }
 
     const builtBeats: Beat[] = [];
     let stepCursor = 0;
     for (const sec of sections) {
-      const chunks =
-        sec.section === 'hook'
-          ? [clampWordsMax(sec.text, 9)]
-          : chunkShotTexts(sec.text, tempo, 2.35);
-      for (let ci = 0; ci < chunks.length; ci++) {
-        const chunkText = chunks[ci];
-        if (!chunkText) continue;
+      // Split strictly on sentence boundaries (. ! ? outside quotes) — never mid-sentence!
+      const sentenceList = sec.sentences.flatMap((s) =>
+        sec.section === 'hook' ? [clampWordsMax(s, 9)] : splitIntoSentences(s),
+      );
+      for (let ci = 0; ci < sentenceList.length; ci++) {
+        const sentenceText = sentenceList[ci].trim();
+        if (!sentenceText) continue;
         const choreo = buildChoreographyStep(theme, stepCursor, sec.section);
-        const mentionsOthers = /\b(people|they|them|their|others|someone|he|she|her|him|room|mensen|ander|anderen|iemand|zij|ze|hij)\b/i.test(chunkText);
-        const isRomanticPack = theme === 'liefde' || /\b(like\s+you|make\s+.*\s+like|leuk\s+vind|liken|liefde|love|crush|flirt|dating|girl|meisje|attract|knuffel|hug)\b/i.test(`${rawTitle} ${chunkText}`);
+        const mentionsOthers = /\b(people|they|them|their|others|someone|he|she|her|him|room|mensen|ander|anderen|iemand|zij|ze|hij)\b/i.test(sentenceText);
+        const isRomanticPack = theme === 'liefde' || /\b(like\s+you|make\s+.*\s+like|leuk\s+vind|liken|liefde|love|crush|flirt|dating|girl|meisje|attract|knuffel|hug)\b/i.test(`${rawTitle} ${sentenceText}`);
         const figs: BeatFigure[] = choreo.figures.map((f) => ({
           ...f,
           isMain: f.who === 'a',
@@ -1352,33 +1330,53 @@ export function buildUnspokenStandardPackage(params: {
             ...(isRomanticPack ? { gender: 'girl' as const } : {}),
           });
         }
-        const isSpokenExact = sec.section === 'alternative' && /["“”]/.test(chunkText);
-        if (isSpokenExact) {
-          figs[0].pose = 'talk';
-          figs[0].emotion = 'confident';
-          figs[0].fx = 'sound_waves';
-          if (figs[1]) {
-            figs[1].pose = 'listen';
+        // Only put quoted words inside speech bubble — NEVER the narrator lead-in!
+        const quoteCue = extractQuotedTextForBubble(sentenceText);
+        if (quoteCue) {
+          const speakerIdx = quoteCue.who === 'b' && figs.length > 1 ? 1 : 0;
+          figs[speakerIdx].pose = quoteCue.kind === 'thought' ? 'think' : 'talk';
+          figs[speakerIdx].emotion = quoteCue.kind === 'thought' ? 'curious' : 'confident';
+          if (quoteCue.kind !== 'thought') {
+            figs[speakerIdx].fx = 'sound_waves';
+          }
+          const otherIdx = speakerIdx === 0 ? 1 : 0;
+          if (figs[otherIdx]) {
+            figs[otherIdx].pose = 'listen';
           }
         }
-        const quoteClip = chunkText.replace(/["“”]+/g, '').trim().slice(0, 40);
         builtBeats.push({
-          say: chunkText,
+          say: sentenceText,
           title: ci === 0 ? normalizeBeatTitle(sec.beatTitle) : normalizeBeatTitle(
             sec.section === 'alternative'
               ? (lang === 'nl' ? 'EXACTE ZIN' : 'EXACT WORDS')
               : sec.section === 'mistake'
                 ? (lang === 'nl' ? 'DE VALKUIL' : 'WHY IT FAILS')
-                : sec.beatTitle,
+                : sec.section === 'payoff' && useLoopEnding
+                  ? (lang === 'nl' ? 'NAADLOZE LOOP' : 'THE LOOP')
+                  : sec.beatTitle,
           ),
           prop: choreo.prop,
           lighting: choreo.lighting,
           figures: figs,
-          ...(isSpokenExact && quoteClip ? { speechBubbles: [{ who: 'a', text: quoteClip, style: 'normal' }] } : {}),
+          ...(quoteCue
+            ? {
+                speechBubbles: [
+                  {
+                    who: quoteCue.who === 'b' && figs.length > 1 ? 'b' : 'a',
+                    text: quoteCue.text,
+                    style: quoteCue.kind === 'thought' ? 'thought' : 'normal',
+                  },
+                ],
+              }
+            : {}),
           ...(choreo.arrow ? { arrow: choreo.arrow } : {}),
         });
         stepCursor++;
       }
+    }
+
+    if (useLoopEnding && builtBeats.length > 0) {
+      builtBeats[builtBeats.length - 1].loopEnding = true;
     }
 
     const qc = runQualityCheckChecklist({
@@ -1395,7 +1393,6 @@ export function buildUnspokenStandardPackage(params: {
       break;
     }
 
-    // Store best fallback and tighten beat pacing if near boundary
     if (!qualityCheck || (!qc.blocked && qualityCheck.blocked)) {
       chosenHook = candidate;
       beats = builtBeats;
@@ -1403,23 +1400,8 @@ export function buildUnspokenStandardPackage(params: {
     }
   }
 
-  // Safety guarantee: split any residual beat > 2.35s (including 7-9w hooks) so max_shot_sec <= 2.5 ALWAYS holds
-  const rawEnforced: Beat[] = [];
-  for (let i = 0; i < beats.length; i++) {
-    const b = beats[i];
-    const cleanSay = i === 0 ? clampWordsMax(b.say, 9) : b.say;
-    const subChunks = chunkShotTexts(cleanSay, tempo, 2.35);
-    subChunks.forEach((sc, sci) => {
-      const isWarmChunk = /\b(warm|like|enjoy|trust|open|kind|friend|payoff|shift|smile)\b/i.test(sc);
-      const alt = buildChoreographyStep(theme, rawEnforced.length + sci, isWarmChunk ? 'payoff' : i === 0 ? 'hook' : 'alternative');
-      rawEnforced.push({
-        ...b,
-        say: sc,
-        ...(sci > 0 ? { prop: alt.prop, lighting: alt.lighting, figures: alt.figures } : {}),
-      });
-    });
-  }
-  const enforcedBeats = sanitizeBeats(rawEnforced);
+  // Never chop sentences in half — keep 1 full sentence per beat!
+  const enforcedBeats = sanitizeBeats(beats);
 
   const finalScript = enforcedBeats.map((b) => b.say).join(' ').replace(/\s+/g, ' ').trim();
   const finalQc = runQualityCheckChecklist({
