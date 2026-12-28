@@ -1138,10 +1138,81 @@ def build_seamless_loop_bridge(first_sentence: str, lang: str) -> str:
     return "And it all starts when"
 
 
+_INLINE_DBL_QUOTE_RE = re.compile(r'["“]([^"“”]{2,})["”]')
+
+
+def _split_quotes_into_beats(sentence: str) -> List[str]:
+    """Maakt van elk citaat een eigen losse beat (buiten dialoog-prefixes en losse enkele aanhalingstekens)."""
+    raw = re.sub(r"\s+", " ", str(sentence or "")).strip()
+    if not raw:
+        return []
+    if worker._DIALOGUE_PREFIX_RE.match(raw) or worker._FULL_QUOTE_RE.match(raw):
+        return [raw]
+
+    parts: List[str] = []
+    cursor = raw
+    for _ in range(6):
+        if not cursor:
+            break
+        m_attr = worker._INLINE_ATTR_QUOTE_RE.search(cursor)
+        m_dbl = _INLINE_DBL_QUOTE_RE.search(cursor)
+        chosen: Optional[str] = None
+        if m_attr and m_dbl:
+            chosen = "attr" if m_attr.start() <= m_dbl.start() else "dbl"
+        elif m_attr:
+            chosen = "attr"
+        elif m_dbl:
+            chosen = "dbl"
+        else:
+            parts.append(cursor.strip())
+            break
+
+        if chosen == "attr" and m_attr is not None:
+            attr_end = m_attr.start() + len(m_attr.group(1))
+            rel_open = re.search(r"[\"“”'‘’]", cursor[attr_end : m_attr.end()])
+            quote_char_idx = attr_end + (rel_open.start() if rel_open else 0)
+            lead_in = cursor[:quote_char_idx].strip()
+            inner_raw = (m_attr.group(2) or m_attr.group(3) or "").strip()
+            after = cursor[m_attr.end() :]
+            if after and after[0] in "\"“”'‘’":
+                after = after[1:]
+            m_punct = re.match(r"^\s*([.!?]+)(?=\s|$)", after)
+            if m_punct:
+                if not re.search(r"[.!?]$", inner_raw):
+                    inner_raw += m_punct.group(1)
+                after = after[m_punct.end() :]
+            after = re.sub(r"^\s*[,;—-]\s*", "", after).strip()
+            if lead_in:
+                parts.append(lead_in)
+            if inner_raw:
+                parts.append(f'"{inner_raw}"')
+            cursor = after
+        elif m_dbl is not None:
+            lead_in = cursor[: m_dbl.start()].strip()
+            inner_raw = m_dbl.group(1).strip()
+            after = cursor[m_dbl.end() :]
+            m_punct = re.match(r"^\s*([.!?]+)(?=\s|$)", after)
+            if m_punct:
+                if not re.search(r"[.!?]$", inner_raw):
+                    inner_raw += m_punct.group(1)
+                after = after[m_punct.end() :]
+            after = re.sub(r"^\s*[,;—-]\s*", "", after).strip()
+            if lead_in:
+                parts.append(lead_in)
+            if inner_raw:
+                parts.append(f'"{inner_raw}"')
+            cursor = after
+
+    return [p for p in parts if p.strip()]
+
+
 def _split_for_short_shots(text: str, tempo: str, max_words: int = 12) -> List[str]:
-    """Behoudt 1 volledige zin per beat (deelt nooit 1 zin op in 2 stukken)."""
+    """Behoudt 1 volledige zin per beat, maar splitst een citaat altijd als een losse beat af."""
     _ = (tempo, max_words)
-    return _split_sentences_outside_quotes(text)
+    out: List[str] = []
+    for sent in _split_sentences_outside_quotes(text):
+        out.extend(_split_quotes_into_beats(sent))
+    return out
 
 
 def run_quality_check(
@@ -1268,37 +1339,37 @@ def build_viral_short_payload(
             "liefde": (
                 "Why do people pull away when you try harder?",
                 "Most reply instantly and drop every boundary right away.",
-                f"Hold your pace and send calmly: {exact_sentence}",
+                f"Hold your pace and send calmly. {exact_sentence}",
                 "Warmth returns once pressure vanishes.",
             ),
             "grenzen": (
                 "Why do we say yes and resent it later?",
                 "Fake excuses invite others to push past your line.",
-                f"Skip excuses and say calmly: {exact_sentence}",
+                f"Skip excuses and say calmly. {exact_sentence}",
                 "Good people respect calm boundaries fast.",
             ),
             "rust": (
                 "Why does your brain replay mistakes at midnight?",
                 "Fighting anxious thoughts feeds your inner alarm harder.",
-                f"Park one step and tell yourself: {exact_sentence}",
+                f"Park one step and tell yourself. {exact_sentence}",
                 "Your mind settles once tomorrow is held.",
             ),
             "respect": (
                 "Why do louder voices rarely own the room?",
                 "Laughing off subtle jabs invites the next one fast.",
-                f"Pause two seconds and ask plainly: {exact_sentence}",
+                f"Pause two seconds and ask plainly. {exact_sentence}",
                 "Composure shifts the whole table toward you.",
             ),
             "signalen": (
                 "Why do polite smiles hide what people mean?",
                 "Watching only faces misses tense feet pointing away.",
-                f"Wait three calm seconds and ask: {exact_sentence}",
+                f"Wait three calm seconds and ask. {exact_sentence}",
                 "True motives surface cleanly in silence.",
             ),
             "gesprek": (
                 "Why do rapid questions turn talks stiff fast?",
                 "Cold solutions leave the other person quietly unheard.",
-                f"Share one warm line first: {exact_sentence}",
+                f"Share one warm line first. {exact_sentence}",
                 "People open up deeper when heard first.",
             ),
         }
@@ -1337,37 +1408,37 @@ def build_viral_short_payload(
             "liefde": (
                 "Waarom trekt iemand weg als jij harder rent?",
                 "Metéén alles aanpassen maakt warmte gehaast en gewoontjes.",
-                f"Houd je ritme en stuur kalm: {exact_sentence}",
+                f"Houd je ritme en stuur kalm. {exact_sentence}",
                 "Nieuwsgierigheid keert meteen terug zonder duwen.",
             ),
             "grenzen": (
                 "Waarom zeg je ja terwijl je nee voelt?",
                 "Lange smoesjes maken jouw grens meteen onderhandelbaar.",
-                f"Blijf vriendelijk en zeg rustig: {exact_sentence}",
+                f"Blijf vriendelijk en zeg rustig. {exact_sentence}",
                 "Mensen voelen direct waar jouw lijn ligt.",
             ),
             "rust": (
                 "Waarom speelt je brein laat fouten opnieuw af?",
                 "Vechten tegen gedachten zet je stress-alarm harder aan.",
-                f"Schrijf één taak op en zeg: {exact_sentence}",
+                f"Schrijf één taak op en zeg. {exact_sentence}",
                 "Je hoofd komt meteen sneller tot rust.",
             ),
             "respect": (
                 "Waarom wekt de rustigste spreker het meeste respect?",
                 "Beleefd meelachen nodigt direct de volgende prik uit.",
-                f"Wacht twee tellen en vraag kalm: {exact_sentence}",
+                f"Wacht twee tellen en vraag kalm. {exact_sentence}",
                 "De spanning valt meteen stil aan tafel.",
             ),
             "signalen": (
                 "Waarom liegt een beleefde glimlach zo vaak?",
                 "Alleen woorden horen mist wat het lichaam laat zien.",
-                f"Houd drie tellen stilte en vraag: {exact_sentence}",
+                f"Houd drie tellen stilte en vraag. {exact_sentence}",
                 "De echte reactie komt vanzelf boven.",
             ),
             "gesprek": (
                 "Waarom klapt een gesprek dicht bij veel vragen?",
                 "Metéén oplossingen geven laat het gevoel links liggen.",
-                f"Reageer eerst warm met deze zin: {exact_sentence}",
+                f"Reageer eerst warm met deze zin. {exact_sentence}",
                 "Mensen openen zich zodra jij echt luistert.",
             ),
         }
@@ -1383,12 +1454,12 @@ def build_viral_short_payload(
             (loop_bridge_nl, "NAADLOZE LOOP" if loop_endings else "ONTHOUD DIT"),
         ]
 
-    # 1 volledige zin = 1 beat (nooit 1 zin opknippen in 2 losse beats!)
+    # 1 volledige zin = 1 beat, en een citaat krijgt altijd een eigen losse beat
     choreo = _THEME_CHOREOGRAPHY.get(theme, _THEME_CHOREOGRAPHY["gesprek"])
     shot_pairs: List[Tuple[str, str]] = []
     for st_idx, (seg_text, seg_title) in enumerate(stage_specs):
         src_seg = _clamp_hook_words(seg_text, MAX_HOOK_WORDS) if st_idx == 0 else seg_text
-        sub = _split_sentences_outside_quotes(src_seg)
+        sub = _split_for_short_shots(src_seg, "snel")
         for p in sub:
             shot_pairs.append((p, seg_title))
 

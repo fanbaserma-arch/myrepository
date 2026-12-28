@@ -1227,6 +1227,124 @@ finally:
             onRefreshVideos={refreshVideos}
             onOpenEditor={(id) => setSelectedId(id)}
             onOpenSetup={() => setSelectedId('setup')}
+            onSaveAutopilotDraft={async (draft: ViralShortDraft): Promise<ExplainerVideoRow> => {
+              const targetSec = Math.max(20, Math.min(26, Math.ceil(draft.audit.estimatedSeconds + 0.5)));
+              const richDraft = draft as ViralShortDraft & {
+                theme?: string;
+                hookCandidates?: RenderProgress['hook_candidates'];
+                researchCitation?: RenderProgress['research_citation'];
+                qualityCheck?: { flaggedNoSource?: boolean } & Record<string, unknown>;
+                exactSentence?: string;
+              };
+              const fallbackPkg = richDraft.hookCandidates
+                ? null
+                : buildUnspokenStandardPackage({
+                    topicOrTitle: draft.title,
+                    lockedVoice: draft.voice,
+                    language: draft.voice.startsWith('en-') ? 'en' : 'nl',
+                  });
+              const renderProgress: RenderProgress = {
+                hook_type:
+                  richDraft.hookCandidates?.[0]?.hookType ??
+                  fallbackPkg?.hookType ??
+                  'question_curiosity',
+                psychology_theme: richDraft.theme ?? fallbackPkg?.theme,
+                smart_topic: draft.title,
+                exact_sentence: richDraft.exactSentence ?? fallbackPkg?.exactSentence,
+                hook_candidates: richDraft.hookCandidates ?? fallbackPkg?.hookCandidates,
+                research_citation:
+                  richDraft.researchCitation !== undefined
+                    ? richDraft.researchCitation
+                    : fallbackPkg?.researchCitation ?? null,
+                flagged_no_research:
+                  richDraft.qualityCheck?.flaggedNoSource ??
+                  fallbackPkg?.qualityCheck.flaggedNoSource ??
+                  false,
+                quality_check: (richDraft.qualityCheck ?? fallbackPkg?.qualityCheck) as unknown as Record<string, unknown>,
+              };
+
+              if (!localOnly && supabase && session?.user && dbMode === 'cloud') {
+                const { data: created, error: insErr } = await supabase
+                  .from('explainer_videos')
+                  .insert({
+                    user_id: session.user.id,
+                    title: draft.title,
+                    script: draft.script,
+                    format: draft.format,
+                    target_seconds: targetSec,
+                    tempo: draft.tempo,
+                    voice: draft.voice,
+                    music_path: draft.musicPath,
+                    beats: draft.beats,
+                    render_progress: renderProgress,
+                    status: 'draft',
+                    last_completed_step: 'draft',
+                  })
+                  .select('*')
+                  .single();
+                if (insErr) throw new Error(insErr.message);
+                await refreshVideos();
+                return created as ExplainerVideoRow;
+              }
+
+              const row = upsertLocalVideo({
+                userId: activeOwnerId,
+                title: draft.title,
+                script: draft.script,
+                format: draft.format,
+                targetSeconds: targetSec,
+                tempo: draft.tempo,
+                voice: draft.voice,
+                musicPath: draft.musicPath,
+                beats: draft.beats,
+                renderProgress,
+              });
+              await refreshVideos();
+              return row;
+            }}
+            onQueueAutopilotVideo={async (video: ExplainerVideoRow) => {
+              if (!supabase || !session?.user || localOnly || dbMode !== 'cloud') {
+                return 'local' as const;
+              }
+              const cleanBeats = sanitizeBeats(
+                Array.isArray(video.beats) && video.beats.length > 0
+                  ? video.beats
+                  : splitScriptToBeats(video.script || ''),
+              ).filter((b) => Boolean(b?.sectionCard) || String(b?.say ?? '').trim().length > 0);
+              const tempo = video.tempo === 'rustig' || video.tempo === 'snel' ? video.tempo : 'normaal';
+              const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
+              const resolvedTarget = Math.min(
+                720,
+                Math.max(15, Math.max(video.target_seconds || 24, Math.ceil(computedTimeline.totalSeconds + 0.5))),
+              );
+              const { error: upErr } = await supabase
+                .from('explainer_videos')
+                .update({
+                  title: video.title || 'Nieuwe uitlegvideo',
+                  script: video.script || cleanBeats.map((b) => b?.say ?? '').join(' '),
+                  format: video.format === '16:9' ? '16:9' : '9:16',
+                  target_seconds: resolvedTarget,
+                  tempo,
+                  voice: video.voice || 'en-US-AndrewNeural',
+                  music_path: video.music_path ?? 'auto:auto',
+                  beats: cleanBeats,
+                  status: 'queued',
+                  last_completed_step: 'queued',
+                  error_message: null,
+                  beat_durations: [],
+                  voiceover_path: null,
+                  voiceover_duration: null,
+                  whisper_words: [],
+                  rendered_video_path: null,
+                  final_video_path: null,
+                  file_size_bytes: null,
+                })
+                .eq('id', video.id);
+              if (upErr) throw new Error(upErr.message);
+              removeLocalVideoFromAllStores(session.user.id, video.id);
+              await refreshVideos();
+              return 'queued' as const;
+            }}
             onCreateShortFromDraft={async (draft: ViralShortDraft) => {
               const targetSec = Math.max(20, Math.min(26, Math.ceil(draft.audit.estimatedSeconds + 0.5)));
               const richDraft = draft as ViralShortDraft & {

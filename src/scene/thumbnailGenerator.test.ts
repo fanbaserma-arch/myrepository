@@ -8,6 +8,7 @@ import {
   computeContrastRatio,
   getThumbnailDimensions,
   inferThumbnailDefaults,
+  renderCustomThumbnail,
   sanitizeThumbnailFilename,
   THUMBNAIL_ACCENTS,
   THUMBNAIL_VARIANTS,
@@ -233,4 +234,102 @@ test('accent bar contrast ratio exceeds WCAG AA large and normal thresholds', ()
   const ratioWhiteOnDark = computeContrastRatio('#FFFFFF', '#07080c');
   assert.ok(ratioYellowOnDark >= 14, `expected high yellow/dark contrast, got ${ratioYellowOnDark}`);
   assert.ok(ratioWhiteOnDark >= 18, `expected high white/dark contrast, got ${ratioWhiteOnDark}`);
+});
+
+test('renderCustomThumbnail scales primary and secondary characters cleanly across variants', () => {
+  const makeMockCtx = () => {
+    const figureScales: number[] = [];
+    const gradient = { addColorStop: () => undefined };
+    const ctx: Record<string, unknown> = {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '16px sans-serif',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      globalAlpha: 1,
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      save: () => undefined,
+      restore: () => undefined,
+      beginPath: () => undefined,
+      closePath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      bezierCurveTo: () => undefined,
+      arc: () => undefined,
+      ellipse: () => undefined,
+      rect: () => undefined,
+      roundRect: () => undefined,
+      clip: () => undefined,
+      fill: () => undefined,
+      stroke: () => undefined,
+      fillRect: () => undefined,
+      strokeRect: () => undefined,
+      clearRect: () => undefined,
+      fillText: () => undefined,
+      drawImage: () => undefined,
+      translate: () => undefined,
+      rotate: () => undefined,
+      scale: (x: number, y: number) => {
+        if (Math.abs(x) > 0.3 && Math.abs(x) < 10 && Math.abs(Math.abs(x) - Math.abs(y)) < 0.001) {
+          figureScales.push(Math.abs(x));
+        }
+      },
+      setLineDash: () => undefined,
+      measureText: (t: string) => ({ width: String(t).length * 24 }),
+      createRadialGradient: () => gradient,
+      createLinearGradient: () => gradient,
+      createPattern: () => ({}),
+    };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, figureScales };
+  };
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => {
+      const offscreen = makeMockCtx();
+      return { width: 0, height: 0, getContext: () => offscreen.ctx };
+    },
+  };
+
+  try {
+    const captureScales = (characterScale: number, variant: 'spotlight' | 'duel' | 'halo' | 'poster') => {
+      const mock = makeMockCtx();
+      renderCustomThumbnail(mock.ctx, {
+        title: 'Hold On',
+        format: '9:16',
+        variant,
+        accentHex: '#F4E34A',
+        pose: 'hug',
+        emotion: 'calm',
+        prop: 'none',
+        showSecondPerson: variant === 'duel' || variant === 'halo',
+        secondPose: 'hug',
+        characterScale,
+        secondCharacterScale: 0.75,
+      });
+      return mock.figureScales;
+    };
+
+    for (const variant of ['spotlight', 'duel', 'halo', 'poster'] as const) {
+      const smallScales = captureScales(0.7, variant);
+      const largeScales = captureScales(1.45, variant);
+      assert.ok(smallScales.length >= 1, `expected figure scale call for ${variant}`);
+      assert.ok(largeScales.length >= 1, `expected figure scale call for ${variant}`);
+      const maxSmall = Math.max(...smallScales);
+      const maxLarge = Math.max(...largeScales);
+      assert.ok(maxLarge > maxSmall, `expected larger figure scale (${maxLarge}) > smaller (${maxSmall}) on ${variant}`);
+    }
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
 });

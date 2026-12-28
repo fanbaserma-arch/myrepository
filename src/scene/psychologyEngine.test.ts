@@ -88,6 +88,7 @@ test('Bayesian theme scoring leans gently toward liefde when liefde outperforms 
   const plan = recommendSmartQuestions({ snapshots: snaps, videos: [], seed: 0, count: 4 });
   assert.equal(plan.suggestions[0].theme, 'liefde');
   assert.equal(plan.suggestions[0].strategy, 'winnend');
+  assert.ok(plan.suggestions.every((s) => Number.isFinite(s.viralScore) && s.viralScore >= 1 && s.viralScore <= 100));
   assert.ok(plan.suggestions.some((s) => s.strategy === 'experiment'));
   const expCard = plan.suggestions.find((s) => s.strategy === 'experiment')!;
   assert.notEqual(expCard.theme, 'liefde');

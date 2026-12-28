@@ -453,10 +453,13 @@ test('their brain asks routes to person b as thought cloud, and 5-habits cues ma
   const brainBeats = splitScriptToBeats(
     'Franklin asked a rival to lend him a rare book, and the man warmed up to him. One explanation: their brain asks, "Why am I helping this person?" and answers, "Maybe I like them."',
   );
-  const brainBeat = brainBeats.find((b) => b.say.includes('their brain asks'));
-  assert.ok(brainBeat, 'Expected intact beat for "their brain asks"');
+  const brainLead = brainBeats.find((b) => b.say.includes('their brain asks'));
+  assert.ok(brainLead, 'Expected lead-in beat for "their brain asks"');
+  const brainBeat = brainBeats.find((b) => b.say.includes('Why am I helping this person?'));
+  assert.ok(brainBeat, 'Expected standalone quote beat for "Why am I helping this person?"');
+  assert.notEqual(brainLead, brainBeat);
   const bFig = brainBeat.figures.find((f) => f.who === 'b');
-  assert.ok(bFig, 'Expected figure b on "their brain asks"');
+  assert.ok(bFig, 'Expected figure b on "Why am I helping this person?"');
   assert.equal(bFig.pose, 'think');
   assert.equal(bFig.emotion, 'curious');
   assert.notEqual(bFig.fx, 'sound_waves');

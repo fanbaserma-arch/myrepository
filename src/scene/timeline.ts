@@ -378,9 +378,121 @@ export function splitIntoSentences(script: string): string[] {
   return sentences.filter(Boolean);
 }
 
-function splitIntoClauses(script: string): string[] {
-  // 1 full sentence = 1 beat; a new beat only starts after . / ! / ? (outside quotes) or newline.
-  return splitIntoSentences(script);
+export interface QuoteSentencePart {
+  text: string;
+  quoteCue?: { who: 'a' | 'b'; text: string; kind: 'speech' | 'thought' };
+}
+
+const TL_INLINE_DOUBLE_QUOTE_RE = /["“]([^"“”]{2,})["”]/;
+
+export function splitQuotePartsFromSentence(sentence: string): QuoteSentencePart[] {
+  const raw = String(sentence || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return [];
+  // Keep explicit speaker-prefix lines ("You: 'Hold on'", "Person B: ...") intact as 1 beat
+  if (TL_DIALOGUE_PREFIX_RE.test(raw)) return [{ text: raw }];
+  // Keep already-standalone double-quoted beat intact as 1 beat
+  if (TL_FULL_QUOTE_RE.test(raw)) return [{ text: raw }];
+
+  const parts: QuoteSentencePart[] = [];
+  let cursor = raw;
+  let guard = 0;
+
+  while (cursor && guard < 6) {
+    guard += 1;
+    // 1) Prefer attributed quote (supports both "..." and '...') so narration attribution metadata stays intact
+    const mAttr = TL_INLINE_ATTR_QUOTE_RE.exec(cursor);
+    const mDbl = TL_INLINE_DOUBLE_QUOTE_RE.exec(cursor);
+
+    let chosenKind: 'attr' | 'dbl' | null = null;
+    if (mAttr && mDbl) {
+      chosenKind = mAttr.index <= mDbl.index ? 'attr' : 'dbl';
+    } else if (mAttr) {
+      chosenKind = 'attr';
+    } else if (mDbl) {
+      chosenKind = 'dbl';
+    }
+
+    if (!chosenKind) {
+      if (cursor.trim()) parts.push({ text: cursor.trim() });
+      break;
+    }
+
+    if (chosenKind === 'attr' && mAttr) {
+      const attr = mAttr[1].toLowerCase().trim();
+      const innerRaw = (mAttr[2] || mAttr[3] || '').trim();
+      const openAfterAttr = mAttr[0].slice(mAttr[1].length).search(/["“”'‘’]/);
+      const quoteCharIdx = mAttr.index + mAttr[1].length + Math.max(0, openAfterAttr);
+      const leadIn = cursor.slice(0, quoteCharIdx).trim();
+      let after = cursor.slice(mAttr.index + mAttr[0].length);
+      // Consume the closing quote if still right at start of `after` (for single-quote lookahead)
+      if (/^["“”'‘’]/.test(after)) {
+        after = after.slice(1);
+      }
+      // Absorb lone trailing punctuation directly attached after closing quote (e.g. 'Hold on'.)
+      let finalQuoteText = innerRaw;
+      const punctAfter = /^\s*([.!?]+)(?=\s|$)/.exec(after);
+      if (punctAfter) {
+        if (!/[.!?]$/.test(finalQuoteText)) {
+          finalQuoteText += punctAfter[1];
+        }
+        after = after.slice(punctAfter[0].length);
+      }
+      after = after.replace(/^\s*[,;—-]\s*/, '').trim();
+
+      const isBrain = /\bbrain\b/.test(attr);
+      const isThought = isBrain || /\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b/.test(attr);
+      const who: 'a' | 'b' =
+        TL_FEMALE_ATTR_SUBJ_RE.test(attr) ||
+        attr.includes('his brain') ||
+        (isBrain && /\bwhy am i helping\b/i.test(finalQuoteText))
+          ? 'b'
+          : 'a';
+
+      if (leadIn) {
+        parts.push({ text: leadIn });
+      }
+      parts.push({
+        text: `"${finalQuoteText}"`,
+        quoteCue: {
+          who,
+          text: finalQuoteText,
+          kind: isThought ? 'thought' : 'speech',
+        },
+      });
+      cursor = after;
+      continue;
+    }
+
+    if (mDbl) {
+      const innerRaw = mDbl[1].trim();
+      const leadIn = cursor.slice(0, mDbl.index).trim();
+      let after = cursor.slice(mDbl.index + mDbl[0].length);
+      let finalQuoteText = innerRaw;
+      const punctAfter = /^\s*([.!?]+)(?=\s|$)/.exec(after);
+      if (punctAfter) {
+        if (!/[.!?]$/.test(finalQuoteText)) {
+          finalQuoteText += punctAfter[1];
+        }
+        after = after.slice(punctAfter[0].length);
+      }
+      after = after.replace(/^\s*[,;—-]\s*/, '').trim();
+
+      if (leadIn) {
+        parts.push({ text: leadIn });
+      }
+      parts.push({
+        text: `"${finalQuoteText}"`,
+        quoteCue: { who: 'a', text: finalQuoteText, kind: 'speech' },
+      });
+      cursor = after;
+    }
+  }
+
+  return parts.filter((p) => p.text.trim().length > 0);
+}
+
+export function splitQuotesOutOfSentence(sentence: string): string[] {
+  return splitQuotePartsFromSentence(sentence).map((p) => p.text);
 }
 
 const HEADLINE_START_CONJ = new Set([
@@ -847,9 +959,20 @@ export interface SplitScriptOptions {
  * en tegenspelers zodat elke scène maximaal visueel spreekt en niet in herhaling valt.
  */
 export function splitScriptToBeats(script: string, options?: SplitScriptOptions): Beat[] {
-  const segments = splitScriptWithSections(script, splitIntoClauses);
+  const baseSegments = splitScriptWithSections(script, splitIntoSentences);
+  type ExpandedSeg =
+    | { kind: 'card'; card: import('./types').SectionCardData }
+    | { kind: 'clause'; text: string; quoteCue?: QuoteSentencePart['quoteCue'] };
+  const segments: ExpandedSeg[] = baseSegments.flatMap((seg): ExpandedSeg[] => {
+    if (seg.kind === 'card') return [seg];
+    return splitQuotePartsFromSentence(seg.text).map((p) => ({
+      kind: 'clause',
+      text: p.text,
+      quoteCue: p.quoteCue,
+    }));
+  });
   const clauses = segments
-    .filter((s): s is { kind: 'clause'; text: string } => s.kind === 'clause')
+    .filter((s): s is { kind: 'clause'; text: string; quoteCue?: QuoteSentencePart['quoteCue'] } => s.kind === 'clause')
     .map((s) => s.text);
   if (segments.length === 0) return [];
 
@@ -881,6 +1004,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     }
 
     const say = seg.text;
+    const carriedQuoteCue = seg.quoteCue;
     const idx = spokenIdx++;
     const isFirst = idx === 0;
     const isLast = idx === clauses.length - 1;
@@ -931,7 +1055,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const isNegatedRetreat = NEGATED_RETREAT_RE.test(say);
     const isNegatedShout = NEGATED_SHOUT_RE.test(say);
     const isNegatedWalkAway = NEGATED_WALK_AWAY_RE.test(say);
-    const speechCue = extractSpeakerQuoteCue(say);
+    const speechCue = carriedQuoteCue ?? extractQuotedTextForBubble(say);
 
     let explicitMatched = true;
     let poseA: PoseName = ranked[0] ?? NEUTRAL_NARRATION_CYCLE[idx % NEUTRAL_NARRATION_CYCLE.length];
@@ -1368,7 +1492,8 @@ function detectBeatSpeechOrThought(beat: Beat): { who: 'a' | 'b'; text: string; 
   const mQuote = TL_FULL_QUOTE_RE.exec(rawSay);
   if (mQuote) {
     const text = mQuote[1].trim();
-    const bSpeaker = (beat.speechBubbles ?? []).find((sb) => sb.style !== 'check')?.who;
+    const firstBubble = (beat.speechBubbles ?? []).find((sb) => sb.style !== 'check');
+    const bSpeaker = firstBubble?.who;
     let who: 'a' | 'b' = 'a';
     if (bSpeaker === 'a' || bSpeaker === 'b') {
       who = bSpeaker === 'b' && hasB ? 'b' : 'a';
@@ -1379,7 +1504,11 @@ function detectBeatSpeechOrThought(beat: Beat): { who: 'a' | 'b'; text: string; 
     } else {
       who = figA ? 'a' : hasB ? 'b' : 'a';
     }
-    return { who, text, kind: 'speech' };
+    return {
+      who,
+      text,
+      kind: firstBubble?.style === 'thought' ? 'thought' : 'speech',
+    };
   }
 
   const mInline = TL_INLINE_ATTR_QUOTE_RE.exec(rawSay);

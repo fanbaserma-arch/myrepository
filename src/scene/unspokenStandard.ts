@@ -19,6 +19,7 @@ import {
   sanitizeBeats,
   SilentStoryCheckResult,
   splitIntoSentences,
+  splitQuotesOutOfSentence,
   StoryboardValidationReport,
   validateFullStoryboard,
   validateSilentStory,
@@ -842,7 +843,7 @@ const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Why does pulling closer after cold replies backfire?',
     mistakePart1: 'Most people panic and send double texts.',
     mistakePart2: 'That anxious energy pushes real warmth away.',
-    shiftLead: 'Stay calm and send one message:',
+    shiftLead: 'Stay calm and send one message.',
     exactSentence: '"No rush, text me when free."',
     payoffPart1: 'Real respect returns without chasing them.',
     payoffLoop: 'And that is why you should',
@@ -852,7 +853,7 @@ const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'What turns polite small talk dead so fast?',
     mistakePart1: 'Most people fire rapid questions nonstop.',
     mistakePart2: 'It feels like a cold job interview.',
-    shiftLead: 'Drop the question and say:',
+    shiftLead: 'Drop the question and say this.',
     exactSentence: '"Looks like you had a wild morning."',
     payoffPart1: 'Their guard drops right away.',
     payoffLoop: 'And now you finally know',
@@ -862,7 +863,7 @@ const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Why do people talk over gentle speakers?',
     mistakePart1: 'Most people rush faster and smile awkwardly.',
     mistakePart2: 'Hurrying makes your words sound uncertain.',
-    shiftLead: 'Hold eye contact and say steadily:',
+    shiftLead: 'Hold eye contact and say steadily.',
     exactSentence: '"Hold on, let me finish that thought."',
     payoffPart1: 'The whole room pauses to listen.',
     payoffLoop: 'And that is the exact reason',
@@ -872,7 +873,7 @@ const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Why do long apologies invite harder pressure?',
     mistakePart1: 'Most people invent three soft excuses.',
     mistakePart2: 'Too many reasons sound completely negotiable.',
-    shiftLead: 'Skip every excuse and say calmly:',
+    shiftLead: 'Skip every excuse and say calmly.',
     exactSentence: '"I cannot make that work this week."',
     payoffPart1: 'Guilt fades the instant you stand firm.',
     payoffLoop: 'And that is the exact reason',
@@ -882,7 +883,7 @@ const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Why does fighting anxious thoughts get louder?',
     mistakePart1: 'Most people argue with every thought.',
     mistakePart2: 'Forcing calm keeps your alarm running.',
-    shiftLead: 'Exhale slowly and label it plainly:',
+    shiftLead: 'Exhale slowly and label it plainly.',
     exactSentence: '"My brain is guessing the worst again."',
     payoffPart1: 'Tension settles when you name it.',
     payoffLoop: 'And that is the exact reason',
@@ -892,7 +893,7 @@ const TEMPLATES_EN: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'What happens when you stop filling silence?',
     mistakePart1: 'Most people rush to fill pauses.',
     mistakePart2: 'Nervous chatter hides what they really feel.',
-    shiftLead: 'Wait three calm seconds and ask:',
+    shiftLead: 'Wait three calm seconds and ask.',
     exactSentence: '"Take a second, what feels off there?"',
     payoffPart1: 'Honest intent surfaces without forcing anything.',
     payoffLoop: 'And now you finally know',
@@ -905,7 +906,7 @@ const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Waarom werkt harder trekken bij afstand averechts?',
     mistakePart1: 'De meeste mensen raken direct onrustig.',
     mistakePart2: 'Drie appjes sturen haalt alle spanning weg.',
-    shiftLead: 'Blijf kalm en stuur precies dit:',
+    shiftLead: 'Blijf kalm en stuur precies dit.',
     exactSentence: '"Geen haast, app me wanneer het lukt."',
     payoffPart1: 'Spanning herstelt zonder dat jij smeekt.',
     payoffLoop: 'En dat is precies de reden',
@@ -915,7 +916,7 @@ const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Wat maakt beleefde praatjes zo snel doodsaai?',
     mistakePart1: 'De meeste mensen stapelen snelle vragen.',
     mistakePart2: 'Dat voelt al snel als een kruisverhoor.',
-    shiftLead: 'Sla de vraag over en zeg:',
+    shiftLead: 'Sla de vraag over en zeg dit.',
     exactSentence: '"Jij hebt zeker drukke uren gehad."',
     payoffPart1: 'De ander opent zich vanzelf meteen.',
     payoffLoop: 'En nu zie je meteen',
@@ -925,7 +926,7 @@ const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Waarom praten mensen door zachte sprekers heen?',
     mistakePart1: 'De meeste mensen gaan sneller praten.',
     mistakePart2: 'Haast maakt elke goede zin meteen lichter.',
-    shiftLead: 'Kijk rustig op en zeg helder:',
+    shiftLead: 'Kijk rustig op en zeg helder.',
     exactSentence: '"Wacht even, ik maak mijn punt af."',
     payoffPart1: 'De hele tafel valt rustig stil.',
     payoffLoop: 'En dat is precies de reden',
@@ -935,7 +936,7 @@ const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Waarom geven lange smoesjes nog meer druk?',
     mistakePart1: 'De meeste mensen verzinnen zachte excuses.',
     mistakePart2: 'Te veel uitleg klinkt direct onderhandelbaar.',
-    shiftLead: 'Sla smoesjes over en zeg rustig:',
+    shiftLead: 'Sla smoesjes over en zeg rustig.',
     exactSentence: '"Dat lukt mij deze week echt niet."',
     payoffPart1: 'Druk zakt zodra jij helder blijft.',
     payoffLoop: 'En dat is precies de reden',
@@ -945,7 +946,7 @@ const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Waarom maakt vechten tegen gedachten het luider?',
     mistakePart1: 'De meeste mensen discussiëren in hun hoofd.',
     mistakePart2: 'Dat houdt jouw alarmsysteem juist wakker.',
-    shiftLead: 'Adem rustig uit en benoem nuchter:',
+    shiftLead: 'Adem rustig uit en benoem nuchter.',
     exactSentence: '"Mijn brein maakt het nu te groot."',
     payoffPart1: 'Onrust daalt zodra je het benoemt.',
     payoffLoop: 'En dat is precies de reden',
@@ -955,7 +956,7 @@ const TEMPLATES_NL: Record<PsychologyThemeId, UnspokenTemplate> = {
     questionLine: 'Wat gebeurt er als je stiltes laat?',
     mistakePart1: 'De meeste mensen praten spanning meteen weg.',
     mistakePart2: 'Haast verbergt wat iemand echt bedoelt.',
-    shiftLead: 'Tel drie seconden en vraag kalm:',
+    shiftLead: 'Tel drie seconden en vraag kalm.',
     exactSentence: '"Neem even tijd, wat wringt er precies?"',
     payoffPart1: 'De echte bedoeling komt kalm boven.',
     payoffLoop: 'En nu zie je meteen',
@@ -1264,7 +1265,7 @@ export function buildUnspokenStandardPackage(params: {
       {
         section: 'alternative',
         beatTitle: lang === 'nl' ? 'WAT WEL WERKT' : 'USE THIS LINE',
-        sentences: [`${tpl.shiftLead} ${tpl.exactSentence}`],
+        sentences: [tpl.shiftLead, tpl.exactSentence],
       },
       {
         section: 'payoff',
@@ -1302,9 +1303,11 @@ export function buildUnspokenStandardPackage(params: {
     const builtBeats: Beat[] = [];
     let stepCursor = 0;
     for (const sec of sections) {
-      // Split strictly on sentence boundaries (. ! ? outside quotes) — never mid-sentence!
+      // 1 sentence = 1 beat, with every quote separated into its own standalone beat!
       const sentenceList = sec.sentences.flatMap((s) =>
-        sec.section === 'hook' ? [clampWordsMax(s, 9)] : splitIntoSentences(s),
+        sec.section === 'hook'
+          ? [clampWordsMax(s, 9)]
+          : splitIntoSentences(s).flatMap(splitQuotesOutOfSentence),
       );
       for (let ci = 0; ci < sentenceList.length; ci++) {
         const sentenceText = sentenceList[ci].trim();

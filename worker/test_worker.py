@@ -1863,13 +1863,19 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertNotRegex(str(last.get("say") or "").strip(), r"(\.\.\.|…|[.!?])$")
             self.assertTrue(worker.is_loop_bridge_beat(last, beats[0], payload))
 
-        # Quotes & komma's splitsen nooit 1 zin in 2 beats
+            # Citaat staat altijd als een losse beat (met tekstwolkje alleen op dat citaat)
+            quote_beats = [b for b in beats if (b.get("speechBubbles") or [])]
+            self.assertEqual(len(quote_beats), 1, f"Verwacht 1 losse citaat-beat voor {lang}")
+
+        # Citaat krijgt altijd een eigen losse beat; komma's zonder citaat splitsen nooit
         split = viral_engine._split_for_short_shots(
             "Steadly say: 'Hold On, let me finish that thought.' And then breathe, slowly.",
             "snel",
         )
-        self.assertEqual(len(split), 2)
-        self.assertIn("Hold On, let me finish that thought.", split[0])
+        self.assertEqual(len(split), 3)
+        self.assertEqual(split[0], "Steadly say:")
+        self.assertEqual(split[1], '"Hold On, let me finish that thought."')
+        self.assertEqual(split[2], "And then breathe, slowly.")
 
         # Open loop TTS tekst krijgt geen punt erachter
         open_txt = worker._prepare_expressive_tts_text(

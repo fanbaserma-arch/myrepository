@@ -47,9 +47,24 @@ test('extracts quoted text only for Steadly say single-quoted sentence', () => {
   assert.ok(dlg.text.length <= 40);
 
   const beats = splitScriptToBeats(line);
-  assert.equal(beats.length, 1);
-  assert.equal(beats[0].speechBubbles?.[0]?.who, 'a');
-  assert.equal(beats[0].speechBubbles?.[0]?.text, 'Hold On, let me finish that thought');
+  assert.equal(beats.length, 2);
+  assert.equal(beats[0].say, 'Steadly say:');
+  assert.equal(beats[0].speechBubbles ?? undefined, undefined);
+  assert.equal(beats[1].say, '"Hold On, let me finish that thought"');
+  assert.equal(beats[1].speechBubbles?.[0]?.who, 'a');
+  assert.equal(beats[1].speechBubbles?.[0]?.text, 'Hold On, let me finish that thought');
+
+  const sheBeats = splitScriptToBeats("She calmly says: 'Wait a minute'");
+  assert.equal(sheBeats.length, 2);
+  assert.equal(sheBeats[0].say, 'She calmly says:');
+  assert.equal(sheBeats[0].speechBubbles ?? undefined, undefined);
+  assert.equal(sheBeats[1].speechBubbles?.[0]?.who, 'b');
+  assert.equal(sheBeats[1].speechBubbles?.[0]?.text, 'Wait a minute');
+
+  const thinkBeats = splitScriptToBeats("Calmly think: 'Stay sharp'");
+  assert.equal(thinkBeats.length, 2);
+  assert.equal(thinkBeats[1].speechBubbles?.[0]?.style, 'thought');
+  assert.equal(thinkBeats[1].speechBubbles?.[0]?.text, 'Stay sharp');
 });
 
 test('handles contractions inside quotes, curly/double quotes, prefix quotes, and female attribution', () => {

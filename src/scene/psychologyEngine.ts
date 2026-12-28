@@ -1210,6 +1210,7 @@ export interface SmartSuggestion {
   themeLabel: string;
   strategy: SuggestionStrategy;
   strategyLabel: string;
+  viralScore: number;
   explanation: string;
   variantSeed: number;
   duplicateWarning: string | null;
@@ -1223,6 +1224,43 @@ const STRATEGY_BADGE_LABELS: Record<SuggestionStrategy, string> = {
   experiment: 'Nieuw thema testen',
   eigen: 'Jouw onderwerp',
 };
+
+function computeSuggestionViralScore(params: {
+  id: string;
+  title: string;
+  strategy: SuggestionStrategy;
+  themeStat?: ThemePerformanceStat;
+  channelMeanScore: number;
+  hasDuplicateWarning: boolean;
+  blueprint?: QuestionHookBlueprint;
+}): number {
+  const baseByStrategy: Record<SuggestionStrategy, number> = {
+    winnend: 89,
+    verdieping: 86,
+    variatie: 82,
+    experiment: 78,
+    eigen: 81,
+  };
+  let score = baseByStrategy[params.strategy];
+
+  if (params.themeStat && params.themeStat.count > 0) {
+    const delta = params.themeStat.smoothedScore - params.channelMeanScore;
+    score += Math.max(-6, Math.min(7, Math.round(delta * 0.45)));
+  }
+
+  const lower = `${params.title} ${params.blueprint?.hookAngleEn ?? ''}`.toLowerCase();
+  if (lower.includes('without')) score += 2;
+  if (/\b(why|silent|chase|respect|calm|never|fast|instant)\b/.test(lower)) score += 2;
+  if (params.title.length >= 28 && params.title.length <= 54) score += 2;
+  if (params.hasDuplicateWarning) score -= 12;
+
+  let hash = 0;
+  for (let i = 0; i < params.id.length; i += 1) {
+    hash = (hash * 31 + params.id.charCodeAt(i)) % 997;
+  }
+  score += (hash % 4) - 1;
+  return Math.max(62, Math.min(98, Math.round(score)));
+}
 
 function makeCustomHookTitle(rawTopic: string): {
   validTitle: string;
@@ -1347,6 +1385,7 @@ export function recommendSmartQuestions(params: {
     }
     const { validTitle, theme, question } = makeCustomHookTitle(trimmedCustom);
     const meta = PSYCHOLOGY_THEMES[theme];
+    const stat = themeSummary.themes.find((t) => t.theme === theme);
     suggestions.push({
       id: `custom-${theme}-${seed}`,
       title: validTitle,
@@ -1355,6 +1394,14 @@ export function recommendSmartQuestions(params: {
       themeLabel: meta.label,
       strategy: 'eigen',
       strategyLabel: STRATEGY_BADGE_LABELS.eigen,
+      viralScore: computeSuggestionViralScore({
+        id: `custom-${theme}-${seed}`,
+        title: validTitle,
+        strategy: 'eigen',
+        themeStat: stat,
+        channelMeanScore: themeSummary.channelMeanScore,
+        hasDuplicateWarning: Boolean(customMatchWarning),
+      }),
       explanation: existingMatch
         ? `Gebaseerd op jouw invoer — lijkt al op "${existingMatch.matchedTitle}", dus pas de invalshoek aan om herhaling te voorkomen.`
         : `Ingedeeld onder ${meta.shortLabel} en direct vertaald naar een concrete vraag die nog niet in jouw kanaal staat.`,
@@ -1369,6 +1416,7 @@ export function recommendSmartQuestions(params: {
     const bp = pickFromTheme(primaryStat.theme, seed) ?? pickFallback(seed);
     if (bp) {
       const stat = themeSummary.themes.find((t) => t.theme === bp.theme)!;
+      const strategy: SuggestionStrategy = leading ? 'winnend' : 'verdieping';
       const explanation =
         leading && leading.count >= 3
           ? `${stat.label} scoort gemiddeld ${stat.avgViews.toLocaleString('nl-NL')} views (${stat.count} Shorts) — dit is een nieuwe vraag die nog niet op je kanaal staat.`
@@ -1381,8 +1429,17 @@ export function recommendSmartQuestions(params: {
         unansweredQuestion: bp.question,
         theme: bp.theme,
         themeLabel: PSYCHOLOGY_THEMES[bp.theme].label,
-        strategy: leading ? 'winnend' : 'verdieping',
-        strategyLabel: leading ? STRATEGY_BADGE_LABELS.winnend : STRATEGY_BADGE_LABELS.verdieping,
+        strategy,
+        strategyLabel: STRATEGY_BADGE_LABELS[strategy],
+        viralScore: computeSuggestionViralScore({
+          id: bp.id,
+          title: bp.hookTitle,
+          strategy,
+          themeStat: stat,
+          channelMeanScore: themeSummary.channelMeanScore,
+          hasDuplicateWarning: false,
+          blueprint: bp,
+        }),
         explanation,
         variantSeed: Math.abs(seed),
         duplicateWarning: null,
@@ -1408,6 +1465,15 @@ export function recommendSmartQuestions(params: {
         themeLabel: PSYCHOLOGY_THEMES[bp.theme].label,
         strategy: 'verdieping',
         strategyLabel: STRATEGY_BADGE_LABELS.verdieping,
+        viralScore: computeSuggestionViralScore({
+          id: bp.id,
+          title: bp.hookTitle,
+          strategy: 'verdieping',
+          themeStat: stat,
+          channelMeanScore: themeSummary.channelMeanScore,
+          hasDuplicateWarning: false,
+          blueprint: bp,
+        }),
         explanation:
           bp.theme === leading?.theme
             ? `Andere psychologische laag binnen ${stat.shortLabel} zodat je niet steeds dezelfde uitleg herhaalt.`
@@ -1437,6 +1503,15 @@ export function recommendSmartQuestions(params: {
         themeLabel: PSYCHOLOGY_THEMES[bp.theme].label,
         strategy: 'variatie',
         strategyLabel: STRATEGY_BADGE_LABELS.variatie,
+        viralScore: computeSuggestionViralScore({
+          id: bp.id,
+          title: bp.hookTitle,
+          strategy: 'variatie',
+          themeStat: stat,
+          channelMeanScore: themeSummary.channelMeanScore,
+          hasDuplicateWarning: false,
+          blueprint: bp,
+        }),
         explanation: `Houdt je kanaal gevarieerd met ${stat.label} — zo blijft het algoritme breed testen zonder vast te roesten.`,
         variantSeed: Math.abs(seed + 2),
         duplicateWarning: null,
@@ -1466,6 +1541,15 @@ export function recommendSmartQuestions(params: {
         themeLabel: PSYCHOLOGY_THEMES[bp.theme].label,
         strategy: 'experiment',
         strategyLabel: STRATEGY_BADGE_LABELS.experiment,
+        viralScore: computeSuggestionViralScore({
+          id: bp.id,
+          title: bp.hookTitle,
+          strategy: 'experiment',
+          themeStat: stat,
+          channelMeanScore: themeSummary.channelMeanScore,
+          hasDuplicateWarning: false,
+          blueprint: bp,
+        }),
         explanation: reason,
         variantSeed: Math.abs(seed + 3),
         duplicateWarning: null,
@@ -1477,6 +1561,7 @@ export function recommendSmartQuestions(params: {
   while (suggestions.length < count) {
     const bp = pickFallback(seed + suggestions.length);
     if (!bp) break;
+    const stat = themeSummary.themes.find((t) => t.theme === bp.theme);
     suggestions.push({
       id: bp.id,
       title: bp.hookTitle,
@@ -1485,6 +1570,15 @@ export function recommendSmartQuestions(params: {
       themeLabel: PSYCHOLOGY_THEMES[bp.theme].label,
       strategy: 'variatie',
       strategyLabel: STRATEGY_BADGE_LABELS.variatie,
+      viralScore: computeSuggestionViralScore({
+        id: bp.id,
+        title: bp.hookTitle,
+        strategy: 'variatie',
+        themeStat: stat,
+        channelMeanScore: themeSummary.channelMeanScore,
+        hasDuplicateWarning: false,
+        blueprint: bp,
+      }),
       explanation: `Onbeantwoorde psychologische vraag binnen ${PSYCHOLOGY_THEMES[bp.theme].label}.`,
       variantSeed: Math.abs(seed + suggestions.length),
       duplicateWarning: null,

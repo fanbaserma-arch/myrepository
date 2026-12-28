@@ -389,10 +389,14 @@ test('1 sentence = 1 beat, preserves quotes for bubbles only, and creates seamle
   const multi =
     "Steadly say: 'Hold On, let me finish that thought.' And then breathe, slowly.";
   const beats = splitScriptToBeats(multi);
-  assert.equal(beats.length, 2, `Expected 2 beats, got ${beats.length}: ${beats.map((b) => b.say).join(' | ')}`);
-  assert.equal(beats[0].speechBubbles?.[0]?.text, 'Hold On, let me finish that thought.');
-  assert.ok((beats[0].speechBubbles?.[0]?.text.length ?? 0) <= 40);
-  assert.equal(beats[1].speechBubbles ?? undefined, undefined);
+  assert.equal(beats.length, 3, `Expected 3 beats, got ${beats.length}: ${beats.map((b) => b.say).join(' | ')}`);
+  assert.equal(beats[0].say, 'Steadly say:');
+  assert.equal(beats[0].speechBubbles ?? undefined, undefined);
+  assert.equal(beats[1].say, '"Hold On, let me finish that thought."');
+  assert.equal(beats[1].speechBubbles?.[0]?.text, 'Hold On, let me finish that thought.');
+  assert.ok((beats[1].speechBubbles?.[0]?.text.length ?? 0) <= 40);
+  assert.equal(beats[2].say, 'And then breathe, slowly.');
+  assert.equal(beats[2].speechBubbles ?? undefined, undefined);
 
   const quotedBubble = extractQuotedTextForBubble("Steadly say: 'Hold On, let me finish that thought'");
   assert.ok(quotedBubble);
@@ -406,7 +410,10 @@ test('1 sentence = 1 beat, preserves quotes for bubbles only, and creates seamle
       lockedVoice: lang === 'en' ? 'en-US-AndrewNeural' : 'nl-NL-FennaNeural',
       loopEndings: true,
     });
-    assert.ok(pkg.beats.length >= 4);
+    assert.ok(pkg.beats.length >= 5);
+    const quoteBeats = pkg.beats.filter((b) => (b.speechBubbles?.length ?? 0) > 0);
+    assert.equal(quoteBeats.length, 1, 'Expected standalone quote beat with speech bubble');
+    assert.ok(pkg.qualityCheck.wordCount >= 55 && pkg.qualityCheck.wordCount <= 70);
     for (let i = 0; i < pkg.beats.length - 1; i++) {
       const say = pkg.beats[i].say.trim();
       assert.match(say, /[.!?]["”'’]?$/, `Beat ${i} did not end with sentence punctuation: "${say}"`);

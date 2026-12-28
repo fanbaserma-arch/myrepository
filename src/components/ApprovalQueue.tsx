@@ -732,130 +732,134 @@ export default function ApprovalQueue({
             </section>
 
             <div className="lg:col-span-7 space-y-5">
-              {/* Kwaliteitscheck vóór goedkeuring (harde gate) */}
-              {qualityCheck && (
-                <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      {qualityCheck.blocked ? (
+              {/* Kwaliteitscheck & bron (ingeklapt voor rustig overzicht) */}
+              {(qualityCheck || matchedCitation || claimSourceDoi.trim()) && (
+                <details className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                  <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-white select-none">
+                    <span className="inline-flex items-center gap-1.5">
+                      {qualityCheck?.blocked ? (
                         <ShieldAlert className="h-4 w-4 text-red-500" />
                       ) : (
                         <ShieldCheck className="h-4 w-4 text-emerald-500" />
                       )}
-                      Kwaliteitscheck vóór goedkeuring
-                    </h3>
-                    {qualityCheck.blocked && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleRegenerateWithinRules()}
-                        className="min-h-[34px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] px-3 text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        Automatisch hergenereren binnen regels
-                      </button>
-                    )}
-                  </div>
-
-                  {(qualityCheck.blocked || exportGate?.blocked) && (
-                    <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                      Aandachtspunten (geen blokkade — jij beslist):{' '}
-                      {[
-                        ...(qualityCheck.blocked ? qualityCheck.blockerReasons : []),
-                        ...(exportGate?.blocked ? exportGate.blockerReasons : []),
-                      ].join(' ')}
-                    </div>
-                  )}
-
-                  {exportGate && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {exportGate.checks.map((chk) => (
-                        <div
-                          key={chk.id}
-                          className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
-                            chk.passed
-                              ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
-                              : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-semibold text-slate-900 dark:text-white inline-flex items-start gap-1">
-                              {chk.passed ? (
-                                <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                              )}
-                              <span>{chk.label}</span>
-                            </span>
-                            <span className={`font-mono text-[10px] font-bold shrink-0 ${chk.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                              {chk.passed ? 'OK' : 'LET OP'}
-                            </span>
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-300 leading-snug">{chk.detail}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {qualityCheck.checks.map((chk) => (
-                      <div
-                        key={chk.key}
-                        className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
-                          chk.passed
-                            ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
-                            : chk.blocking
-                              ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/30'
-                              : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="font-semibold text-slate-900 dark:text-white inline-flex items-start gap-1">
-                            {chk.passed ? (
-                              <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            ) : (
-                              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                            )}
-                            <span>{chk.label}</span>
-                          </span>
-                          <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
-                            {chk.actual}
-                          </span>
-                        </div>
-                        <p className="text-slate-500 dark:text-slate-400 leading-snug">{chk.detail}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Psychologie-onderzoek & Bron */}
-              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <BookOpen className="h-4 w-4 text-slate-500" />
-                  Onderbouwde psychologie-bron
-                </h3>
-                {matchedCitation ? (
-                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3 text-xs space-y-1">
-                    <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                      {matchedCitation.authors} ({matchedCitation.year}) — {matchedCitation.publication}
-                    </p>
-                    <p className="text-emerald-800 dark:text-emerald-300 italic">{matchedCitation.title}</p>
-                    <p className="text-emerald-800/90 dark:text-emerald-200/90">{matchedCitation.principle}</p>
-                  </div>
-                ) : claimSourceDoi.trim() ? (
-                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3 text-xs text-emerald-900 dark:text-emerald-200">
-                    Zelf opgegeven onderzoeksbron: <strong>{claimSourceDoi}</strong>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>
-                      Vlag: geen onderbouwde psychologie-bron gekoppeld. Het systeem verzint nooit studies of cijfers — vul hieronder een echte bron in of hergenereer op een onderbouwd thema.
+                      Kwaliteitscheck &amp; bron
                     </span>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      {exportGate
+                        ? `${exportGate.checks.filter((c) => c.passed).length}/${exportGate.checks.length} OK`
+                        : 'Details bekijken'}
+                    </span>
+                  </summary>
+
+                  <div className="mt-4 space-y-4">
+                    {qualityCheck && (
+                      <div className="space-y-3">
+                        {qualityCheck.blocked && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                            <span>
+                              {[
+                                ...qualityCheck.blockerReasons,
+                                ...(exportGate?.blocked ? exportGate.blockerReasons : []),
+                              ].join(' ')}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void handleRegenerateWithinRules()}
+                              className="min-h-[32px] rounded-lg bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] px-2.5 text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              Hergenereren
+                            </button>
+                          </div>
+                        )}
+
+                        {exportGate && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {exportGate.checks.map((chk) => (
+                              <div
+                                key={chk.id}
+                                className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
+                                  chk.passed
+                                    ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
+                                    : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-semibold text-slate-900 dark:text-white inline-flex items-start gap-1">
+                                    {chk.passed ? (
+                                      <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                    ) : (
+                                      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                    )}
+                                    <span>{chk.label}</span>
+                                  </span>
+                                  <span className={`font-mono text-[10px] font-bold shrink-0 ${chk.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                                    {chk.passed ? 'OK' : 'LET OP'}
+                                  </span>
+                                </div>
+                                <p className="text-slate-600 dark:text-slate-300 leading-snug">{chk.detail}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {qualityCheck.checks.map((chk) => (
+                            <div
+                              key={chk.key}
+                              className={`rounded-xl border px-3 py-2 text-[11px] space-y-0.5 ${
+                                chk.passed
+                                  ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
+                                  : chk.blocking
+                                    ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/30'
+                                    : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-semibold text-slate-900 dark:text-white inline-flex items-start gap-1">
+                                  {chk.passed ? (
+                                    <Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                  )}
+                                  <span>{chk.label}</span>
+                                </span>
+                                <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                                  {chk.actual}
+                                </span>
+                              </div>
+                              <p className="text-slate-500 dark:text-slate-400 leading-snug">{chk.detail}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <BookOpen className="h-3.5 w-3.5 text-slate-500" />
+                        Bron
+                      </p>
+                      {matchedCitation ? (
+                        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3 text-xs space-y-1">
+                          <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                            {matchedCitation.authors} ({matchedCitation.year}) — {matchedCitation.publication}
+                          </p>
+                          <p className="text-emerald-800 dark:text-emerald-300 italic">{matchedCitation.title}</p>
+                          <p className="text-emerald-800/90 dark:text-emerald-200/90">{matchedCitation.principle}</p>
+                        </div>
+                      ) : claimSourceDoi.trim() ? (
+                        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3 text-xs text-emerald-900 dark:text-emerald-200">
+                          Zelf opgegeven bron: <strong>{claimSourceDoi}</strong>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Geen vaste bron gekoppeld.</p>
+                      )}
+                    </div>
                   </div>
-                )}
-              </section>
+                </details>
+              )}
 
               {/* Titel & 5 Hooks */}
               <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
@@ -1205,14 +1209,17 @@ export default function ApprovalQueue({
             </div>
           </section>
 
-          {/* Volledige beslissingslog */}
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <HelpCircle className="h-4 w-4 text-slate-500" />
-              Waarom maakte het systeem elke keuze? (en niet iets anders)
-            </h3>
+          {/* Beslissingslog (ingeklapt) */}
+          <details className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-white select-none">
+              <span className="inline-flex items-center gap-1.5">
+                <HelpCircle className="h-4 w-4 text-slate-500" />
+                Beslissingslog bekijken ({decisionItems.length})
+              </span>
+              <span className="text-[11px] font-normal text-slate-500">Uitleg keuzes</span>
+            </summary>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
               {decisionItems.map((d) => {
                 const badge = EVIDENCE_BADGE_MAP[d.evidenceLevel];
                 return (
@@ -1240,7 +1247,7 @@ export default function ApprovalQueue({
                 );
               })}
             </div>
-          </section>
+          </details>
         </>
       )}
     </div>

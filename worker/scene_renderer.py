@@ -403,6 +403,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
         text = m_quote.group(1).strip()
         bubbles = [sb for sb in (beat.get("speechBubbles") or []) if isinstance(sb, dict) and sb.get("style") != "check"]
         bubble_speaker = bubbles[0].get("who") if bubbles else None
+        bubble_kind = "thought" if (bubbles and bubbles[0].get("style") == "thought") else "speech"
         a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
         b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
         if bubble_speaker in ("a", "b"):
@@ -413,7 +414,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
             who = "a"
         else:
             who = "a" if fig_a else ("b" if has_b else "a")
-        return {"who": who, "text": text, "label": "", "kind": "speech"}
+        return {"who": who, "text": text, "label": "", "kind": bubble_kind}
 
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
     if m_inline:

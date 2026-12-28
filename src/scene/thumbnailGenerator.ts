@@ -48,6 +48,8 @@ export interface ThumbnailRenderOptions {
   secondEmotion?: BeatEmotion;
   accentColor?: string;
   scriptHint?: string;
+  characterScale?: number;
+  secondCharacterScale?: number;
 }
 
 export interface ThumbnailDimensions {
@@ -616,6 +618,14 @@ export function renderCustomThumbnail(
   const isPairClose = showSecond && (pose === 'hug' || pose === 'kiss' || secondPose === 'hug' || secondPose === 'kiss');
   const rawAccent = (options.accentColor || STAGE_ACCENT).toUpperCase();
   const accent = rawAccent === '#FFFFFF' ? '#FFFFFF' : STAGE_ACCENT;
+  const charScaleA =
+    typeof options.characterScale === 'number' && Number.isFinite(options.characterScale)
+      ? Math.max(0.55, Math.min(1.75, options.characterScale))
+      : 1;
+  const charScaleB =
+    typeof options.secondCharacterScale === 'number' && Number.isFinite(options.secondCharacterScale)
+      ? Math.max(0.55, Math.min(1.75, options.secondCharacterScale))
+      : 1;
   const wrapped = wrapThumbnailTitle(options.title, options.format, variant);
 
   ctx.save();
@@ -854,8 +864,9 @@ export function renderCustomThumbnail(
   ): void => {
     const close = pose === 'hug' || pose === 'kiss' || secondPose === 'hug' || secondPose === 'kiss';
     const isPunch = pose === 'punch' || pose === 'walk_and_punch';
+    const avgScaleMult = (charScaleA + charScaleB) * 0.5;
     const effSpread = close
-      ? (isVertical ? 76 : 66)
+      ? (isVertical ? 76 : 66) * Math.max(0.85, Math.min(1.3, avgScaleMult))
       : isPunch
         ? (isVertical ? 168 : 175)
         : spreadPx;
@@ -869,14 +880,14 @@ export function renderCustomThumbnail(
           ? 'kiss'
           : pose;
     const framePose = close ? 28 : isPunch ? 18 : 22;
-    drawStaticFigure(ctx, effectivePrimaryPose, emotion, lx, baseY, scaleVal, 1, 4.2, framePose, true, primaryGender);
+    drawStaticFigure(ctx, effectivePrimaryPose, emotion, lx, baseY, scaleVal * charScaleA, 1, 4.2, framePose, true, primaryGender);
     drawStaticFigure(
       ctx,
       secondPose,
       secondEmotion,
       rx,
       baseY,
-      scaleVal,
+      scaleVal * charScaleB,
       sFace,
       sFace === -1 ? 4.2 : -4.2,
       framePose,
@@ -884,7 +895,7 @@ export function renderCustomThumbnail(
       secondGender,
     );
     if (close || emotion === 'in_love' || secondEmotion === 'in_love') {
-      drawFigureFx(ctx, 'love_hearts', centerX, baseY - (isVertical ? 44 : 32), scaleVal * 0.94, 1, framePose);
+      drawFigureFx(ctx, 'love_hearts', centerX, baseY - (isVertical ? 44 : 32), scaleVal * avgScaleMult * 0.94, 1, framePose);
     }
   };
 
@@ -907,6 +918,8 @@ export function renderCustomThumbnail(
           ? width * 0.73
           : width * 0.72;
     const figScale = isVertical ? 1.88 : 1.52;
+    const scaleA = figScale * charScaleA;
+    const scaleB = figScale * charScaleB;
     const secondFacing: 1 | -1 = isCloseCouple || poseShouldMirrorOnRight(secondPose) ? -1 : 1;
     const effectivePrimaryPose: PoseName =
       showSecond && secondPose === 'hug' && (pose === 'point' || pose === 'idle' || pose === 'explain')
@@ -916,7 +929,7 @@ export function renderCustomThumbnail(
           : pose;
     const framePose = isCloseCouple ? 28 : isPunchPose ? 18 : 22;
 
-    drawStaticFigure(ctx, effectivePrimaryPose, emotion, leftX, floorY, figScale, 1, 4.2, framePose, true, primaryGender);
+    drawStaticFigure(ctx, effectivePrimaryPose, emotion, leftX, floorY, scaleA, 1, 4.2, framePose, true, primaryGender);
     if (showSecond) {
       drawStaticFigure(
         ctx,
@@ -924,7 +937,7 @@ export function renderCustomThumbnail(
         secondEmotion,
         rightX,
         floorY,
-        figScale,
+        scaleB,
         secondFacing,
         secondFacing === -1 ? 4.2 : -4.2,
         framePose,
@@ -932,7 +945,7 @@ export function renderCustomThumbnail(
         secondGender,
       );
       if (isCloseCouple || emotion === 'in_love' || secondEmotion === 'in_love') {
-        drawFigureFx(ctx, 'love_hearts', width * 0.5, floorY - (isVertical ? 44 : 32), figScale * 0.94, 1, framePose);
+        drawFigureFx(ctx, 'love_hearts', width * 0.5, floorY - (isVertical ? 44 : 32), ((scaleA + scaleB) * 0.5) * 0.94, 1, framePose);
       }
     }
 
@@ -978,7 +991,7 @@ export function renderCustomThumbnail(
     if (showSecond) {
       drawPairOnStage(figX, figY, figScale * 0.84, isVertical ? 170 : 155);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 0, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale * charScaleA, 1, 0, 22, true, primaryGender);
     }
   } else if (variant === 'cinema') {
     const figX = isVertical ? width * 0.44 : width * 0.34;
@@ -986,7 +999,7 @@ export function renderCustomThumbnail(
     if (showSecond) {
       drawPairOnStage(isVertical ? width * 0.46 : width * 0.36, floorY, figScale * 0.9, isVertical ? 158 : 148);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 3.5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, 1, 3.5, 22, true, primaryGender);
     }
     drawPropBadge(
       ctx,
@@ -1005,7 +1018,7 @@ export function renderCustomThumbnail(
     if (showSecond) {
       drawPairOnStage(isVertical ? width * 0.45 : width * 0.74, floorY, figScale * 0.88, isVertical ? 150 : 138);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, isVertical ? 1 : -1, 3.5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, isVertical ? 1 : -1, 3.5, 22, true, primaryGender);
     }
     drawPropBadge(
       ctx,
@@ -1037,7 +1050,7 @@ export function renderCustomThumbnail(
     if (showSecond) {
       drawPairOnStage(figX, floorY, figScale * 0.92, isVertical ? 168 : 152);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 2.5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, 1, 2.5, 22, true, primaryGender);
     }
   } else {
     // Spotlight / stairs / noir / frame — upgrade angry/shout, litter_trash, brag_tall into rich situational scenes!
@@ -1055,7 +1068,7 @@ export function renderCustomThumbnail(
         localFrame: 22,
       });
       const giantX = isVertical ? width * 0.25 : width * 0.28;
-      const giantScale = isVertical ? 2.48 : 2.1;
+      const giantScale = (isVertical ? 2.48 : 2.1) * charScaleA;
       drawStaticFigure(ctx, 'shout', 'angry', giantX, floorY, giantScale, 1, 6, 22, true, primaryGender);
       drawFigureFx(ctx, 'dragon_shout', giantX, floorY, giantScale, 1, 22);
     } else if (isLitter) {
@@ -1069,7 +1082,7 @@ export function renderCustomThumbnail(
         localFrame: 24,
       });
       const figX = isVertical ? width * 0.30 : width * 0.34;
-      const figScale = isVertical ? 2.1 : 1.72;
+      const figScale = (isVertical ? 2.1 : 1.72) * charScaleA;
       drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, 1, 5, 22, true, primaryGender);
     } else {
       const figX = isVertical ? width * 0.44 : width * 0.34;
@@ -1079,13 +1092,14 @@ export function renderCustomThumbnail(
           ? floorY - (isVertical ? 140 : 100)
           : floorY;
       const figScale = isVertical ? 2.15 : 1.75;
+      const scaledMain = figScale * charScaleA;
       if (isBrag) {
         drawScenicProp(ctx, { kind: 'pedestal', x: figX, y: floorY, scale: isVertical ? 1.18 : 1.0, facing: 1, progress: 1 });
       }
       if (showSecond && !isBrag) {
         drawPairOnStage(isVertical ? width * 0.45 : width * 0.36, figY, figScale * 0.9, isVertical ? 165 : 150);
       } else {
-        drawStaticFigure(ctx, pose, emotion, figX, figY, figScale, 1, 3.5, 22, true, primaryGender);
+        drawStaticFigure(ctx, pose, emotion, figX, figY, scaledMain, 1, 3.5, 22, true, primaryGender);
         if (showSecond && isBrag) {
           drawStaticFigure(
             ctx,
@@ -1093,7 +1107,7 @@ export function renderCustomThumbnail(
             secondEmotion,
             isVertical ? width * 0.72 : width * 0.60,
             floorY,
-            figScale * 0.88,
+            figScale * 0.88 * charScaleB,
             -1,
             4.2,
             22,
@@ -1103,13 +1117,13 @@ export function renderCustomThumbnail(
         }
       }
       if (emotion === 'in_love' && !(showSecond && !isBrag)) {
-        drawFigureFx(ctx, 'love_hearts', figX, figY, figScale, 1, 22);
+        drawFigureFx(ctx, 'love_hearts', figX, figY, scaledMain, 1, 22);
       } else if (emotion === 'sad') {
-        drawFigureFx(ctx, 'gloom_lines', figX, figY, figScale, 1, 22);
+        drawFigureFx(ctx, 'gloom_lines', figX, figY, scaledMain, 1, 22);
       } else if (emotion === 'overwhelmed') {
-        drawFigureFx(ctx, 'overthink_spiral', figX, figY, figScale, 1, 22);
+        drawFigureFx(ctx, 'overthink_spiral', figX, figY, scaledMain, 1, 22);
       } else if (emotion === 'anxious' || emotion === 'ashamed') {
-        drawFigureFx(ctx, 'sweat_drops', figX, figY, figScale, 1, 22);
+        drawFigureFx(ctx, 'sweat_drops', figX, figY, scaledMain, 1, 22);
       }
       drawPropBadge(
         ctx,

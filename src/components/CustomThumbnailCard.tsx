@@ -57,6 +57,8 @@ export default function CustomThumbnailCard({
   const [secondPose, setSecondPose] = useState<PoseName>(inferred.secondPose);
   const [secondEmotion, setSecondEmotion] = useState<BeatEmotion>(inferred.secondEmotion);
   const [accentColor, setAccentColor] = useState<string>('#F4E34A');
+  const [characterScale, setCharacterScale] = useState<number>(1);
+  const [secondCharacterScale, setSecondCharacterScale] = useState<number>(1);
   const [userTouchedStyle, setUserTouchedStyle] = useState(false);
   const [downloadedNotice, setDownloadedNotice] = useState(false);
 
@@ -124,6 +126,8 @@ export default function CustomThumbnailCard({
         secondEmotion,
         accentColor,
         scriptHint: script,
+        characterScale,
+        secondCharacterScale,
       });
     };
 
@@ -139,7 +143,7 @@ export default function CustomThumbnailCard({
       };
     }
     return undefined;
-  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, showSecondPerson, secondGender, secondPose, secondEmotion, accentColor, script]);
+  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, showSecondPerson, secondGender, secondPose, secondEmotion, accentColor, script, characterScale, secondCharacterScale]);
 
   function handleDownloadPng() {
     const canvas = canvasRef.current;
@@ -172,6 +176,8 @@ export default function CustomThumbnailCard({
     setSecondPose(inferred.secondPose);
     setSecondEmotion(inferred.secondEmotion);
     setAccentColor('#F4E34A');
+    setCharacterScale(1);
+    setSecondCharacterScale(1);
   }
 
   function handleRandomCombo() {
@@ -257,7 +263,7 @@ export default function CustomThumbnailCard({
               >
                 Korte tekst op thumbnail
               </label>
-              {(customTitle !== null || userTouchedStyle) && (
+              {(customTitle !== null || userTouchedStyle || characterScale !== 1 || secondCharacterScale !== 1) && (
                 <button
                   type="button"
                   onClick={handleReset}
@@ -443,6 +449,48 @@ export default function CustomThumbnailCard({
                 </label>
               </div>
             )}
+
+            <div className={`grid gap-2.5 pt-1 border-t border-slate-200 dark:border-slate-700/70 ${showSecondPerson && !compact ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  <span>Grootte karakter</span>
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {Math.round(characterScale * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Grootte hoofdpersoon"
+                  min={0.6}
+                  max={1.6}
+                  step={0.05}
+                  value={characterScale}
+                  onChange={(e) => setCharacterScale(Number(e.target.value))}
+                  className="w-full accent-slate-900 dark:accent-[#F4E34A]"
+                />
+              </label>
+
+              {showSecondPerson && (
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    <span>Grootte 2e persoon</span>
+                    <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      {Math.round(secondCharacterScale * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Grootte tweede persoon"
+                    min={0.6}
+                    max={1.6}
+                    step={0.05}
+                    value={secondCharacterScale}
+                    onChange={(e) => setSecondCharacterScale(Number(e.target.value))}
+                    className="w-full accent-slate-900 dark:accent-[#F4E34A]"
+                  />
+                </label>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">

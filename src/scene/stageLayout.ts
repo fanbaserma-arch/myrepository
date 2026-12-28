@@ -227,7 +227,8 @@ export function detectDialogueInfo(
   const mQuote = FULL_QUOTE_RE.exec(rawSay);
   if (mQuote) {
     const text = mQuote[1].trim();
-    const bubbleSpeaker = (beat.speechBubbles ?? []).find((sb) => sb.style !== 'check')?.who;
+    const firstBubble = (beat.speechBubbles ?? []).find((sb) => sb.style !== 'check');
+    const bubbleSpeaker = firstBubble?.who;
     const poseA = figA?.pose;
     const poseB = figB?.pose;
     let who: 'a' | 'b' = 'a';
@@ -246,7 +247,13 @@ export function detectDialogueInfo(
     } else {
       who = figA ? 'a' : hasB ? 'b' : 'a';
     }
-    return { who, text, label: '', isFullDialogue: true, kind: 'speech' };
+    return {
+      who,
+      text,
+      label: '',
+      isFullDialogue: true,
+      kind: firstBubble?.style === 'thought' ? 'thought' : 'speech',
+    };
   }
 
   const mInline = INLINE_ATTR_QUOTE_RE.exec(rawSay);
