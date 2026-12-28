@@ -689,11 +689,8 @@ def run_autopilot() -> int:
             print(f"[Autopilot] Alleen YouTube Studio-analyse bijgewerkt voor gebruiker {user_id}.", flush=True)
             continue
 
-        if yt_token and not DRY_RUN:
-            try:
-                _publish_due_approved_shorts(user_id, yt_token)
-            except Exception as exc:
-                print(f"[Autopilot] Fout bij publiceren goedgekeurde Shorts: {exc}", flush=True)
+        # STRIKTE VEILIGHEID: Geen rechtstreekse publicatie vanuit explainer_videos.
+        # Alle publicaties lopen uitsluitend via de goedgekeurde scheduled_posts rijen in process_scheduled_posts.
 
         if not _should_generate_now(setting):
             print(f"[Autopilot] Nog niet aan de beurt voor gebruiker {user_id}.", flush=True)
@@ -757,20 +754,12 @@ def run_autopilot() -> int:
                     flush=True,
                 )
 
+            # STRIKTE VEILIGHEID: Nooit automatisch direct uploaden zonder goedkeuring.
+            # Elke video wordt als 'ready' opgeslagen in de wachtrij zodat de gebruiker
+            # deze eerst kan beoordelen. Publicatie gebeurt UITSLUITEND via een goedgekeurde scheduled_posts rij.
             yt_video_id: Optional[str] = None
             status = "ready"
-            if bool(setting.get("auto_publish")) and yt_token:
-                yt_video_id = upload_short_to_youtube(
-                    access_token=yt_token,
-                    mp4_path=out_mp4,
-                    thumbnail_path=best_thumb,
-                    title=payload["title"],
-                    description=payload["description"],
-                    tags=payload["tags"],
-                    privacy_status=_normalize_privacy_status(setting.get("privacy_status")),
-                )
-                status = "posted"
-                print(f"[Autopilot] Geüpload naar YouTube: https://youtube.com/shorts/{yt_video_id}", flush=True)
+            print(f"[Autopilot] Video gegenereerd en gereed gezet voor goedkeuring (ID: {payload['title']}). Geen automatische upload zonder goedkeuring.", flush=True)
 
             # Bewaar video-record in Supabase
             row_body: Dict[str, Any] = {

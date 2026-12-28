@@ -924,6 +924,7 @@ export default function AutopilotDashboard({
           userId={userId}
           localOnly={localOnly}
           videos={videos}
+          insights={insights}
           snapshots={snapshots}
           lockedVoice={settings.lockedVoice}
           onRefreshVideos={onRefreshVideos}

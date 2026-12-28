@@ -54,7 +54,7 @@ interface Props {
   userId?: string;
   localOnly: boolean;
   videos: ExplainerVideoRow[];
-  insights: ChannelInsights;
+  insights?: ChannelInsights;
   availableTopics: string[];
   onRefreshVideos: () => Promise<void>;
   onOpenEditor: (id: string) => void;
@@ -299,6 +299,11 @@ export default function ApprovalQueue({
     };
   }, [supabase, localOnly, activeVideo?.final_video_path]);
 
+  const safeInsights = useMemo(
+    () => insights ?? { hasSufficientData: false, bestDurationMinSec: 20, bestDurationMaxSec: 38 },
+    [insights],
+  );
+
   const titleLint = useMemo(() => lintShortTitle(chosenTitle), [chosenTitle]);
   const audit = useMemo(
     () =>
@@ -307,11 +312,11 @@ export default function ApprovalQueue({
             chosenTitle,
             beats,
             tempo,
-            insights.hasSufficientData ? insights.bestDurationMinSec : 20,
-            insights.hasSufficientData ? insights.bestDurationMaxSec : 38,
+            safeInsights.hasSufficientData ? safeInsights.bestDurationMinSec : 20,
+            safeInsights.hasSufficientData ? safeInsights.bestDurationMaxSec : 38,
           )
         : null,
-    [activeVideo, chosenTitle, beats, tempo, insights],
+    [activeVideo, chosenTitle, beats, tempo, safeInsights],
   );
 
   const scheduledUtcIso = useMemo(() => dutchInputToUtcIso(dutchTimeInput), [dutchTimeInput]);
@@ -337,7 +342,7 @@ export default function ApprovalQueue({
       audit,
       voice: activeVideo.voice?.startsWith('en-') ? activeVideo.voice : 'en-US-AndrewNeural',
       musicDesc: moodDisplayLabel(mood),
-      insights,
+      insights: safeInsights,
     });
   }, [
     activeVideo,
@@ -349,7 +354,7 @@ export default function ApprovalQueue({
     scheduleCandidates,
     scheduledDutchLabel,
     selectedThumb,
-    insights,
+    safeInsights,
   ]);
 
   if (reviewable.length === 0) {
@@ -540,6 +545,31 @@ export default function ApprovalQueue({
           })
           .eq('id', activeVideo.id);
         if (error) throw new Error(error.message);
+
+        // Maak altijd een goedgekeurde rij aan in scheduled_posts zodat de publicatiewachtrij
+        // deze strikt gecontroleerd kan posten zodra de tijd bereikt is
+        await supabase.from('scheduled_posts').insert({
+          user_id: activeVideo.user_id || userId,
+          video_id: activeVideo.id,
+          platforms: ['youtube'],
+          scheduled_at: scheduledUtcIso,
+          publish_now: false,
+          timezone: 'Europe/Amsterdam',
+          status: 'scheduled',
+          thumbnail_mode: selectedThumb ? 'beat' : 'auto',
+          thumbnail_beat_index: selectedThumb?.beatIndex ?? 0,
+          youtube_settings: {
+            title: titleLint.title,
+            description: chosenDescription.trim(),
+            tags: language === 'en' ? ['shorts', 'psychology', 'communication'] : ['shorts', 'psychologie', 'gedrag'],
+            privacy: chosenPrivacy,
+            pinned_comment: pinnedComment.trim(),
+            made_for_kids: madeForKids,
+          },
+          instagram_settings: {},
+          youtube_status: 'pending',
+          instagram_status: 'skipped',
+        });
       } else {
         upsertLocalVideo({
           id: activeVideo.id,
