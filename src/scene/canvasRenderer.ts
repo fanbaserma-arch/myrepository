@@ -621,17 +621,50 @@ export function drawCanvasProp(
   ctx.translate(prop.x, prop.y);
   ctx.scale(prop.scale, prop.scale);
 
-  // Zachte achtergrondgloed (geen cirkel achter rechthoekige Like/Subscribe-knoppen)
+  // Luxury editorial medallion frame (strict 3-color palette: #F4E34A, #FFFFFF, #07080c)
   if (prop.kind !== 'like' && prop.kind !== 'subscribe') {
-    ctx.fillStyle = hexToRgba(accentColor, 0.08);
+    const outerGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, 50);
+    outerGrad.addColorStop(0, hexToRgba(accentColor, 0.14));
+    outerGrad.addColorStop(0.65, hexToRgba(accentColor, 0.05));
+    outerGrad.addColorStop(1, hexToRgba(accentColor, 0));
+    ctx.fillStyle = outerGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 46, 0, Math.PI * 2);
+    ctx.arc(0, 0, 50, 0, Math.PI * 2);
     ctx.fill();
+
+    // Subtle crisp double hairline ring + 4 cardinal diamond accents
+    ctx.strokeStyle = hexToRgba(accentColor, 0.28);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 39, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = accentColor;
+    for (const [dx, dy] of [
+      [0, -44],
+      [44, 0],
+      [0, 44],
+      [-44, 0],
+    ] as Array<[number, number]>) {
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 3.2);
+      ctx.lineTo(dx + 3.2, dy);
+      ctx.lineTo(dx, dy + 3.2);
+      ctx.lineTo(dx - 3.2, dy);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   ctx.strokeStyle = accentColor;
-  ctx.fillStyle = hexToRgba(accentColor, 0.1);
-  ctx.lineWidth = 5.5;
+  ctx.fillStyle = hexToRgba(accentColor, 0.12);
+  ctx.lineWidth = 4.2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -1888,17 +1921,49 @@ export function drawPictogramFigureToContext(
     // ACHTERKANT: ponytail sits cleanly OVER the back of the head & upper back, with zero facial features
     drawGirlPonytail(figCtx, bodyColor, localFrame, false, 1, true);
   } else {
+    // Natural independent blinking per character (offset so two characters never blink in lockstep)
+    const blinkCycle = (localFrame + (isMain ? 18 : 63)) % 96;
+    const autoBlink = !opts.eyesClosed && blinkCycle >= 91 && blinkCycle <= 94;
     drawFacialFeatures(
       figCtx,
       opts.emotion,
       opts.eyeOff,
       Boolean(opts.isTalking),
       localFrame,
-      Boolean(opts.eyesClosed),
+      Boolean(opts.eyesClosed) || autoBlink,
       isGirl,
     );
   }
   figCtx.restore();
+
+  // Visible luxury wristwatch dial on raised wrist during 'check_watch'
+  if (opts.pose === 'check_watch') {
+    const wx = geo.leftArm[4] - 2;
+    const wy = geo.leftArm[5];
+    figCtx.save();
+    figCtx.translate(wx, wy);
+    figCtx.fillStyle = STAGE_BG_COLOR;
+    figCtx.strokeStyle = STAGE_ACCENT;
+    figCtx.lineWidth = 3.2;
+    figCtx.fillRect(-10, -5, 20, 10);
+    figCtx.beginPath();
+    figCtx.arc(0, 0, 9.5, 0, Math.PI * 2);
+    figCtx.fillStyle = '#FFFFFF';
+    figCtx.fill();
+    figCtx.stroke();
+    // Moving watch hands
+    const ang = (localFrame * 0.08) % (Math.PI * 2);
+    figCtx.strokeStyle = STAGE_BG_COLOR;
+    figCtx.lineWidth = 2.0;
+    figCtx.lineCap = 'round';
+    figCtx.beginPath();
+    figCtx.moveTo(0, 0);
+    figCtx.lineTo(Math.cos(ang - Math.PI / 2) * 5.8, Math.sin(ang - Math.PI / 2) * 5.8);
+    figCtx.moveTo(0, 0);
+    figCtx.lineTo(0, -4.0);
+    figCtx.stroke();
+    figCtx.restore();
+  }
 
   // Draw crisp monochrome fake smiling mask held in front of face during 'wear_mask'
   if (opts.pose === 'wear_mask') {
@@ -2466,31 +2531,66 @@ export function drawScenicProp(ctx: CanvasRenderingContext2D, prop: ComputedScen
     }
   } else if (prop.kind === 'phone_glow') {
     const lf = prop.localFrame ?? 0;
-    // Upward light cone shining from phone onto bowed face
-    const cone = ctx.createLinearGradient(0, -12, 0, -98);
-    cone.addColorStop(0, 'rgba(244, 227, 74, 0.35)');
+    const f = prop.facing || 1;
+    // Soft upward light cone illuminating the bowed face
+    const cone = ctx.createLinearGradient(0, -18, 0, -124);
+    cone.addColorStop(0, 'rgba(244, 227, 74, 0.34)');
+    cone.addColorStop(0.55, 'rgba(244, 227, 74, 0.12)');
     cone.addColorStop(1, 'rgba(244, 227, 74, 0)');
     ctx.fillStyle = cone;
     ctx.beginPath();
-    ctx.moveTo(-6, -8);
-    ctx.lineTo(-42, -92);
-    ctx.lineTo(36, -92);
-    ctx.lineTo(8, -8);
+    ctx.moveTo(-12, -18);
+    ctx.lineTo(-54, -118);
+    ctx.lineTo(44, -118);
+    ctx.lineTo(12, -18);
     ctx.closePath();
     ctx.fill();
-    // Crisp glowing phone rectangle
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = STAGE_ACCENT;
-    ctx.lineWidth = 3;
-    drawRoundedRectPath(ctx, -7, -20, 14, 24, 3);
+
+    // Realistic handheld smartphone sized clearly relative to character's hands
+    ctx.save();
+    ctx.rotate(f * -0.18);
+    // Outer metallic white frame
+    ctx.fillStyle = '#07080c';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3.2;
+    drawRoundedRectPath(ctx, -16, -30, 32, 56, 6);
     ctx.fill();
     ctx.stroke();
-    // Floating chat dot pulse
-    const dy = (lf * 0.9) % 24;
-    ctx.fillStyle = STAGE_ACCENT;
-    ctx.beginPath();
-    ctx.arc(0, -34 - dy, 3.2, 0, Math.PI * 2);
+    // Glowing inner screen
+    ctx.fillStyle = '#181818';
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 2.0;
+    drawRoundedRectPath(ctx, -12, -24, 24, 44, 3.5);
     ctx.fill();
+    ctx.stroke();
+    // Top speaker notch & subtle screen UI feed lines
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(-5, -27.5, 10, 2);
+    const scrollOff = (lf * 0.6) % 14;
+    ctx.fillStyle = STAGE_ACCENT;
+    drawRoundedRectPath(ctx, -8.5, -18 + scrollOff * 0.4, 17, 6, 1.5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(-8.5, -8 + scrollOff * 0.3, 13, 2.5);
+    ctx.fillRect(-8.5, -3 + scrollOff * 0.3, 16, 2.5);
+    ctx.fillStyle = STAGE_ACCENT;
+    drawRoundedRectPath(ctx, -8.5, 4, 11, 5, 1.5);
+    ctx.fill();
+    // Side thumb silhouette gripping the bezel
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(f * 15, 6 + Math.sin(lf * 0.35) * 3, 4.2, 6.2, f * -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle rising unread notification pulse above phone
+    const dy = (lf * 0.85) % 26;
+    ctx.fillStyle = STAGE_ACCENT;
+    ctx.globalAlpha = Math.max(0, 1 - dy / 26);
+    ctx.beginPath();
+    ctx.arc(f * 2, -40 - dy, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   } else if (prop.kind === 'puppet_strings') {
     // Draw diagonal yellow control strings from puppeteer's hands down to puppet
     const lf = prop.localFrame ?? 0;
@@ -3470,13 +3570,26 @@ export function renderStageToCanvas(
   const { bgCanvas, overlayCanvas } = getStaticCanvasLayers(width, height, floorY);
 
   ctx.save();
+  ctx.fillStyle = STAGE_BG_COLOR;
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bgCanvas, 0, 0);
   drawContrastWash(ctx, data.contrastTone, width, height);
 
-  // Camera zoom anchored cleanly at focal point (eyes for close_up_eyes, center otherwise)
+  // Camera zoom anchored cleanly at focal point (pan + push-in/punch-in/wide shot; captions remain screen-space)
   ctx.translate(width / 2 + data.cameraShakeX, height / 2 + data.cameraShakeY);
   ctx.scale(data.cameraZoom, data.cameraZoom);
   ctx.translate(-data.cameraFocusX, -data.cameraFocusY);
+
+  // Extended floor hairline so wide shots & camera pans never clip the floor line
+  if (data.cameraZoom < 0.99 || Math.abs(data.cameraFocusX - width * 0.5) > 20) {
+    const extFloorGrad = ctx.createLinearGradient(-width * 0.25, floorY, width * 1.25, floorY);
+    extFloorGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    extFloorGrad.addColorStop(0.25, 'rgba(255, 255, 255, 0.14)');
+    extFloorGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.14)');
+    extFloorGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = extFloorGrad;
+    ctx.fillRect(-width * 0.25, floorY, width * 1.5, 2);
+  }
 
   drawRoomSetting(ctx, data.roomSetting, width, height, floorY, data.contrastTone);
 
@@ -3780,6 +3893,87 @@ export function renderStageToCanvas(
       ctx.lineTo(a.x2, a.y2);
       ctx.lineTo(a.hx2, a.hy2);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Flowing topics: curved dashed arc trail + staggered mini luxury icons flying above heads (zero face overlap)
+  if (!data.pickupFlight && data.topicArcs.length > 0 && data.camera !== 'close_up_eyes') {
+    const firstArc = data.topicArcs[0];
+    ctx.save();
+    ctx.strokeStyle = 'rgba(244, 227, 74, 0.28)';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([8, 9]);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(firstArc.startX, firstArc.startY);
+    ctx.quadraticCurveTo(firstArc.ctrlX, firstArc.ctrlY, firstArc.endX, firstArc.endY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    for (const arc of data.topicArcs) {
+      drawCanvasProp(ctx, {
+        kind: arc.kind,
+        x: arc.x,
+        y: arc.y,
+        scale: arc.scale,
+        opacity: arc.opacity,
+      });
+    }
+  }
+
+  // Listener pickup flight: glowing detail leaves speaker's bubble, arcs over heads, morphs into listener's question
+  if (data.pickupFlight && data.camera !== 'close_up_eyes') {
+    const pf = data.pickupFlight;
+    ctx.save();
+    // Glowing curved trajectory behind the flying pickup badge
+    ctx.strokeStyle = 'rgba(244, 227, 74, 0.34)';
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([7, 8]);
+    ctx.beginPath();
+    ctx.moveTo(pf.startX, pf.startY);
+    ctx.quadraticCurveTo(pf.ctrlX, pf.ctrlY, pf.endX, pf.endY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.globalAlpha = pf.opacity;
+    ctx.translate(pf.x, pf.y);
+    ctx.scale(pf.scale, pf.scale);
+    // Soft lit halo expanding as detail lifts off the speech bubble
+    ctx.fillStyle = hexToRgba(STAGE_ACCENT, 0.22 * pf.lit);
+    ctx.beginPath();
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
+    ctx.fill();
+    // Crisp dark medallion badge with yellow frame
+    ctx.fillStyle = STAGE_BG_COLOR;
+    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (pf.morphToQuestion < 0.5) {
+      // Glowing spark dot representing picked-up detail
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(4, -4);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(4, 4);
+      ctx.lineTo(0, 10);
+      ctx.lineTo(-4, 4);
+      ctx.lineTo(-10, 0);
+      ctx.lineTo(-4, -4);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Morphed into crisp next-question mark for listener
+      ctx.fillStyle = STAGE_ACCENT;
+      ctx.font = '900 28px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', 0, 1);
     }
     ctx.restore();
   }

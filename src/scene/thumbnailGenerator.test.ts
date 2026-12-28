@@ -15,7 +15,7 @@ import {
 } from './thumbnailGenerator';
 
 test('catalog exposes maximized poses, symbols, lightings, thumbnail styles, and calm/suspense music moods', () => {
-  assert.equal(ALLOWED_POSES.length, 44, `expected 44 poses, got ${ALLOWED_POSES.length}`);
+  assert.equal(ALLOWED_POSES.length, 45, `expected 45 poses, got ${ALLOWED_POSES.length}`);
   assert.equal(ALLOWED_EMOTIONS.length, 15, `expected 15 emotions, got ${ALLOWED_EMOTIONS.length}`);
   assert.equal(ALLOWED_CAMERAS.length, 5, `expected 5 cameras, got ${ALLOWED_CAMERAS.length}`);
   assert.equal(ALLOWED_FIGURE_FX.length, 11, `expected 11 figure FX, got ${ALLOWED_FIGURE_FX.length}`);
@@ -128,7 +128,7 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
       say: 'Tap like if you noticed this.',
       title: 'HIT LIKE NOW',
       prop: 'like',
-      figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'happy' }],
+      figures: [{ who: 'a', pose: 'smile', at: 'center', emotion: 'happy' }],
     },
     0,
     'snel',

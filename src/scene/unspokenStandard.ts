@@ -1006,7 +1006,7 @@ function buildChoreographyStep(
       { prop: 'warning', lighting: 'spotlight', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'tense', gender: 'boy' }, { who: 'b', pose: 'walk_away', at: 'right', emotion: 'tense', gender: 'girl' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', gender: 'girl' }] },
       { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident', gender: 'girl' }], arrow: { from: 'b', to: 'a' } },
-      { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'happy', gender: 'boy' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'happy', gender: 'girl' }] },
+      { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'smile', at: 'left', emotion: 'happy', gender: 'boy' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'happy', gender: 'girl' }] },
       { prop: 'magnet', lighting: 'halo', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'wave', at: 'right', emotion: 'happy', gender: 'girl' }] },
     ],
     gesprek: [
@@ -1016,7 +1016,7 @@ function buildChoreographyStep(
       { prop: 'clock', lighting: 'dramatic', figures: [{ who: 'a', pose: 'arms_crossed', at: 'center', emotion: 'tense' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'lean_in', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious' }] },
       { prop: 'star', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'explain', at: 'right', emotion: 'happy' }] },
-      { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'happy' }, { who: 'b', pose: 'nod', at: 'right', emotion: 'happy' }] },
+      { prop: 'heart', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'smile', at: 'left', emotion: 'happy' }, { who: 'b', pose: 'smile', at: 'right', emotion: 'happy' }] },
       { prop: 'compass', lighting: 'halo', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
     ],
     respect: [
@@ -1026,7 +1026,7 @@ function buildChoreographyStep(
       { prop: 'hourglass', lighting: 'dramatic', figures: [{ who: 'a', pose: 'step_back', at: 'left', emotion: 'tense' }, { who: 'b', pose: 'point', at: 'right', emotion: 'tense' }] },
       { prop: 'shield', lighting: 'spotlight', figures: [{ who: 'a', pose: 'shield_pose', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'neutral' }] },
       { prop: 'mic', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'neutral' }, { who: 'b', pose: 'explain', at: 'right', emotion: 'confident' }] },
-      { prop: 'salute' as never, lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'salute', at: 'right', emotion: 'confident' }] },
+      { prop: 'salute' as never, lighting: 'warm_glow', figures: [{ who: 'a', pose: 'smile', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'salute', at: 'right', emotion: 'confident' }] },
       { prop: 'crown', lighting: 'halo', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
     ],
     grenzen: [
@@ -1037,7 +1037,7 @@ function buildChoreographyStep(
       { prop: 'key', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'neutral' }] },
       { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }] },
       { prop: 'check', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'walk_away', at: 'center', emotion: 'confident' }] },
-      { prop: 'shield', lighting: 'halo', figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'happy' }] },
+      { prop: 'shield', lighting: 'halo', figures: [{ who: 'a', pose: 'smile', at: 'center', emotion: 'happy' }] },
     ],
     rust: [
       { prop: 'moon', lighting: 'spotlight', figures: [{ who: 'a', pose: 'sit_think', at: 'center', emotion: 'tense' }] },
@@ -1047,7 +1047,7 @@ function buildChoreographyStep(
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'lean_in', at: 'center', emotion: 'curious' }] },
       { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
       { prop: 'stairs', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'climb_stairs', at: 'center', emotion: 'happy' }] },
-      { prop: 'compass', lighting: 'halo', figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'happy' }] },
+      { prop: 'compass', lighting: 'halo', figures: [{ who: 'a', pose: 'smile', at: 'center', emotion: 'happy' }] },
     ],
     signalen: [
       { prop: 'eye', lighting: 'spotlight', figures: [{ who: 'a', pose: 'lean_in', at: 'left', emotion: 'curious' }, { who: 'b', pose: 'step_back', at: 'right', emotion: 'tense' }] },
@@ -1056,7 +1056,7 @@ function buildChoreographyStep(
       { prop: 'hourglass', lighting: 'dramatic', figures: [{ who: 'a', pose: 'arms_crossed', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'lean_in', at: 'right', emotion: 'curious' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'whisper', at: 'left', emotion: 'curious' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'shocked' }] },
       { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident' }] },
-      { prop: 'target', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'nod', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'nod', at: 'right', emotion: 'happy' }] },
+      { prop: 'target', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'smile', at: 'left', emotion: 'confident' }, { who: 'b', pose: 'smile', at: 'right', emotion: 'happy' }] },
       { prop: 'key', lighting: 'halo', figures: [{ who: 'a', pose: 'explain', at: 'center', emotion: 'confident' }] },
     ],
   };
@@ -1361,7 +1361,7 @@ export function buildUnspokenStandardPackage(params: {
             figs[1].pose = 'listen';
           }
         }
-        const quoteClip = chunkText.replace(/["“”]+/g, '').trim().slice(0, 28);
+        const quoteClip = chunkText.replace(/["“”]+/g, '').trim().slice(0, 40);
         builtBeats.push({
           say: chunkText,
           title: ci === 0 ? normalizeBeatTitle(sec.beatTitle) : normalizeBeatTitle(
@@ -2051,7 +2051,7 @@ export function buildHowToWinAnyConversationStoryboard(): ExpressiveStoryboardRe
       silentVisual:
         'Warm green checkmark mode. Yellow scarf nods calmly with relaxed shoulders while the plain figure opens up and explains. Cracks spread wider through the brick wall.',
       figures: [
-        { who: 'a', accessory: 'yellow_scarf', pose: 'nod', at: 'left', emotion: 'relaxed', scale: 1.02 },
+        { who: 'a', accessory: 'yellow_scarf', pose: 'smile', at: 'left', emotion: 'relaxed', scale: 1.02 },
         { who: 'b', accessory: 'plain', pose: 'explain', at: 'right', emotion: 'confident', scale: 1.02 },
       ],
     },
@@ -2087,7 +2087,7 @@ export function buildHowToWinAnyConversationStoryboard(): ExpressiveStoryboardRe
         'Warm green checkmark mode. Yellow scarf holds open listening posture; plain figure lowers arms completely and nods back as the last bricks fall to dust between them.',
       figures: [
         { who: 'a', accessory: 'yellow_scarf', pose: 'listen', at: 'left', emotion: 'relaxed', scale: 1.0 },
-        { who: 'b', accessory: 'plain', pose: 'nod', at: 'right', emotion: 'relaxed', scale: 1.02 },
+        { who: 'b', accessory: 'plain', pose: 'smile', at: 'right', emotion: 'relaxed', scale: 1.02 },
       ],
     },
     {
@@ -2103,7 +2103,7 @@ export function buildHowToWinAnyConversationStoryboard(): ExpressiveStoryboardRe
       silentVisual:
         'Warm halo glow and green checkmark badge. Only tiny rubble stays on the floor where the wall used to be. Both figures face each other with open relaxed shoulders, yellow scarf nodding with a green check speech bubble.',
       figures: [
-        { who: 'a', accessory: 'yellow_scarf', pose: 'nod', at: 'left', emotion: 'relaxed', scale: 1.02 },
+        { who: 'a', accessory: 'yellow_scarf', pose: 'smile', at: 'left', emotion: 'relaxed', scale: 1.02 },
         { who: 'b', accessory: 'plain', pose: 'idle', at: 'right', emotion: 'relaxed', scale: 1.02 },
       ],
       speechBubbles: [{ who: 'a', text: '✓', style: 'check' }],

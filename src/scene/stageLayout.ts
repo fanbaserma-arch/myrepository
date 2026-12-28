@@ -1,13 +1,25 @@
 import {
   defaultEmotionForPose,
   defaultHandsForPose,
+  easeInOutCubic,
+  easeOutBack,
   getPoseGeometry,
   interpolatePoseGeometry,
   PoseGeometry,
   poseShouldMirrorOnRight,
   sanitizeEmotion,
 } from './poses';
-import { findBeatAtFrame, sanitizeCamera, sanitizeFigureFx, sanitizeLighting, sanitizeProp, SceneTimeline, SLIDE_IN_FRAMES } from './timeline';
+import {
+  findBeatAtFrame,
+  MAX_SPEECH_BUBBLE_CHARS,
+  sanitizeCamera,
+  sanitizeFigureFx,
+  sanitizeLighting,
+  sanitizeProp,
+  SceneTimeline,
+  SLIDE_IN_FRAMES,
+  stripOuterQuotes,
+} from './timeline';
 import {
   ALLOWED_SCENIC_ACTIONS,
   BarrierState,
@@ -133,14 +145,15 @@ export function quadBezierLength(
 const DIALOGUE_PREFIX_RE =
   /^\s*(you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$/i;
 const INLINE_ATTR_QUOTE_RE =
-  /\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt))\s*[:,]?\s*["“”]([^"“”]{2,})["“”]/i;
+  /\b(you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))/i;
 const FEMALE_ATTR_SUBJ_RE =
   /\b(their\s+brain|her\s+brain|her\s+friend|she|her|they|someone|somebody|other\s+person|rival|partner|listener|girl|woman|zij|ze|haar|meisje|vrouw|vriendin|de\s+ander|iemand)\b/i;
 const OTHER_PERSON_THOUGHT_RE =
   /\b(someone|somebody|she|her\s+brain|they|their\s+brain|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|people|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|are\s+|was\s+|were\s+|may\s+|might\s+|regularly\s+|probably\s+|secretly\s+|quietly\s+)?(deciding|decides?|thinks?|thinking|thought|wonders?|wondering|assumes?|assuming|assumed|feels?|feeling|felt|notices?|noticed|believes?|expects?|denkt|denk|dacht|twijfelt|vraagt\s+zich\s+af|besluit|vindt|voelt)\b([^.!?]*)/i;
 const OTHER_PERSON_SPEECH_RE =
   /\b(someone|somebody|she|they|the\s+other\s+person|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+rival|the\s+girl|the\s+woman|zij|ze|de\s+ander|iemand|het\s+meisje|je\s+gesprekspartner)\s+(?:is\s+|was\s+)?(asks?|asking|asked|says?|saying|said|tells?|telling|replies|replied|whispers?|calls?|complains?|mentions?|answers?|vraagt|zegt|roept|antwoordt|fluistert)\b([^.!?]*)/i;
-const FULL_QUOTE_RE = /^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$/;
+const FULL_QUOTE_RE =
+  /^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$/;
 const PROTAGONIST_LABELS = new Set(['you', 'me', 'zelf', 'protagonist', 'hoofdpersoon', 'viewer', 'ik', 'jij', 'je']);
 
 function trimBubbleSnippet(raw: string, isQuestion = false): string {
@@ -191,7 +204,7 @@ export function detectDialogueInfo(
     const label = mPref[1].trim();
     const low = label.toLowerCase();
     const abTok = (mPref[2] || mPref[3] || mPref[4] || mPref[5] || '').toLowerCase();
-    const text = mPref[6].replace(/^["“”]+|["“”]+$/g, '').trim();
+    const text = stripOuterQuotes(mPref[6]);
     let who: 'a' | 'b' = 'a';
     if (abTok === 'a' || PROTAGONIST_LABELS.has(low)) {
       who = 'a';
@@ -239,7 +252,7 @@ export function detectDialogueInfo(
   const mInline = INLINE_ATTR_QUOTE_RE.exec(rawSay);
   if (mInline) {
     const attr = mInline[1].toLowerCase().trim();
-    const text = mInline[2].trim();
+    const text = (mInline[2] || mInline[3] || '').trim();
     const isBrain = /\bbrain\b/.test(attr);
     const isThought = isBrain || /\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b/.test(attr);
     let who: 'a' | 'b' = 'a';
@@ -417,6 +430,39 @@ export interface ComputedScenicProp {
   targetY?: number;
 }
 
+export interface ComputedTopicArc {
+  kind: BeatProp;
+  startX: number;
+  startY: number;
+  ctrlX: number;
+  ctrlY: number;
+  endX: number;
+  endY: number;
+  /** 0..1 position along curve */
+  progress: number;
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+  direction: 1 | -1;
+}
+
+export interface ComputedPickupFlight {
+  startX: number;
+  startY: number;
+  ctrlX: number;
+  ctrlY: number;
+  endX: number;
+  endY: number;
+  progress: number;
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+  lit: number;
+  morphToQuestion: number;
+}
+
 export interface ComputedStageFrame {
   width: number;
   height: number;
@@ -442,6 +488,8 @@ export interface ComputedStageFrame {
   bubble: ComputedBubble | null;
   bubbles: ComputedBubble[];
   interactionEffect: ComputedInteractionEffect | null;
+  topicArcs: ComputedTopicArc[];
+  pickupFlight: ComputedPickupFlight | null;
   titleLines: string[];
   titleFontSize: number;
   titleLineHeight: number;
@@ -491,6 +539,17 @@ export function computeStageFrame(
   const beat = active?.item.beat ?? null;
   const localFrame = active?.localFrame ?? 0;
 
+  const timelineSecondaryGender: FigureGender | undefined = (() => {
+    for (const item of timeline.items) {
+      for (const f of item.beat.figures ?? []) {
+        if (f.who === 'b' && (f.gender === 'boy' || f.gender === 'girl')) {
+          return f.gender;
+        }
+      }
+    }
+    return undefined;
+  })();
+
   const isManual = Boolean(beat?.manualOverride);
   const dlg = detectDialogueInfo(beat);
   let rawFigures = isManual ? (beat?.figures ?? []) : ensureInteractivePartner(beat?.figures ?? []);
@@ -502,6 +561,7 @@ export function computeStageFrame(
         pose: dlg.kind === 'thought' ? 'think' : 'talk',
         at: 'right',
         emotion: dlg.kind === 'thought' ? 'curious' : 'confident',
+        ...(timelineSecondaryGender ? { gender: timelineSecondaryGender } : {}),
       },
     ];
   }
@@ -509,9 +569,9 @@ export function computeStageFrame(
 
   const activeBeatIndex = active?.item.index ?? 0;
   const isFirstBeat = activeBeatIndex === 0;
-  const slideProgress = isFirstBeat ? 1 : easeOutQuint(localFrame / SLIDE_IN_FRAMES);
-  // Keep every scene crisp & readable — zero dark fade-in on frame 0, minimal crisp transition after
-  const figOpacity = isFirstBeat ? 1 : 0.86 + slideProgress * 0.14;
+  const slideProgress = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / SLIDE_IN_FRAMES));
+  // Keep every scene crisp & readable — zero dark fade-in on frame 0, smooth settle after
+  const figOpacity = isFirstBeat ? 1 : 0.88 + slideProgress * 0.12;
   const rawCamera: BeatCamera = sanitizeCamera(beat?.camera);
 
   const isPair = rawFigures.length === 2;
@@ -566,22 +626,72 @@ export function computeStageFrame(
 
   const beatDurationFrames = active?.item.durationFrames ?? 60;
   const beatRatio = Math.max(0, Math.min(1, localFrame / Math.max(1, beatDurationFrames)));
-  // Distinct subtle framing zoom cycle per shot, overridden cleanly by explicit camera perspectives
-  const zoomMode = activeBeatIndex % 3;
-  let cameraZoom =
-    zoomMode === 0
-      ? 1.0 + beatRatio * 0.05
-      : zoomMode === 1
-        ? 1.055 - beatRatio * 0.045
-        : 1.015 + Math.sin(beatRatio * Math.PI) * 0.05;
+  const prevBeatItemForCam = activeBeatIndex > 0 ? timeline.items[activeBeatIndex - 1] : null;
+  const prevBeatForCam = prevBeatItemForCam?.beat ?? null;
+  const prevFigCount = prevBeatForCam?.figures?.length ?? 0;
+  const isNewPersonOrIdea =
+    !isFirstBeat &&
+    ((prevFigCount < 2 && rawFigures.length >= 2) ||
+      Boolean(prevBeatForCam?.sectionCard) ||
+      (Boolean(requestedScenic !== 'none') && requestedScenic !== (prevBeatForCam?.scenicAction ?? 'none')));
+  const isRevealOrKeyWord =
+    hasDoorSlam ||
+    isPunchPair ||
+    hasShoutFx ||
+    posesSet.has('fall_shock') ||
+    beat?.prop === 'exclamation' ||
+    beat?.prop === 'lightning' ||
+    beat?.prop === 'warning' ||
+    beat?.prop === 'lightbulb' ||
+    beat?.prop === 'key' ||
+    beat?.prop === 'check' ||
+    Boolean(beat?.captionFocus && beat?.contrastTone === 'right');
+  const isTenseOrPersonal =
+    rawFigures.some((f) => {
+      const e = f.emotion ?? 'neutral';
+      return (
+        e === 'tense' ||
+        e === 'anxious' ||
+        e === 'sad' ||
+        e === 'ashamed' ||
+        e === 'in_love' ||
+        e === 'overwhelmed' ||
+        f.pose === 'whisper' ||
+        f.pose === 'scared' ||
+        f.pose === 'sit_think' ||
+        f.pose === 'wear_mask'
+      );
+    }) ||
+    beat?.prop === 'heart' ||
+    beat?.prop === 'broken_heart' ||
+    Boolean(beat?.speechBubbles?.some((sb) => sb.style === 'thought'));
+
+  // Virtual camera choreography:
+  // - New person or idea enters -> ease out to wide shot (0.86 -> 0.94)
+  // - Key word / reveal -> quick punch-in to 1.20 over 0.3s (9 frames) then settle softly
+  // - Tense / personal line -> slow push-in (1.00 -> 1.08)
+  // - Otherwise -> gentle cinematic drift (1.00 -> 1.05)
+  let cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.045;
+  if (isNewPersonOrIdea) {
+    const settleT = easeInOutCubic(Math.min(1, localFrame / 28));
+    cameraZoom = 0.87 + settleT * 0.09 + beatRatio * 0.025;
+  } else if (isRevealOrKeyWord) {
+    const punchStart = hasDoorSlam ? 10 : isWalkPunchPair ? 28 : 4;
+    const punchInT = easeOutCubic(Math.max(0, Math.min(1, (localFrame - punchStart) / 9)));
+    const holdDecay = localFrame > punchStart + 24 ? easeInOutCubic(Math.min(1, (localFrame - punchStart - 24) / 26)) : 0;
+    cameraZoom = 1.0 + punchInT * 0.2 - holdDecay * 0.06;
+  } else if (isTenseOrPersonal) {
+    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.08;
+  }
+
   if (camera === 'close_up_eyes') {
     cameraZoom = 2.45 + easeOutCubic(Math.min(1, localFrame / 20)) * 0.35;
   } else if (camera === 'wide') {
-    cameraZoom = 0.72 + beatRatio * 0.03;
+    cameraZoom = 0.78 + easeInOutCubic(beatRatio) * 0.05;
   } else if (camera === 'low_angle') {
-    cameraZoom = 1.12 + beatRatio * 0.04;
+    cameraZoom = 1.1 + easeInOutCubic(beatRatio) * 0.05;
   } else if (camera === 'overhead') {
-    cameraZoom = 1.0 + beatRatio * 0.04;
+    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.04;
   }
 
   const shoutShake = hasShoutFx ? Math.sin(localFrame * 1.9) * 3.5 : 0;
@@ -667,6 +777,73 @@ export function computeStageFrame(
       fy -= isVertical ? 112 : 94;
     }
 
+    const emotionRaw = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
+    // Every script line gets visible action + subtle reaction from the partner
+    const partnerSpeakingOrActive =
+      isPair &&
+      rawFigures.some(
+        (other) =>
+          other !== fig &&
+          (other.pose === 'talk' ||
+            other.pose === 'shout' ||
+            other.pose === 'explain' ||
+            other.pose === 'argue' ||
+            other.pose === 'point' ||
+            (dlg && dlg.who === other.who)),
+      );
+    const effectivePose =
+      fig.pose === 'idle' && partnerSpeakingOrActive ? 'listen' : fig.pose;
+    const prevBeatItem = activeBeatIndex > 0 ? timeline.items[activeBeatIndex - 1] : null;
+    const prevFig = prevBeatItem?.beat.figures.find((pf) => pf.who === fig.who) ?? null;
+
+    // Confidence-driven posture scale: confident characters grow & straighten, unsure shrink slightly
+    const confidenceTarget = (pose: string, emo: string): number => {
+      if (
+        pose === 'brag_tall' ||
+        pose === 'celebrate' ||
+        pose === 'salute' ||
+        emo === 'confident' ||
+        emo === 'arrogant' ||
+        emo === 'happy'
+      ) {
+        return 1.055;
+      }
+      if (
+        pose === 'cower_small' ||
+        pose === 'scared' ||
+        pose === 'slump_sad' ||
+        emo === 'anxious' ||
+        emo === 'ashamed' ||
+        emo === 'sad' ||
+        emo === 'overwhelmed'
+      ) {
+        return 0.92;
+      }
+      return 1.0;
+    };
+    const prevConf = prevFig
+      ? confidenceTarget(prevFig.pose, sanitizeEmotion(prevFig.emotion) ?? defaultEmotionForPose(prevFig.pose))
+      : confidenceTarget(effectivePose, emotionRaw);
+    const currConf = confidenceTarget(effectivePose, emotionRaw);
+    const confT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 18));
+    const confScale = prevConf + (currConf - prevConf) * confT;
+
+    // Smooth continuity: carry X position & scale gently from previous beat when character persists
+    if (
+      !isFirstBeat &&
+      prevFig &&
+      !isHugPair &&
+      !isKissPair &&
+      !isWalkPunchPair &&
+      effectivePose !== 'climb_stairs' &&
+      !hasDoorSlam &&
+      !hasOpenDoor
+    ) {
+      const prevSlotX = getSlotX(prevFig.at, width, isVertical);
+      const carryT = easeInOutCubic(Math.min(1, localFrame / 14));
+      fx = prevSlotX + (fx - prevSlotX) * carryT;
+    }
+
     const baseScale = isVertical ? 1.62 : 1.32;
     let sizeMult = typeof fig.scale === 'number' && Number.isFinite(fig.scale) ? fig.scale : 1;
     if (isTableGroupScene && fig.who === 'a') {
@@ -677,42 +854,40 @@ export function computeStageFrame(
       sizeMult = Math.min(sizeMult, 0.78);
     }
     const overheadMult = camera === 'overhead' ? 0.96 : 1;
-    const scale = baseScale * sizeMult * overheadMult;
+    const scale = baseScale * sizeMult * overheadMult * confScale;
     const facing: 1 | -1 =
       (hasDoorSlam || hasOpenDoor) && fig.pose !== 'door_slam' && fig.pose !== 'open_door'
         ? -1
         : fig.pose === 'door_slam' || fig.pose === 'open_door'
           ? 1
-          : isRightSide && poseShouldMirrorOnRight(fig.pose)
+          : isRightSide && poseShouldMirrorOnRight(effectivePose)
             ? -1
             : 1;
     const partnerBiasX =
       rawFigures.length === 2
         ? facing === -1
-          ? 3.5
+          ? 4.0
           : isLeftSide
-            ? 3.5
+            ? 4.0
             : isRightSide
-              ? -3.5
+              ? -4.0
               : 0
         : 0;
     const slideDir = isLeftSide ? -1 : 1;
     const slideOffset =
       isFirstBeat || isHugPair || isKissPair || isApproachPair || isWalkPunchPair || fig.pose === 'climb_stairs'
         ? 0
-        : (1 - slideProgress) * 42 * slideDir;
-    const rawGeo = getPoseGeometry(fig.pose, localFrame);
-    const prevBeatItem = activeBeatIndex > 0 ? timeline.items[activeBeatIndex - 1] : null;
-    const prevFig = prevBeatItem?.beat.figures.find((pf) => pf.who === fig.who) ?? null;
+        : (1 - slideProgress) * 38 * slideDir;
+    const rawGeo = getPoseGeometry(effectivePose, localFrame);
     let geo = rawGeo;
     if (!isFirstBeat && prevFig && prevBeatItem && localFrame < POSE_TRANSITION_FRAMES) {
       const prevGeo = getPoseGeometry(prevFig.pose, prevBeatItem.durationFrames);
       geo = interpolatePoseGeometry(prevGeo, rawGeo, localFrame / POSE_TRANSITION_FRAMES);
     }
-    const defaultHands = defaultHandsForPose(fig.pose);
+    const defaultHands = defaultHandsForPose(effectivePose);
     const leftHand: HandShape = geo.leftHand ?? defaultHands.leftHand;
     const rightHand: HandShape = geo.rightHand ?? defaultHands.rightHand;
-    const emotion = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
+    const emotion = emotionRaw;
     const rawFxKind = sanitizeFigureFx(fig.fx);
     const accessory: CharacterAccessory = fig.accessory ?? 'plain';
     const smoothSlide = !isFirstBeat && prevFig ? 0 : slideOffset;
@@ -721,7 +896,12 @@ export function computeStageFrame(
     const beatSay = beat?.say ?? '';
     const isGirlContext = GIRL_CONTEXT_RE.test(beatSay) || DATING_APPROACH_RE.test(beatSay);
     const gender: FigureGender =
-      fig.gender ?? (isGirlContext ? (fig.who === 'b' ? 'girl' : 'boy') : 'neutral');
+      fig.gender ??
+      (fig.who === 'b'
+        ? (timelineSecondaryGender ?? (isGirlContext ? 'girl' : 'neutral'))
+        : isGirlContext
+          ? 'boy'
+          : 'neutral');
 
     const speakingWhoSet = new Set<'a' | 'b'>();
     const thinkingWhoSet = new Set<'a' | 'b'>();
@@ -747,7 +927,7 @@ export function computeStageFrame(
         : rawFxKind;
 
     return {
-      fig,
+      fig: effectivePose === fig.pose ? fig : { ...fig, pose: effectivePose },
       accessory,
       emotion,
       ...(fxKind ? { fx: fxKind } : {}),
@@ -768,7 +948,8 @@ export function computeStageFrame(
     };
   });
 
-  // Camera focal point (centered on focused figure's eyes during close_up_eyes)
+  // Camera focal point: smoothly pan toward active speaker while strictly clamping
+  // so heads, active objects, and bottom captions are NEVER cut off!
   let cameraFocusX = width * 0.5;
   let cameraFocusY = height * 0.5;
   if (camera === 'close_up_eyes' && figures.length > 0) {
@@ -777,11 +958,59 @@ export function computeStageFrame(
       ? figures.find((f) => f.fig.who === focusWho) ?? figures[0]
       : figures[0];
     cameraFocusX = target.x;
-    // Slight upward framing offset keeps the eyes comfortably centered below the screen-space headline
     cameraFocusY = target.y - 268 * target.scale;
   } else if (camera === 'overhead' && figures.length > 0) {
     cameraFocusX = width * 0.5;
     cameraFocusY = isVertical ? 1050 : 590;
+  } else if (figures.length > 0) {
+    const activeSpeaker = (() => {
+      if (beat?.cameraFocus && beat.cameraFocus !== 'center') {
+        return figures.find((f) => f.fig.who === beat.cameraFocus) ?? figures[0];
+      }
+      if (dlg) {
+        return figures.find((f) => f.fig.who === dlg.who) ?? figures[0];
+      }
+      const talker = figures.find((f) => f.isTalking || f.fig.pose === 'point' || f.fig.pose === 'door_slam' || f.fig.pose === 'punch');
+      if (talker) return talker;
+      return figures.length === 1 ? figures[0] : null;
+    })();
+    const desiredPanX = activeSpeaker
+      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (isPair ? 0.34 : 0.25)
+      : width * 0.5;
+    const prevCamX = prevBeatForCam?.figures?.length === 1
+      ? getSlotX(prevBeatForCam.figures[0].at, width, isVertical)
+      : width * 0.5;
+    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * 0.2;
+    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 22));
+    const rawFocusX = startPanX + (desiredPanX - startPanX) * panT;
+
+    // Gentle upward vertical pan during push-in/punch-in to keep faces hero-centered above captions
+    const zoomBiasY = cameraZoom > 1.04
+      ? -Math.min(isVertical ? 88 : 54, (cameraZoom - 1.0) * (isVertical ? 320 : 190))
+      : 0;
+    const rawFocusY = height * 0.5 + zoomBiasY;
+
+    // Safe viewport clamping: ensure head top, feet, and sides stay visible at current cameraZoom
+    const halfViewW = (width * 0.5) / Math.max(0.7, cameraZoom);
+    const halfViewH = (height * 0.5) / Math.max(0.7, cameraZoom);
+    const minFigX = Math.min(...figures.map((f) => f.x - 100 * f.scale));
+    const maxFigX = Math.max(...figures.map((f) => f.x + 100 * f.scale));
+    const minHeadY = Math.min(...figures.map((f) => f.y - 318 * f.scale));
+    const maxFootY = Math.max(...figures.map((f) => f.y + (isVertical ? 260 : 150)));
+    const safeMinFocusX = Math.max(0 + halfViewW * 0.65, maxFigX - halfViewW + 70);
+    const safeMaxFocusX = Math.min(width - halfViewW * 0.65, minFigX + halfViewW - 70);
+    if (safeMinFocusX <= safeMaxFocusX) {
+      cameraFocusX = Math.max(safeMinFocusX, Math.min(safeMaxFocusX, rawFocusX));
+    } else {
+      cameraFocusX = (minFigX + maxFigX) * 0.5;
+    }
+    const safeMinFocusY = minHeadY + halfViewH - (isVertical ? 220 : 140);
+    const safeMaxFocusY = maxFootY - halfViewH + (isVertical ? 140 : 90);
+    if (safeMaxFocusY <= safeMinFocusY) {
+      cameraFocusY = Math.max(safeMaxFocusY, Math.min(safeMinFocusY, rawFocusY));
+    } else {
+      cameraFocusY = Math.min(height * 0.5, Math.max(height * 0.42, rawFocusY));
+    }
   }
 
   const baseFloorY = isVertical ? 1316 : 830;
@@ -827,8 +1056,8 @@ export function computeStageFrame(
     const scroller = figures.find((f) => f.fig.pose === 'scroll_phone') ?? figures[0];
     scenicProp = {
       kind: 'phone_glow',
-      x: scroller ? scroller.x + scroller.facing * 52 * scroller.scale : width * 0.5,
-      y: scroller ? scroller.y - 178 * scroller.scale : baseFloorY - 280,
+      x: scroller ? scroller.x + scroller.facing * 59 * scroller.scale : width * 0.5,
+      y: scroller ? scroller.y - 183 * scroller.scale : baseFloorY - 285,
       scale: scroller ? scroller.scale : 1.4,
       facing: scroller ? scroller.facing : 1,
       progress: 1,
@@ -1061,12 +1290,13 @@ export function computeStageFrame(
     Array.isArray(beat?.speechBubbles) && beat.speechBubbles.length > 0
       ? beat.speechBubbles
       : !isManual && dlg
-        ? [{ who: dlg.who, text: dlg.text, style: (dlg.kind === 'thought' ? 'thought' : 'normal') as SpeechBubbleStyle }]
+        ? [{ who: dlg.who, text: dlg.text.slice(0, MAX_SPEECH_BUBBLE_CHARS), style: (dlg.kind === 'thought' ? 'thought' : 'normal') as SpeechBubbleStyle }]
         : [];
 
   const bubbles: ComputedBubble[] = [];
   if (rawBubbles.length > 0 && camera !== 'close_up_eyes') {
-    const pop = titleOvershootScale(localFrame, isFirstBeat);
+    const popScale = isFirstBeat ? 1 : Math.max(0.01, easeOutBack(Math.min(1, localFrame / 14), 1.3));
+    const pop = { scale: popScale, opacity: isFirstBeat ? 1 : Math.min(1, localFrame / 8) };
     const isClash = rawBubbles.length >= 2;
     rawBubbles.slice(0, 2).forEach((sb, bi) => {
       const speakerFp = figures.find((f) => f.fig.who === sb.who) ?? figures[bi] ?? figures[0];
@@ -1169,6 +1399,139 @@ export function computeStageFrame(
   const contrastTone: ContrastTone = beat?.contrastTone ?? 'none';
   const roomSetting: RoomSetting = beat?.roomSetting ?? 'none';
 
+  // Flowing topic arcs: staggered luxury topic icons curving high between speaker and listener (never overlapping faces!)
+  const topicArcs: ComputedTopicArc[] = [];
+  if (
+    figures.length === 2 &&
+    camera !== 'close_up_eyes' &&
+    camera !== 'overhead' &&
+    !isHugPair &&
+    !isKissPair &&
+    !isPunchPair &&
+    !hasDoorSlam &&
+    !hasOpenDoor
+  ) {
+    const primaryKind: BeatProp =
+      prop?.kind && prop.kind !== 'none'
+        ? prop.kind
+        : prevBeatForCam?.prop && prevBeatForCam.prop !== 'none'
+          ? sanitizeProp(prevBeatForCam.prop)
+          : 'lightbulb';
+    if (primaryKind !== 'none' && primaryKind !== 'like' && primaryKind !== 'subscribe') {
+      const speakerFp =
+        (beat?.arrow
+          ? figures.find((f) => f.fig.who === beat.arrow?.from)
+          : dlg
+            ? figures.find((f) => f.fig.who === dlg.who)
+            : figures.find((f) => f.isTalking)) ?? figures[0];
+      const listenerFp = figures.find((f) => f !== speakerFp) ?? figures[1];
+      const direction: 1 | -1 = listenerFp.x >= speakerFp.x ? 1 : -1;
+      const topClearY = Math.min(
+        speakerFp.y - 325 * speakerFp.scale,
+        listenerFp.y - 325 * listenerFp.scale,
+      );
+      const startX = speakerFp.x + direction * 46 * speakerFp.scale;
+      const startY = topClearY + (isVertical ? 12 : 10);
+      const endX = listenerFp.x - direction * 46 * listenerFp.scale;
+      const endY = topClearY + (isVertical ? 16 : 12);
+      const ctrlX = (startX + endX) * 0.5;
+      const arcPeakLift = isVertical ? 175 : 135;
+      const ctrlY = Math.max(titleCenterY + titleLineHeight + 56, topClearY - arcPeakLift);
+
+      const secondKind: BeatProp =
+        prevBeatForCam?.prop && prevBeatForCam.prop !== 'none' && prevBeatForCam.prop !== primaryKind
+          ? sanitizeProp(prevBeatForCam.prop)
+          : primaryKind === 'heart'
+            ? 'star'
+            : primaryKind === 'question'
+              ? 'lightbulb'
+              : 'speech';
+      const kinds: BeatProp[] =
+        secondKind !== 'none' && secondKind !== 'like' && secondKind !== 'subscribe'
+          ? [primaryKind, secondKind]
+          : [primaryKind];
+
+      kinds.forEach((kind, idx) => {
+        const delay = idx * 10 + 5;
+        const travelDur = Math.max(26, Math.min(48, beatDurationFrames * 0.68));
+        const rawT = (localFrame - delay) / travelDur;
+        if (rawT >= 0 && rawT <= 1.08) {
+          const t = easeInOutCubic(Math.min(1, rawT));
+          const u = 1 - t;
+          const x = u * u * startX + 2 * u * t * ctrlX + t * t * endX;
+          const y = u * u * startY + 2 * u * t * ctrlY + t * t * endY;
+          const popIn = easeOutBack(Math.min(1, rawT / 0.18), 1.2);
+          const fadeOut = rawT > 0.86 ? Math.max(0, 1 - (rawT - 0.86) / 0.22) : 1;
+          topicArcs.push({
+            kind,
+            startX,
+            startY,
+            ctrlX,
+            ctrlY,
+            endX,
+            endY,
+            progress: t,
+            x,
+            y,
+            scale: (isVertical ? 0.52 : 0.44) * (idx === 0 ? 1 : 0.82) * popIn,
+            opacity: Math.min(1, rawT / 0.12) * fadeOut * (idx === 0 ? 0.96 : 0.78),
+            direction,
+          });
+        }
+      });
+    }
+  }
+
+  // Listener pickup flight: a detail lights up, leaves speaker's bubble, flies in an arc,
+  // and turns into the listener's next question mark above their head
+  let pickupFlight: ComputedPickupFlight | null = null;
+  if (
+    figures.length === 2 &&
+    camera !== 'close_up_eyes' &&
+    camera !== 'overhead' &&
+    bubbles.length > 0
+  ) {
+    const srcBubble = bubbles[0];
+    const speakerFp = figures.find((f) => f.fig.who === srcBubble.who) ?? figures[0];
+    const listenerFp = figures.find((f) => f !== speakerFp);
+    if (listenerFp) {
+      const flightStartFrame = Math.min(18, Math.floor(beatDurationFrames * 0.3));
+      const flightDur = Math.max(24, Math.min(38, beatDurationFrames * 0.52));
+      const rawT = (localFrame - flightStartFrame) / flightDur;
+      if (rawT >= 0 && rawT <= 1.25) {
+        const t = easeInOutCubic(Math.min(1, rawT));
+        const startX = srcBubble.left + srcBubble.width * (listenerFp.x >= speakerFp.x ? 0.86 : 0.14);
+        const startY = srcBubble.top + srcBubble.height * 0.35;
+        const endX = listenerFp.x;
+        const endY = listenerFp.y - 340 * listenerFp.scale;
+        const ctrlX = (startX + endX) * 0.5;
+        const ctrlY = Math.max(
+          titleCenterY + titleLineHeight + 48,
+          Math.min(startY, endY) - (isVertical ? 140 : 105),
+        );
+        const u = 1 - t;
+        const x = u * u * startX + 2 * u * t * ctrlX + t * t * endX;
+        const y = u * u * startY + 2 * u * t * ctrlY + t * t * endY;
+        const fadeOut = rawT > 0.98 ? Math.max(0, 1 - (rawT - 0.98) / 0.27) : 1;
+        pickupFlight = {
+          startX,
+          startY,
+          ctrlX,
+          ctrlY,
+          endX,
+          endY,
+          progress: t,
+          x,
+          y,
+          scale: (isVertical ? 0.96 : 0.84) * easeOutBack(Math.min(1, rawT / 0.2), 1.3),
+          opacity: Math.min(1, rawT / 0.12) * fadeOut,
+          lit: Math.sin(Math.min(1, rawT) * Math.PI) * 0.85 + 0.15,
+          morphToQuestion: Math.max(0, Math.min(1, (t - 0.58) / 0.32)),
+        };
+      }
+    }
+  }
+
   return {
     width,
     height,
@@ -1194,6 +1557,8 @@ export function computeStageFrame(
     bubble,
     bubbles,
     interactionEffect,
+    topicArcs,
+    pickupFlight,
     titleLines,
     titleFontSize,
     titleLineHeight,

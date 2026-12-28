@@ -379,7 +379,7 @@ function buildBlueprints(params: {
           poseA: 'uncross',
           emotionA: 'confident',
           atA: 'left',
-          poseB: 'nod',
+          poseB: 'smile',
           emotionB: 'curious',
           atB: 'right',
           prop: 'eye',
@@ -496,7 +496,7 @@ function buildBlueprints(params: {
             ? 'Naadloze loop-overgang terug naar de startpositie: gouden hoofdpersoon knikt rustig in vol gouden licht op diepzwart (#000000).'
             : 'Strakke afronding: gouden en witte stick-figure staan in balans in het centrum onder gouden spotlight, harde cut naar zwart.',
           actionDescEn: '',
-          poseA: 'nod',
+          poseA: 'smile',
           emotionA: 'confident',
           atA: 'left',
           poseB: 'wave',
@@ -643,7 +643,7 @@ function buildBlueprints(params: {
           poseA: 'explain',
           emotionA: 'confident',
           atA: 'left',
-          poseB: 'nod',
+          poseB: 'smile',
           emotionB: 'relaxed',
           atB: 'right',
           prop: 'lightbulb',
@@ -684,7 +684,7 @@ function buildBlueprints(params: {
             ? 'Strakke zoom-terug naar de gouden lijn die naadloos aansluit op het openingsbeeld.'
             : 'Gouden hoofdpersoon staat kalm in het middelpunt van het zwarte kader met één scherpe gouden cirkel.',
           actionDescEn: '',
-          poseA: 'nod',
+          poseA: 'smile',
           emotionA: 'confident',
           atA: 'center',
           prop: 'star',
@@ -833,7 +833,7 @@ function buildBlueprints(params: {
           poseA: 'climb_stairs',
           emotionA: 'confident',
           atA: 'left',
-          poseB: 'nod',
+          poseB: 'smile',
           emotionB: 'curious',
           atB: 'right',
           prop: 'steps',
@@ -873,7 +873,7 @@ function buildBlueprints(params: {
             ? 'Vloeiende loop-zoom terug naar de beginpositie onder een scherpe gouden spotlight.'
             : 'Gouden hoofdpersoon sluit krachtig af in het centrum; strakke fade naar zwart.',
           actionDescEn: '',
-          poseA: 'nod',
+          poseA: 'smile',
           emotionA: 'confident',
           atA: 'center',
           prop: 'star',
@@ -992,7 +992,7 @@ function buildBlueprints(params: {
           poseA: 'uncross',
           emotionA: 'confident',
           atA: 'left',
-          poseB: 'nod',
+          poseB: 'smile',
           emotionB: 'curious',
           atB: 'right',
           prop: 'eye',
@@ -1074,7 +1074,7 @@ function buildBlueprints(params: {
           actionDescEn: isShort
             ? 'Smooth loop-zoom straight back into the opening Hook frame on deep black.'
             : 'Clean closing beat: balanced gold and white stick-figures under spotlight on pure black.',
-          poseA: 'nod',
+          poseA: 'smile',
           emotionA: 'confident',
           atA: 'left',
           poseB: 'wave',
@@ -1232,7 +1232,7 @@ function buildBlueprints(params: {
           actionDescEn: isShort
             ? 'Seamless loop transition back to the opening Hook beat.'
             : 'Crisp closing frame on pure black (#000000) with gold star highlight.',
-          poseA: 'nod',
+          poseA: 'smile',
           emotionA: 'confident',
           atA: 'center',
           prop: 'star',
@@ -1297,7 +1297,7 @@ function buildBlueprints(params: {
 
   // Zorg dat opeenvolgende beats nooit stil blijven staan op identieke (poseA, camera, prop)
   const merged = [...hookBeats, ...chosenProg, ...climaxBeats];
-  const posesCycle: PoseName[] = ['walk_toward', 'explain', 'point', 'think', 'open_door', 'climb_stairs', 'uncross', 'nod'];
+  const posesCycle: PoseName[] = ['walk_toward', 'explain', 'point', 'think', 'open_door', 'climb_stairs', 'uncross', 'smile'];
   const camsCycle: BeatCamera[] = ['zoom_in', 'wide', 'normal', 'tilt_hero', 'close_up_eyes'];
   for (let i = 1; i < merged.length; i += 1) {
     const prev = merged[i - 1];

@@ -72,7 +72,7 @@ const SHOUT_POSES = new Set<string>(['angry_shout', 'point_angry', 'rage', 'slam
 const WALK_AWAY_POSES = new Set<string>(['walk_away', 'run_away', 'turn_away']);
 const PASSIVE_POSES = new Set<string>(['idle', 'stand', 'neutral']);
 const RESULT_POSES = new Set<string>([
-  'salute', 'nod', 'handshake', 'celebrate', 'thumbs_up', 'victory', 'arms_up',
+  'salute', 'smile', 'handshake', 'celebrate', 'thumbs_up', 'victory', 'arms_up',
   'confident_stand', 'shield_pose', 'calm_hands', 'open_palms', 'listen', 'lean_in',
   'step_forward', 'talk', 'explain', 'point', 'stop_hand',
 ]);
@@ -476,13 +476,24 @@ export function runPreExportQualityGate(params: {
 /**
  * Repairs common quality-gate defects in place while preserving exact script text.
  */
-export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[] {
-  const sanitized = sanitizeBeats(Array.isArray(beats) ? beats : []);
+export function repairBeatsForQualityGate(
+  beats: Beat[],
+  script?: string,
+  options?: { defaultPrimaryGender?: 'neutral' | 'girl' | 'boy'; defaultSecondaryGender?: 'neutral' | 'girl' | 'boy' },
+): Beat[] {
+  const sanitized = sanitizeBeats(Array.isArray(beats) ? beats : [], options);
   const combinedScript = `${script || ''} ${sanitized.map((b) => getBeatSpokenText(b)).join(' ')}`.trim();
   const isRomanticScript =
     /\b(meisje|meisjes|vrouw|vrouwen|girl|girls|woman|women|she|her|liken|leuk\s+vind\w*|liefde|love|verliefd|crush|flirt\w*|dating|aanspreken|versieren|make\s+.*\s+like|like\s+you|hug|knuffel|kiss|kus)\b/i.test(
       combinedScript,
     );
+  const inferredSecondaryGender: 'neutral' | 'girl' | 'boy' | undefined =
+    options?.defaultSecondaryGender ??
+    sanitized.flatMap((b) => b.figures ?? []).find((f) => f.who === 'b' && (f.gender === 'boy' || f.gender === 'girl'))?.gender ??
+    (isRomanticScript ? 'girl' : undefined);
+  const inferredPrimaryGender: 'boy' | 'girl' | 'neutral' | undefined =
+    options?.defaultPrimaryGender ?? (isRomanticScript ? 'boy' : undefined);
+
   return sanitized.map((beat) => {
     if (beat.sectionCard || beat.manualOverride) {
       return beat;
@@ -493,13 +504,15 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
     let figs: BeatFigure[] = (Array.isArray(beat.figures) ? beat.figures : []).map((f) => ({
       ...f,
       isMain: f.who === 'a',
-      ...(isRomanticScript && (!f.gender || f.gender === 'neutral')
-        ? { gender: (f.who === 'b' ? 'girl' : 'boy') as 'boy' | 'girl' }
-        : {}),
+      ...(f.who === 'b' && inferredSecondaryGender && (!f.gender || f.gender === 'neutral')
+        ? { gender: inferredSecondaryGender }
+        : f.who === 'a' && inferredPrimaryGender && (!f.gender || f.gender === 'neutral')
+          ? { gender: inferredPrimaryGender }
+          : {}),
     }));
 
     if (figs.length === 0) {
-      figs = [{ who: 'a', at: 'center', pose: 'explain', emotion: 'confident', isMain: true }];
+      figs = [{ who: 'a', at: 'center', pose: 'explain', emotion: 'confident', isMain: true, ...(inferredPrimaryGender ? { gender: inferredPrimaryGender } : {}) }];
     }
 
     // Ensure mentioned other people or dialogue speaker 'b' appear on screen
@@ -512,14 +525,14 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
       const hasB = figs.some((f) => f.who === 'b');
       if (!hasB) {
         figs = [
-          { ...figs[0], who: 'a', at: 'left', isMain: true, ...(isRomanticScript ? { gender: 'boy' as const } : {}) },
+          { ...figs[0], who: 'a', at: 'left', isMain: true, ...(inferredPrimaryGender ? { gender: inferredPrimaryGender } : {}) },
           {
             who: 'b',
             at: 'right',
             pose: intendedSpeaker === 'b' ? 'talk' : 'point',
             emotion: intendedSpeaker === 'b' ? 'confident' : 'tense',
             isMain: false,
-            ...(isRomanticScript ? { gender: 'girl' as const } : {}),
+            ...(inferredSecondaryGender ? { gender: inferredSecondaryGender } : {}),
           },
         ];
       } else if (!hasA) {
@@ -530,9 +543,9 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
             pose: 'listen',
             emotion: 'neutral',
             isMain: true,
-            ...(isRomanticScript ? { gender: 'boy' as const } : {}),
+            ...(inferredPrimaryGender ? { gender: inferredPrimaryGender } : {}),
           },
-          { ...figs[0], who: 'b', at: 'right', isMain: false, ...(isRomanticScript ? { gender: 'girl' as const } : {}) },
+          { ...figs[0], who: 'b', at: 'right', isMain: false, ...(inferredSecondaryGender ? { gender: inferredSecondaryGender } : {}) },
         ];
       }
     }
@@ -545,7 +558,7 @@ export function repairBeatsForQualityGate(beats: Beat[], script?: string): Beat[
         if (beatIdx === 0) {
           pose = f.who === 'a' ? 'shield_pose' : 'point';
         } else if (beatIdx === sanitized.length - 1) {
-          pose = f.who === 'a' ? 'salute' : 'nod';
+          pose = f.who === 'a' ? 'salute' : 'smile';
         } else {
           pose = f.who === 'a' ? 'explain' : 'listen';
         }

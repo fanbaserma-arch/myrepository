@@ -1,0 +1,42 @@
+name: AI-seriestudio Publish Queue (YouTube + Instagram)
+
+on:
+  schedule:
+    # Controleert elke 15 minuten geplande posts voor YouTube en Instagram Reels
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ai-seriestudio-publish-queue
+  cancel-in-progress: false
+
+jobs:
+  publish-due-posts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Repository ophalen
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 instellen
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Alleen lichte upload-pakketten installeren
+        run: pip install -q requests Pillow
+
+      - name: Geplande video's posten naar YouTube en Instagram
+        env:
+          PYTHONUNBUFFERED: "1"
+          AUTOPILOT_MODE: "publish"
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_GRAPH_VERSION: ${{ secrets.INSTAGRAM_GRAPH_VERSION }}
+        run: python worker/autopilot.py

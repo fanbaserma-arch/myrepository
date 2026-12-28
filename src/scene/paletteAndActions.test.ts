@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { computeArticulatedLegJoints, getPoseGeometry } from './poses';
+import { computeArticulatedLegJoints, getPoseGeometry, sanitizePose } from './poses';
 import { drawPictogramFigureToContext, renderStageToCanvas } from './canvasRenderer';
 import { computeStageFrame } from './stageLayout';
 import { THUMBNAIL_ACCENTS } from './thumbnailGenerator';
@@ -39,7 +39,10 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
 });
 
 test('All poses produce valid finite limb geometry and sit_think starts seated', () => {
-  assert.equal(ALLOWED_POSES.length, 44);
+  assert.equal(ALLOWED_POSES.length, 45);
+  assert.ok(!(ALLOWED_POSES as readonly string[]).includes('nod'));
+  assert.ok((ALLOWED_POSES as readonly string[]).includes('smile'));
+  assert.ok((ALLOWED_POSES as readonly string[]).includes('scared'));
   assert.equal(ALLOWED_SCENIC_ACTIONS.length, 8);
 
   for (const pose of ALLOWED_POSES) {
@@ -524,7 +527,7 @@ test('manualOverride preserves user edits across sanitizeBeats, alignBeatChoreog
   const manualDlg: Beat = {
     say: 'Someone says, "I just got back from Japan."',
     manualOverride: true,
-    figures: [{ who: 'a', pose: 'nod', at: 'center', emotion: 'relaxed', gender: 'boy' }],
+    figures: [{ who: 'a', pose: 'smile', at: 'center', emotion: 'relaxed', gender: 'boy' }],
     speechBubbles: [],
   };
   const stageDlg = computeStageFrame('9:16', buildSceneTimeline(sanitizeBeats([manualDlg]), 'normaal'), 6);
@@ -571,6 +574,67 @@ test('Automatic Person B detection assigns actions/thoughts to b and never mispa
   const bNl = nlWalk?.figures.find((f) => f.who === 'b');
   assert.ok(bNl, 'Expected figure b for "Zij loopt weg"');
   assert.equal(bNl.pose, 'walk_away');
+});
+
+test('Character 2 boy gender persists across romantic scripts, sanitizeBeats, and repairBeatsForQualityGate', () => {
+  assert.equal(sanitizePose('nod'), 'listen');
+  const script = 'Love makes you nervous around him. She warns you to stay calm.';
+  const opts = { defaultPrimaryGender: 'boy' as const, defaultSecondaryGender: 'boy' as const };
+  const split = splitScriptToBeats(script, opts);
+  const sanitized = sanitizeBeats(split, opts);
+  const repaired = repairBeatsForQualityGate(sanitized, script, opts);
+  for (const b of repaired) {
+    for (const f of b.figures) {
+      assert.equal(f.gender, 'boy', `Expected boy to persist on beat "${b.say}" for ${f.who}, got ${f.gender}`);
+    }
+  }
+});
+
+test('Virtual camera pushes in, punches in, widens on entry, and emits non-overlapping topic arcs & pickup flights', () => {
+  const beats = sanitizeBeats([
+    {
+      say: 'You stand alone for a second.',
+      figures: [{ who: 'a', pose: 'sit_think', at: 'center', emotion: 'tense', gender: 'boy' }],
+    },
+    {
+      say: 'Then he walks in and notices your calm tone.',
+      prop: 'lightbulb',
+      figures: [
+        { who: 'a', pose: 'explain', at: 'left', emotion: 'confident', gender: 'boy' },
+        { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', gender: 'boy' },
+      ],
+    },
+    {
+      say: 'Wait, why did that work?',
+      prop: 'exclamation',
+      figures: [
+        { who: 'a', pose: 'talk', at: 'left', emotion: 'confident', gender: 'boy' },
+        { who: 'b', pose: 'scared', at: 'right', emotion: 'anxious', gender: 'boy' },
+      ],
+      speechBubbles: [{ who: 'a', text: 'Watch his eyes', style: 'normal' }],
+    },
+  ]);
+  const tl = buildSceneTimeline(beats, 'normaal');
+
+  const b0Start = computeStageFrame('9:16', tl, tl.items[0].startFrame);
+  const b0End = computeStageFrame('9:16', tl, tl.items[0].startFrame + tl.items[0].durationFrames - 1);
+  assert.ok(b0Start.cameraZoom >= 0.99 && b0Start.cameraZoom <= 1.02, `Beat 0 start zoom=${b0Start.cameraZoom}`);
+  assert.ok(b0End.cameraZoom >= 1.06 && b0End.cameraZoom <= 1.095, `Beat 0 end zoom=${b0End.cameraZoom}`);
+
+  const b1Start = computeStageFrame('9:16', tl, tl.items[1].startFrame);
+  assert.ok(b1Start.cameraZoom < 0.92, `Expected wide shot when new person enters, got ${b1Start.cameraZoom}`);
+  const b1Mid = computeStageFrame('9:16', tl, tl.items[1].startFrame + 22);
+  assert.ok(b1Mid.topicArcs.length >= 1, 'Expected staggered flowing topic arcs on 2-figure beat');
+  const headTopMax = Math.min(...b1Mid.figures.map((f) => f.y - 299 * f.scale));
+  for (const arc of b1Mid.topicArcs) {
+    assert.ok(Number.isFinite(arc.x) && Number.isFinite(arc.y));
+    assert.ok(arc.y < headTopMax, `Topic arc y=${arc.y} must stay above headTop=${headTopMax}`);
+  }
+
+  const b2Punch = computeStageFrame('9:16', tl, tl.items[2].startFrame + 13);
+  assert.ok(b2Punch.cameraZoom >= 1.18 && b2Punch.cameraZoom <= 1.22, `Expected ~1.20 punch-in, got ${b2Punch.cameraZoom}`);
+  const b2Pickup = computeStageFrame('9:16', tl, tl.items[2].startFrame + 28);
+  assert.ok(b2Pickup.pickupFlight !== null, 'Expected listener pickupFlight when speech bubble exists');
 });
 
 

@@ -62,7 +62,7 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(len(g["leftArm"]), 6)
             self.assertIn(scene_renderer.sanitize_emotion(None, pose), scene_renderer.ALLOWED_EMOTIONS)
 
-        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 44)
+        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 45)
         self.assertEqual(len(scene_renderer.ALLOWED_EMOTIONS), 15)
         self.assertEqual(len(scene_renderer.ALLOWED_CAMERAS), 5)
         self.assertEqual(len(scene_renderer.ALLOWED_FIGURE_FX), 11)
@@ -1761,6 +1761,77 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(len(buf1), 1080 * 1920 * 3)
         except ImportError:
             pass
+
+    def test_speech_bubble_40_char_limit_and_quote_extraction(self) -> None:
+        exact_40 = "1234567890123456789012345678901234567890"
+        over_45 = "123456789012345678901234567890123456789012345"
+        cleaned = worker.sanitize_beats(
+            [
+                {
+                    "say": "Hello.",
+                    "title": "TEST",
+                    "figures": [{"who": "a", "pose": "talk", "at": "center"}],
+                    "speechBubbles": [{"who": "a", "text": exact_40, "style": "normal"}],
+                },
+                {
+                    "say": "Hello again.",
+                    "title": "TEST",
+                    "figures": [{"who": "a", "pose": "talk", "at": "center"}],
+                    "speechBubbles": [{"who": "a", "text": over_45, "style": "normal"}],
+                },
+            ]
+        )
+        self.assertEqual(cleaned[0]["speechBubbles"][0]["text"], exact_40)
+        self.assertEqual(len(cleaned[0]["speechBubbles"][0]["text"]), 40)
+        self.assertEqual(cleaned[1]["speechBubbles"][0]["text"], over_45[:40])
+        self.assertEqual(len(cleaned[1]["speechBubbles"][0]["text"]), 40)
+
+        cases = [
+            ("Steadly say: 'Hold On, let me finish that thought'", "a", "Hold On, let me finish that thought", "speech"),
+            ("Calmly say: 'Hold on, don't cut me off'", "a", "Hold on, don't cut me off", "speech"),
+            ('Calmly say: "Wait a second, let\'s check"', "a", "Wait a second, let's check", "speech"),
+            ("Steadly say: ‘Hold On, let me finish that thought’", "a", "Hold On, let me finish that thought", "speech"),
+            ('"Hold On, let me finish that thought"', "a", "Hold On, let me finish that thought", "speech"),
+            ("You: 'Hold on, let me finish'", "a", "Hold on, let me finish", "speech"),
+            ("She calmly says: 'Wait a minute'", "b", "Wait a minute", "speech"),
+            ("Calmly think: 'Stay sharp'", "a", "Stay sharp", "thought"),
+        ]
+        for say, exp_who, exp_text, exp_kind in cases:
+            beat = {
+                "say": say,
+                "figures": [
+                    {"who": "a", "pose": "talk", "at": "left"},
+                    {"who": "b", "pose": "listen", "at": "right"},
+                ],
+            }
+            for mod in (worker, scene_renderer):
+                dlg = mod.detect_dialogue_info(beat)
+                self.assertIsNotNone(dlg, f"{mod.__name__} failed to detect dialogue for: {say}")
+                assert dlg is not None
+                self.assertEqual(dlg["who"], exp_who, f"{mod.__name__} who mismatch for: {say}")
+                self.assertEqual(dlg["text"], exp_text, f"{mod.__name__} text mismatch for: {say}")
+                self.assertEqual(dlg["kind"], exp_kind, f"{mod.__name__} kind mismatch for: {say}")
+
+        for non_quote in (
+            "You don't know why you can't stop.",
+            "It's important that you don't react when someone's rude.",
+            "We're sure you won't regret it.",
+            "'Soms denk je dat het helpt.'",
+        ):
+            beat = {"say": non_quote, "figures": [{"who": "a", "pose": "explain", "at": "center"}]}
+            self.assertIsNone(worker.detect_dialogue_info(beat), f"worker false match: {non_quote}")
+            self.assertIsNone(scene_renderer.detect_dialogue_info(beat), f"scene_renderer false match: {non_quote}")
+
+        # Verify leaked attribution prefix in bubble text is cleaned up by align_beat_choreography_to_sentence
+        aligned = worker._align_beat_choreography_to_sentence(
+            {
+                "say": "Steadly say: 'Hold On, let me finish that thought'",
+                "title": "HOLD ON",
+                "figures": [{"who": "a", "pose": "talk", "at": "center"}],
+                "speechBubbles": [{"who": "a", "text": "Steadly say: 'Hold On, let me fi", "style": "normal"}],
+            }
+        )
+        self.assertEqual(aligned["speechBubbles"][0]["text"], "Hold On, let me finish that thought")
 
 
 if __name__ == "__main__":

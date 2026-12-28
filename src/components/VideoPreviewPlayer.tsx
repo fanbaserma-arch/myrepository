@@ -173,7 +173,7 @@ export default function VideoPreviewPlayer({
             {activeCaptionChunk && (
               <div
                 className={`pointer-events-none absolute text-center ${
-                  format === '9:16' ? 'left-4 right-8 bottom-[28.5%]' : 'inset-x-6 bottom-5'
+                  format === '9:16' ? 'left-4 right-8 bottom-[17%]' : 'inset-x-6 bottom-5'
                 }`}
               >
                 <div

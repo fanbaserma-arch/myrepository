@@ -33,7 +33,8 @@ ALLOWED_POSES = (
     "lean_in",
     "walk_away",
     "walk_toward",
-    "nod",
+    "smile",
+    "scared",
     "hands_up",
     "talk",
     "listen",
@@ -205,6 +206,8 @@ def _lerp_tuple(a: Tuple[float, ...], b: Tuple[float, ...], t: float) -> Tuple[f
 
 
 def sanitize_pose(pose: Any) -> str:
+    if pose == "nod":
+        return "listen"
     return pose if isinstance(pose, str) and pose in ALLOWED_POSES else "idle"
 
 
@@ -237,7 +240,9 @@ def default_emotion_for_pose(pose: str) -> str:
         return "tense"
     if pose in ("hands_up", "fall_shock"):
         return "shocked"
-    if pose in ("nod", "wave", "celebrate", "hug", "kiss", "clap"):
+    if pose == "scared":
+        return "anxious"
+    if pose in ("smile", "wave", "celebrate", "hug", "kiss", "clap"):
         return "happy"
     if pose == "uncross":
         return "relaxed"
@@ -256,6 +261,8 @@ def pose_should_mirror_on_right(pose: str) -> bool:
     return pose in (
         "point",
         "lean_in",
+        "smile",
+        "scared",
         "walk_away",
         "walk_toward",
         "talk",
@@ -305,13 +312,26 @@ _DATING_APPROACH_RE = re.compile(
     r"\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde|love|liken|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|someone|them|people)\s+like|get\s+someone\s+to\s+like|want\s+(?:her|someone)\s+to\s+like|if\s+(?:she|someone|they)\s+likes?|whether\s+(?:she|someone|they)\s+likes?|signs?\s+(?:she|someone)\s+likes?|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+her|get\s+the\s+girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b",
     re.IGNORECASE,
 )
+MAX_SPEECH_BUBBLE_CHARS = 40
+
+
+def _strip_outer_quotes(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if len(txt) >= 2:
+        if txt[0] in ('"', "“", "”") and txt[-1] in ('"', "“", "”"):
+            return txt[1:-1].strip()
+        if txt[0] in ("'", "‘", "’") and txt[-1] in ("'", "‘", "’"):
+            return txt[1:-1].strip()
+    return re.sub(r'^["“”]+|["“”]+$', "", txt).strip()
+
+
 _DIALOGUE_PREFIX_RE = re.compile(
     r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt))\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
+    r"""\b(you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))""",
     re.IGNORECASE,
 )
 _FEMALE_ATTR_SUBJ_RE = re.compile(
@@ -364,7 +384,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
         label = m_pref.group(1).strip()
         low_lbl = label.lower()
         ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or m_pref.group(5) or "").lower()
-        text = m_pref.group(6).strip()
+        text = _strip_outer_quotes(m_pref.group(6))
         if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
         elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "her", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
@@ -398,7 +418,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
     if m_inline:
         attr = m_inline.group(1).lower().strip()
-        text = m_inline.group(2).strip()
+        text = (m_inline.group(2) or m_inline.group(3) or "").strip()
         is_brain = bool(re.search(r"\bbrain\b", attr))
         is_thought = is_brain or bool(re.search(r"\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b", attr))
         if (
@@ -624,24 +644,42 @@ def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
             "outlineRightArm": False,
         }
 
-    if pose == "nod":
-        nod_wave = 0.0
-        if 8 <= beat_frame <= 56:
-            nod_wave = math.sin(((beat_frame - 8) / 16.0) * math.pi * 2.0) * 0.85
+    if pose == "smile":
+        lift = math.sin(beat_frame * 0.1) * 2.2
+        tilt = math.sin(beat_frame * 0.08) * 2.6
         return {
-            "torsoRotate": 0.0,
+            "torsoRotate": _lerp(0.0, 2.2, action_t) + math.sin(beat_frame * 0.07) * 0.8,
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.75,
+            "torsoDy": _lerp(0.0, -2.5, action_t) + breath * 0.75 + lift * 0.45,
             "headDx": 0.0,
-            "headDy": max(0.0, nod_wave) * 9.0 + head_breath * 0.5,
-            "headRotate": nod_wave * 8.5,
-            "eyeOffsetX": None,
+            "headDy": _lerp(0.0, -3.5, action_t) + head_breath * 0.6,
+            "headRotate": _lerp(0.0, 4.5, action_t) + tilt,
+            "eyeOffsetX": 2.5,
             "leftLeg": NEUTRAL_LEFT_LEG,
             "rightLeg": NEUTRAL_RIGHT_LEG,
-            "leftArm": NEUTRAL_LEFT_ARM,
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 44, -158, 62, -138), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -42, -158, -50, -124 + lift * 0.5), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 46, -156, 56, -126 - lift * 0.5), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
+        }
+
+    if pose == "scared":
+        tremble_x = math.sin(beat_frame * 1.15) * 2.8
+        tremble_y = math.cos(beat_frame * 1.4) * 1.4
+        return {
+            "torsoRotate": _lerp(0.0, -13.5, action_t) + tremble_x * 0.45,
+            "torsoDx": _lerp(0.0, -10.0, action_t) + tremble_x * 0.8,
+            "torsoDy": _lerp(0.0, 12.0, action_t) + tremble_y,
+            "headDx": _lerp(0.0, -7.0, action_t) + tremble_x * 0.6,
+            "headDy": _lerp(0.0, 14.0, action_t) + tremble_y * 0.7,
+            "headRotate": _lerp(0.0, -8.0, action_t) + tremble_x * 0.5,
+            "eyeOffsetX": 6.5,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-16, -110, -34, -11), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (16, -110, 28, -11), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -14, -172, 22, -206 + tremble_y * 1.6), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 58, -178, 44, -222 - tremble_y * 1.6), action_t),
+            "outlineLeftArm": action_t > 0.25,
+            "outlineRightArm": action_t > 0.25,
         }
 
     if pose == "hands_up":
@@ -1858,14 +1896,14 @@ def _default_hands_for_pose(pose: str) -> Tuple[str, str]:
         return ("neutral", "open")
     if pose in ("litter_trash", "gossip_whisper"):
         return ("neutral", "open")
-    if pose in ("listen", "lean_in", "nod", "uncross", "calm_down", "explain", "idle", "hands_up", "cower_small", "pull_strings"):
+    if pose in ("listen", "lean_in", "smile", "scared", "uncross", "calm_down", "explain", "idle", "hands_up", "cower_small", "pull_strings"):
         return ("open", "open")
     return ("neutral", "neutral")
 
 
 def _lerp_pose_geo(a: Dict[str, Any], b: Dict[str, Any], t: float) -> Dict[str, Any]:
     ct = max(0.0, min(1.0, t))
-    e = 1.0 - (1.0 - ct) ** 3
+    e = 4.0 * ct * ct * ct if ct < 0.5 else 1.0 - ((-2.0 * ct + 2.0) ** 3) / 2.0
 
     def lv(va: float, vb: float) -> float:
         return va + (vb - va) * e
@@ -3947,13 +3985,13 @@ class FastStageRenderer:
                 if isinstance(sb, dict) and str(sb.get("text") or "").strip():
                     active_bubbles.append({
                         "who": "b" if sb.get("who") == "b" else "a",
-                        "text": str(sb.get("text")).strip()[:32],
+                        "text": str(sb.get("text")).strip()[:MAX_SPEECH_BUBBLE_CHARS],
                         "style": sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check", "thought") else "normal",
                     })
         elif dlg and not is_manual:
             active_bubbles.append({
                 "who": dlg["who"],
-                "text": dlg["text"],
+                "text": str(dlg["text"])[:MAX_SPEECH_BUBBLE_CHARS],
                 "style": "thought" if dlg.get("kind") == "thought" else "normal",
             })
 

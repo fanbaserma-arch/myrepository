@@ -31,6 +31,7 @@ interface Props {
   compact?: boolean;
   defaultGender?: FigureGender;
   defaultSecondGender?: FigureGender;
+  onCanvasChange?: (canvas: HTMLCanvasElement | null) => void;
 }
 
 export default function CustomThumbnailCard({
@@ -40,6 +41,7 @@ export default function CustomThumbnailCard({
   compact = false,
   defaultGender,
   defaultSecondGender,
+  onCanvasChange,
 }: Props) {
   const shortenedTitle = useMemo(() => shortenThumbnailTitle(title), [title]);
   const inferred = useMemo(() => inferThumbnailDefaults(title, script), [title, script]);
@@ -60,6 +62,13 @@ export default function CustomThumbnailCard({
 
   const titleInputId = useId();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    onCanvasChange?.(canvasRef.current);
+    return () => {
+      onCanvasChange?.(null);
+    };
+  }, [onCanvasChange]);
 
   useEffect(() => {
     if (defaultGender) setGender(defaultGender);

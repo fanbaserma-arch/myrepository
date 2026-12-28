@@ -31,8 +31,10 @@ import {
   YOUTUBE_OAUTH_SCOPES,
 } from '@/scene/youtubeCsvImport';
 import youtubeAnalysisEdgeCode from '../supabase/functions/youtube-analysis/index.ts?raw';
+import checkPublishEdgeCode from '../supabase/functions/check-publish-connections/index.ts?raw';
 import AutopilotDashboard from '@/components/AutopilotDashboard';
 import LoginScreen from '@/components/LoginScreen';
+import PostVideoTab from '@/components/PostVideoTab';
 import VideoEditor from '@/components/VideoEditor';
 import {
   AlertTriangle,
@@ -46,6 +48,7 @@ import {
   Film,
   Folder,
   FolderOpen,
+  Instagram,
   LogOut,
   Moon,
   Plus,
@@ -123,7 +126,7 @@ export default function App() {
   const [videos, setVideos] = useState<ExplainerVideoRow[]>([]);
   const [ytMetrics, setYtMetrics] = useState<YoutubeShortMetric[]>([]);
   const [localOnlyIds, setLocalOnlyIds] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState<string | 'new' | 'concepts' | 'autopilot' | 'setup' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | 'new' | 'concepts' | 'autopilot' | 'post' | 'setup' | null>(null);
   const [sortMode, setSortMode] = useState<VideoSortMode>('recent');
   const [formatFilter, setFormatFilter] = useState<VideoFormatFilter>('all');
   const [loading, setLoading] = useState(false);
@@ -135,6 +138,8 @@ export default function App() {
   const [copiedColab, setCopiedColab] = useState(false);
   const [copiedEdgeCode, setCopiedEdgeCode] = useState(false);
   const [showEdgeCode, setShowEdgeCode] = useState(false);
+  const [copiedCheckEdgeCode, setCopiedCheckEdgeCode] = useState(false);
+  const [showCheckEdgeCode, setShowCheckEdgeCode] = useState(false);
   const [copiedScopes, setCopiedScopes] = useState(false);
   const [copiedRedirect, setCopiedRedirect] = useState(false);
 
@@ -518,6 +523,7 @@ finally:
     selectedId !== 'new' &&
     selectedId !== 'concepts' &&
     selectedId !== 'autopilot' &&
+    selectedId !== 'post' &&
     selectedId !== 'setup'
       ? videos.find((v) => v.id === selectedId) ?? null
       : null;
@@ -577,12 +583,12 @@ finally:
 
           <nav
             aria-label="Hoofdnavigatie"
-            className="flex items-center justify-between md:justify-center gap-2 sm:gap-5 md:gap-6 border-t border-slate-100 dark:border-slate-800/80 md:border-t-0 overflow-x-auto"
+            className="flex items-center justify-between md:justify-center gap-1.5 sm:gap-5 md:gap-6 border-t border-slate-100 dark:border-slate-800/80 md:border-t-0 overflow-x-auto"
           >
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === null
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -593,7 +599,7 @@ finally:
             <button
               type="button"
               onClick={() => setSelectedId('concepts')}
-              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === 'concepts'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -604,7 +610,7 @@ finally:
             <button
               type="button"
               onClick={() => setSelectedId('new')}
-              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === 'new'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -615,7 +621,7 @@ finally:
             <button
               type="button"
               onClick={() => setSelectedId('autopilot')}
-              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 selectedId === 'autopilot'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -625,17 +631,29 @@ finally:
             </button>
             <button
               type="button"
+              onClick={() => setSelectedId('post')}
+              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1 ${
+                selectedId === 'post'
+                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Send className="hidden sm:block h-3.5 w-3.5 shrink-0" />
+              <span>Video posten</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setSelectedId('setup')}
-              className={`min-h-[40px] px-0.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1 ${
+              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1 ${
                 selectedId === 'setup'
                   ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {selectedId === 'setup' ? (
-                <FolderOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                <FolderOpen className="hidden sm:block h-4 w-4 shrink-0" />
               ) : (
-                <Folder className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                <Folder className="hidden sm:block h-4 w-4 shrink-0" />
               )}
               <span>Setup</span>
             </button>
@@ -1134,7 +1152,72 @@ finally:
                 </div>
               </div>
             </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Instagram className="h-4 w-4 text-pink-600 dark:text-pink-400 shrink-0" />
+                  Instagram koppeling (Reels via Graph API)
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  De publicatie-workflow controleert elke 15 minuten het tabblad <strong>Video posten</strong> en plaatst geplande Reels automatisch op je Instagram Business- of Creator-account. Voeg deze secrets toe in GitHub → Settings → Secrets and variables → Actions (en optioneel in Supabase Edge Function Secrets voor live statuscheck):
+                </p>
+                <ul className="space-y-1 text-xs font-mono text-slate-600 dark:text-slate-300">
+                  <li>• INSTAGRAM_USER_ID</li>
+                  <li>• INSTAGRAM_ACCESS_TOKEN</li>
+                  <li>• INSTAGRAM_GRAPH_VERSION (optioneel, standaard v21.0)</li>
+                </ul>
+                <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-400 pt-1">
+                  <li>Zet je Instagram-account om naar <strong>Business</strong> of <strong>Creator</strong> en koppel het aan een Facebook-pagina.</li>
+                  <li>Maak een app aan in Meta for Developers en voeg rechten toe: <code className="font-mono">instagram_basic</code>, <code className="font-mono">instagram_content_publish</code>, <code className="font-mono">pages_show_list</code>.</li>
+                  <li>Genereer een <strong>long-lived access token</strong> en haal je Instagram Account ID op via Graph API Explorer (<code className="font-mono">me/accounts?fields=instagram_business_account</code>).</li>
+                  <li>Zet beide waarden als secret in GitHub Secrets — nooit in de browser of frontend-code.</li>
+                </ol>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Database className="h-4 w-4 text-slate-500 shrink-0" />
+                  Live statuscheck (Edge Function)
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Optioneel: voeg in Supabase een Edge Function <code className="font-mono font-semibold">check-publish-connections</code> toe zodat het tabblad <strong>Video posten</strong> direct laat zien of YouTube en Instagram gekoppeld zijn, zonder tokens met de browser te delen.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(checkPublishEdgeCode, setCopiedCheckEdgeCode)}
+                    className="min-h-[38px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    {copiedCheckEdgeCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedCheckEdgeCode ? 'Code gekopieerd' : 'Kopieer Edge Function'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCheckEdgeCode((v) => !v)}
+                    className="min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium"
+                  >
+                    {showCheckEdgeCode ? 'Verberg code' : 'Bekijk code'}
+                  </button>
+                </div>
+                {showCheckEdgeCode && (
+                  <pre className="rounded-xl bg-slate-950 text-slate-100 p-3 text-[11px] overflow-x-auto max-h-56 font-mono">
+                    {checkPublishEdgeCode}
+                  </pre>
+                )}
+              </div>
+            </div>
           </div>
+        ) : selectedId === 'post' ? (
+          <PostVideoTab
+            supabase={localGuestMode ? null : supabase}
+            userId={activeOwnerId}
+            localOnly={localOnly}
+            videos={videos}
+            onRefreshVideos={refreshVideos}
+            onOpenSetup={() => setSelectedId('setup')}
+            onOpenEditor={(id) => setSelectedId(id)}
+          />
         ) : selectedId === 'autopilot' ? (
           <AutopilotDashboard
             supabase={localGuestMode ? null : supabase}

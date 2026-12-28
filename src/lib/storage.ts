@@ -25,6 +25,36 @@ export async function uploadPrivateVideoAsset(
   return path;
 }
 
+export async function uploadPrivateThumbnailAsset(
+  supabase: SupabaseClient,
+  userId: string,
+  videoId: string,
+  file: Blob,
+  contentType: string,
+  extension: 'jpg' | 'png' | 'webp' = 'jpg',
+): Promise<string> {
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  const normalizedType = allowed.includes(contentType) ? contentType : 'image/jpeg';
+  if (file.size === 0) {
+    throw new Error('Thumbnail-afbeelding is leeg.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Thumbnail mag maximaal 5 MB zijn.');
+  }
+  const suffix = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID().slice(0, 8)
+    : String(Date.now());
+  const path = `${userId}/${videoId}/post_thumb_${suffix}.${extension}`;
+  const { error } = await supabase.storage.from('videos').upload(path, file, {
+    contentType: normalizedType,
+    upsert: true,
+  });
+  if (error) {
+    throw new Error(`Thumbnail uploaden mislukt: ${error.message}`);
+  }
+  return path;
+}
+
 export async function createSignedVideoUrl(
   supabase: SupabaseClient,
   objectPath: string | null | undefined,

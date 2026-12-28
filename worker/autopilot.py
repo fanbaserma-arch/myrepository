@@ -25,16 +25,15 @@ from typing import Any, Dict, List, Optional
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import colab_render  # noqa: E402
-import thumbnail_picker  # noqa: E402
-import viral_engine  # noqa: E402
-import worker  # noqa: E402
+import instagram_publisher  # noqa: E402
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 YT_CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "")
 YT_CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "")
 YT_REFRESH_TOKEN = os.environ.get("YOUTUBE_REFRESH_TOKEN", "")
+IG_USER_ID = os.environ.get("INSTAGRAM_USER_ID", "").strip()
+IG_ACCESS_TOKEN = os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
 WHATSAPP_PHONE = os.environ.get("WHATSAPP_PHONE", "").strip()
 WHATSAPP_CALLMEBOT_APIKEY = os.environ.get("WHATSAPP_CALLMEBOT_APIKEY", "").strip()
 WHATSAPP_WEBHOOK_URL = os.environ.get("WHATSAPP_WEBHOOK_URL", "").strip()
@@ -504,6 +503,7 @@ def _should_generate_now(setting: Dict[str, Any]) -> bool:
 
 
 def _extract_beat_thumbnail_jpg(mp4_path: Path, beats: List[Dict[str, Any]], tempo: str, beat_index: int, out_jpg: Path) -> Optional[Path]:
+    import viral_engine  # noqa: E402
     durs = [viral_engine.estimate_beat_seconds(str(b.get("say", "")), tempo) for b in beats]
     safe_idx = max(0, min(len(durs) - 1, int(beat_index))) if durs else 0
     t_sec = sum(durs[:safe_idx]) + (durs[safe_idx] * 0.48 if durs else 0.4)
@@ -609,6 +609,45 @@ def run_autopilot() -> int:
         print("[Autopilot] SUPABASE_URL of SUPABASE_SERVICE_KEY ontbreekt in secrets.", flush=True)
         return 0
 
+    yt_token = refresh_youtube_access_token()
+
+    # Snelle publicatiemodus (gebruikt door publish_queue.yml elke 15 min, zonder FFmpeg/Whisper)
+    if AUTOPILOT_MODE == "publish":
+        count = instagram_publisher.process_scheduled_posts(
+            supabase_url=SUPABASE_URL,
+            service_key=SUPABASE_SERVICE_KEY,
+            yt_token=yt_token,
+            upload_youtube_fn=upload_short_to_youtube,
+            future_iso_fn=_future_publish_at_iso,
+            extract_beat_thumb_fn=_extract_beat_thumbnail_jpg,
+            ig_user_id=IG_USER_ID,
+            ig_access_token=IG_ACCESS_TOKEN,
+            dry_run=DRY_RUN,
+        )
+        print(f"[Publish] Klaar — {count} geplande post(s) verwerkt.", flush=True)
+        return 0
+
+    import colab_render  # noqa: E402
+    import thumbnail_picker  # noqa: E402
+    import viral_engine  # noqa: E402
+
+    # Verwerk eerst eventuele openstaande dual-platform posts uit "Video posten"
+    if not DRY_RUN:
+        try:
+            instagram_publisher.process_scheduled_posts(
+                supabase_url=SUPABASE_URL,
+                service_key=SUPABASE_SERVICE_KEY,
+                yt_token=yt_token,
+                upload_youtube_fn=upload_short_to_youtube,
+                future_iso_fn=_future_publish_at_iso,
+                extract_beat_thumb_fn=_extract_beat_thumbnail_jpg,
+                ig_user_id=IG_USER_ID,
+                ig_access_token=IG_ACCESS_TOKEN,
+                dry_run=DRY_RUN,
+            )
+        except Exception as exc:
+            print(f"[Autopilot] Fout bij verwerken scheduled_posts: {exc}", flush=True)
+
     analyze_only = AUTOPILOT_MODE == "analyze"
     # Laad ook uitgeschakelde profielen zodat een aangevraagde analyse (Run analyse) altijd draait
     settings_rows = _load_autopilot_settings(include_disabled=True)
@@ -624,7 +663,6 @@ def run_autopilot() -> int:
         print("[Autopilot] Geen actieve autopilot-instellingen of openstaande analyse-verzoeken gevonden.", flush=True)
         return 0
 
-    yt_token = refresh_youtube_access_token()
     yt_metrics: List[Dict[str, Any]] = []
     if yt_token:
         try:

@@ -175,6 +175,16 @@ export default function VideoEditor({
   const [error, setError] = useState<string | null>(null);
   const prevVideoIdRef = useRef<string | null | undefined>(undefined);
 
+  function applyPartnerGenderToBeatsList(list: Beat[], secondaryGender: 'girl' | 'boy'): Beat[] {
+    return list.map((b) => ({
+      ...b,
+      figures: b.figures.map((f) => ({
+        ...f,
+        gender: f.who === 'b' ? secondaryGender : 'boy',
+      })),
+    }));
+  }
+
   function applyHpcPackage(pkg: HpcStoryboardPackage, infoMessage?: string) {
     setHpcPackage(pkg);
     setTitle(pkg.title);
@@ -185,7 +195,7 @@ export default function VideoEditor({
     setTempo(pkg.tempo);
     setVoice(pkg.voice);
     setMusicPath(pkg.musicPath);
-    setBeats(sanitizeBeats(pkg.beats));
+    setBeats(sanitizeBeats(applyPartnerGenderToBeatsList(pkg.beats, partnerGender), splitOpts));
     setHookCandidates([]);
     setResearchCitation(null);
     setExactSentence('');
@@ -209,7 +219,7 @@ export default function VideoEditor({
     setTempo(pkg.tempo);
     setVoice(pkg.voice);
     setMusicPath(pkg.musicPath);
-    setBeats(sanitizeBeats(pkg.beats));
+    setBeats(sanitizeBeats(applyPartnerGenderToBeatsList(pkg.beats, partnerGender), splitOpts));
     setHookCandidates(pkg.hookCandidates);
     setResearchCitation(pkg.researchCitation);
     setExactSentence(pkg.exactSentence);
@@ -301,8 +311,26 @@ export default function VideoEditor({
       setTempo(video.tempo === 'rustig' || video.tempo === 'snel' ? video.tempo : 'normaal');
       setVoice(video.voice || 'en-US-AndrewNeural');
       setMusicPath(video.music_path ?? 'auto:auto');
-      setBeats(sanitizeBeats(Array.isArray(video.beats) ? video.beats : []));
       const rp = video.render_progress as RenderProgress | undefined;
+      const savedBeatsRaw = Array.isArray(video.beats) ? video.beats : [];
+      const savedPartnerGen: 'girl' | 'boy' | undefined =
+        rp?.default_character_b === 'boy' || rp?.default_character_b === 'girl'
+          ? rp.default_character_b
+          : (() => {
+              for (const b of savedBeatsRaw) {
+                const fb = Array.isArray(b?.figures) ? b.figures.find((f) => f?.who === 'b') : undefined;
+                if (fb?.gender === 'boy' || fb?.gender === 'girl') return fb.gender;
+              }
+              return undefined;
+            })();
+      const resolvedPartnerGen: 'girl' | 'boy' = savedPartnerGen ?? 'girl';
+      setPartnerGender(resolvedPartnerGen);
+      setBeats(
+        sanitizeBeats(savedBeatsRaw, {
+          defaultPrimaryGender: 'boy',
+          defaultSecondaryGender: resolvedPartnerGen,
+        }),
+      );
       setHookCandidates(Array.isArray(rp?.hook_candidates) ? (rp.hook_candidates as HookCandidate[]) : []);
       setResearchCitation((rp?.research_citation as ResearchCitation | null | undefined) ?? null);
       setExactSentence(typeof rp?.exact_sentence === 'string' ? rp.exact_sentence : '');
@@ -375,9 +403,14 @@ export default function VideoEditor({
     return undefined;
   }, [savedSpeechMatches, video, beats.length]);
 
+  const splitOpts = useMemo(
+    () => ({ defaultPrimaryGender: 'boy' as const, defaultSecondaryGender: partnerGender }),
+    [partnerGender],
+  );
+
   const previewBeats = useMemo(
-    () => (beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : []),
-    [beats, script],
+    () => (beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script, splitOpts) : []),
+    [beats, script, splitOpts],
   );
 
   const timeline = useMemo(
@@ -390,10 +423,10 @@ export default function VideoEditor({
       beats.length > 0
         ? timeline.totalSeconds
         : script.trim()
-          ? buildSceneTimeline(splitScriptToBeats(script), tempo).totalSeconds
+          ? buildSceneTimeline(splitScriptToBeats(script, splitOpts), tempo).totalSeconds
           : 30;
     return Math.min(720, Math.max(15, Math.ceil(sourceSecs + 0.5)));
-  }, [beats.length, timeline.totalSeconds, script, tempo]);
+  }, [beats.length, timeline.totalSeconds, script, tempo, splitOpts]);
 
   const clampedTarget = autoLength
     ? autoTargetSeconds
@@ -407,12 +440,12 @@ export default function VideoEditor({
   const detectedMood = useMemo(() => detectMusicMood(script), [script]);
   const hasUploadedMusic = isUploadedMusicPath(musicPath);
   const retentionAudit = useMemo(() => {
-    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script, splitOpts) : [];
     if (activeBeats.length === 0) return null;
     return auditShortRetention(title, activeBeats, tempo);
-  }, [beats, script, title, tempo]);
+  }, [beats, script, title, tempo, splitOpts]);
   const qualityCheck = useMemo(() => {
-    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script, splitOpts) : [];
     if (activeBeats.length === 0) return null;
     return runQualityCheckChecklist({
       beats: activeBeats,
@@ -422,16 +455,16 @@ export default function VideoEditor({
       titleOrTopic: title,
       researchCitation: researchCitation ?? undefined,
     });
-  }, [beats, script, tempo, beatDurations, title, researchCitation]);
+  }, [beats, script, tempo, beatDurations, title, researchCitation, splitOpts]);
   const exportGate = useMemo(() => {
-    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    const activeBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script, splitOpts) : [];
     return runPreExportQualityGate({
       script: script.trim() || activeBeats.map((b) => b.say).join(' '),
       beats: activeBeats,
       whisperWords: beats.length > 0 && savedSpeechMatches ? (video?.whisper_words ?? []) : [],
       format,
     });
-  }, [beats, script, savedSpeechMatches, video?.whisper_words, format]);
+  }, [beats, script, savedSpeechMatches, video?.whisper_words, format, splitOpts]);
   const [showSampledFrames, setShowSampledFrames] = useState(true);
   const selectedMusicMood: MusicMood = decodeAutoMusic(musicPath);
 
@@ -462,11 +495,14 @@ export default function VideoEditor({
     video !== null &&
     ['queued', 'voicing', 'rendering', 'checking'].includes(video.status);
 
-  function handleSplitSentences(sourceScript = script) {
+  function handleSplitSentences(
+    sourceScript = script,
+    overridePartnerGender: 'girl' | 'boy' = partnerGender,
+  ) {
     setError(null);
     const next = splitScriptToBeats(sourceScript, {
       defaultPrimaryGender: 'boy',
-      defaultSecondaryGender: partnerGender,
+      defaultSecondaryGender: overridePartnerGender,
     });
     if (next.length === 0) {
       setError('Plak of upload eerst een script om te analyseren.');
@@ -665,8 +701,8 @@ export default function VideoEditor({
         let nextFigs = b.figures;
         if (who === 'b' && !nextFigs.some((f) => f.who === 'b')) {
           nextFigs = [
-            nextFigs[0] ? { ...nextFigs[0], at: nextFigs[0].at === 'center' ? 'left' : nextFigs[0].at } : { who: 'a', pose: 'listen', at: 'left', emotion: 'curious' },
-            { who: 'b', pose: 'think', at: 'right', emotion: 'curious', gender: 'girl' },
+            nextFigs[0] ? { ...nextFigs[0], at: nextFigs[0].at === 'center' ? 'left' : nextFigs[0].at, gender: 'boy' } : { who: 'a', pose: 'listen', at: 'left', emotion: 'curious', gender: 'boy' },
+            { who: 'b', pose: 'think', at: 'right', emotion: 'curious', gender: partnerGender },
           ];
         }
         const nextBubbles: BeatSpeechBubble[] = [
@@ -705,14 +741,14 @@ export default function VideoEditor({
       prev.map((b, i) => {
         if (i !== beatIdx) return b;
         if (!b.sectionCard) {
-          const auto = splitScriptToBeats(b.say);
+          const auto = splitScriptToBeats(b.say, splitOpts);
           if (auto.length > 0) {
             return { ...auto[0], say: b.say };
           }
         }
         const rest: Beat = { ...b };
         delete rest.manualOverride;
-        const [realigned] = sanitizeBeats([{ ...rest, speechBubbles: undefined }]);
+        const [realigned] = sanitizeBeats([{ ...rest, speechBubbles: undefined }], splitOpts);
         return realigned ?? rest;
       }),
     );
@@ -738,8 +774,8 @@ export default function VideoEditor({
         return {
           ...b,
           figures: [
-            b.figures[0] ?? { who: 'a', pose: 'idle', at: 'left', emotion: 'neutral' },
-            { who: 'b', pose: 'nod', at: 'right', emotion: 'curious' },
+            b.figures[0] ? { ...b.figures[0], gender: 'boy' } : { who: 'a', pose: 'idle', at: 'left', emotion: 'neutral', gender: 'boy' },
+            { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', gender: partnerGender },
           ],
           manualOverride: true,
         };
@@ -774,14 +810,14 @@ export default function VideoEditor({
 
   function handlePickHookCandidate(cand: HookCandidate) {
     setError(null);
-    const working = beats.length > 0 ? [...beats] : splitScriptToBeats(script);
+    const working = beats.length > 0 ? [...beats] : splitScriptToBeats(script, splitOpts);
     if (working.length > 0) {
       working[0] = {
         ...working[0],
         say: cand.hook,
         title: cand.beatTitle,
       };
-      const sanitized = sanitizeBeats(working);
+      const sanitized = sanitizeBeats(working, splitOpts);
       setBeats(sanitized);
       setScript(sanitized.map((b) => b?.say ?? '').join(' '));
       setMessage(`Hook gewisseld naar: “${cand.hook}” (${cand.score}/20).`);
@@ -807,10 +843,10 @@ export default function VideoEditor({
   async function saveVideoRow(nextStatus?: 'draft' | 'queued'): Promise<string> {
     let workingBeats = beats;
     if (workingBeats.length === 0 && script.trim()) {
-      workingBeats = splitScriptToBeats(script);
+      workingBeats = splitScriptToBeats(script, splitOpts);
       setBeats(workingBeats);
     }
-    const cleanBeats = sanitizeBeats(workingBeats);
+    const cleanBeats = sanitizeBeats(workingBeats, splitOpts);
     const cleanTitle = title.trim() || 'Untitled Explainer';
     const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
     const resolvedTarget = autoLength
@@ -847,8 +883,10 @@ export default function VideoEditor({
       ...(hookCandidates.length > 0 ? { hook_candidates: hookCandidates } : {}),
       ...(researchCitation ? { research_citation: researchCitation } : {}),
       flagged_no_research: currentQc.flaggedNoSource,
-      ...(exactSentence ? { exact_sentence: exactSentence } : {}),
+      exact_sentence: exactSentence || undefined,
       quality_check: currentQc as unknown as Record<string, unknown>,
+      default_character_a: 'boy',
+      default_character_b: partnerGender,
     };
 
     if (localOnly || !supabase) {
@@ -973,12 +1011,12 @@ export default function VideoEditor({
   }
 
   function handleRepairQualityGate() {
-    const sourceBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script) : [];
+    const sourceBeats = beats.length > 0 ? beats : script.trim() ? splitScriptToBeats(script, splitOpts) : [];
     if (sourceBeats.length === 0) {
       setError('Voeg eerst scripttekst toe om automatisch te kunnen herstellen.');
       return;
     }
-    const repaired = repairBeatsForQualityGate(sourceBeats, script);
+    const repaired = repairBeatsForQualityGate(sourceBeats, script, splitOpts);
     setBeats(repaired);
     setError(null);
     setMessage('Kwaliteitscheck automatisch hersteld: geel hoofdpersonage, juiste spreker, actieve houdingen en geldige kopteksten.');
@@ -1013,13 +1051,14 @@ export default function VideoEditor({
     setError(null);
     setMessage(null);
     try {
-      const cleanBeats = sanitizeBeats(beats);
+      const cleanBeats = sanitizeBeats(beats, splitOpts);
       const speechValid = savedSpeechMatches && Boolean(video.voiceover_path);
       const resumeStep =
         speechValid && video.last_completed_step && video.last_completed_step !== 'draft'
           ? video.last_completed_step
           : 'queued';
 
+      const existingRpRetry = (video.render_progress as RenderProgress | undefined) ?? {};
       const patch: Record<string, unknown> = {
         title: title.trim() || 'Nieuwe uitlegvideo',
         script: script.trim(),
@@ -1029,6 +1068,11 @@ export default function VideoEditor({
         voice,
         music_path: musicPath,
         beats: cleanBeats,
+        render_progress: {
+          ...existingRpRetry,
+          default_character_a: 'boy',
+          default_character_b: partnerGender,
+        },
         status: resumeStep,
         last_completed_step: resumeStep,
         error_message: null,
@@ -1199,9 +1243,9 @@ export default function VideoEditor({
   const statusMeta = video ? videoStatusLabel(video.status) : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_290px] lg:grid-cols-[minmax(0,1fr)_360px] gap-5 lg:gap-6 items-start">
       {/* LINKERKOLOM: INSTELLINGEN + BEATS */}
-      <div className="space-y-6 min-w-0">
+      <div className="order-2 md:order-none md:col-start-1 md:row-start-1 space-y-6 min-w-0">
         {message && (
           <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
             {message}
@@ -1631,8 +1675,15 @@ export default function VideoEditor({
                 onChange={(e) => {
                   const nextGen = e.target.value as 'girl' | 'boy';
                   setPartnerGender(nextGen);
-                  if (script.trim()) {
-                    handleSplitSentences(script);
+                  if (beats.length > 0) {
+                    setBeats((prev) =>
+                      sanitizeBeats(applyPartnerGenderToBeatsList(prev, nextGen), {
+                        defaultPrimaryGender: 'boy',
+                        defaultSecondaryGender: nextGen,
+                      }),
+                    );
+                  } else if (script.trim()) {
+                    handleSplitSentences(script, nextGen);
                   }
                 }}
                 className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm disabled:opacity-60"
@@ -2258,7 +2309,7 @@ export default function VideoEditor({
                               <input
                                 type="text"
                                 disabled={isWorkerActive}
-                                maxLength={32}
+                                maxLength={40}
                                 value={sb.text}
                                 onChange={(e) =>
                                   updateSpeechBubble(idx, sbIdx, { text: e.target.value })
@@ -2319,8 +2370,8 @@ export default function VideoEditor({
       </div>
 
       {/* RECHTERKOLOM: LIVE VOORBEELD + KLARE MP4 */}
-      <aside className="space-y-6 lg:sticky lg:top-20">
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+      <aside className="contents md:block md:col-start-2 md:row-start-1 md:sticky md:top-20 md:space-y-6">
+        <section className="order-first md:order-none rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Live voorbeeld</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -2348,7 +2399,7 @@ export default function VideoEditor({
         {/* Adviserende 4-punts kwaliteitscheck (geen blokkade — jij bepaalt zelf) */}
         <section
           data-testid="export-quality-gate"
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+          className="order-3 md:order-none rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -2459,7 +2510,7 @@ export default function VideoEditor({
         </section>
 
         {qualityCheck && format === '9:16' && creationMode !== 'hpc' && (
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <section className="order-3 md:order-none rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {qualityCheck.blocked ? (
@@ -2524,7 +2575,7 @@ export default function VideoEditor({
         )}
 
         {retentionAudit && format === '9:16' && (
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <section className="order-3 md:order-none rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -2559,22 +2610,24 @@ export default function VideoEditor({
         )}
 
         {beats.length > 0 && (
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <section className="order-3 md:order-none rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
             <ThumbnailSelector beats={beats} format={format} tempo={tempo} />
           </section>
         )}
 
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <section className="order-3 md:order-none rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <CustomThumbnailCard
             title={title || 'Nieuwe uitlegvideo'}
             script={script}
             format={format}
+            defaultGender="boy"
+            defaultSecondGender={partnerGender}
             compact
           />
         </section>
 
         {video?.status === 'ready' && finalSignedUrl && (
-          <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <section className="order-3 md:order-none rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 p-4 space-y-3">
             <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
               Definitieve mp4 klaar
             </h3>

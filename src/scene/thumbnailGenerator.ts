@@ -246,7 +246,7 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
     pose = 'point';
   } else if (/(like button|like[- ]knop|duim omhoog|thumbs? up)/.test(title.toLowerCase())) {
     prop = 'like';
-    pose = 'nod';
+    pose = 'smile';
   } else if (/(saluut|salute|honor)/.test(text)) {
     prop = 'crown';
     pose = 'salute';

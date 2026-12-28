@@ -1,6 +1,7 @@
 import { ALLOWED_EMOTIONS, ALLOWED_POSES, BeatEmotion, HandShape, PoseName } from './types';
 
 export function sanitizePose(pose: unknown): PoseName {
+  if (pose === 'nod') return 'listen';
   if (typeof pose === 'string' && (ALLOWED_POSES as readonly string[]).includes(pose)) {
     return pose as PoseName;
   }
@@ -68,7 +69,9 @@ export function defaultEmotionForPose(pose: PoseName): BeatEmotion {
       return 'arrogant';
     case 'gossip_whisper':
       return 'curious';
-    case 'nod':
+    case 'scared':
+      return 'anxious';
+    case 'smile':
     case 'wave':
     case 'celebrate':
     case 'hug':
@@ -133,13 +136,17 @@ export function defaultHandsForPose(pose: PoseName): { leftHand: HandShape; righ
       return { leftHand: 'fist', rightHand: 'fist' };
     case 'gossip_whisper':
       return { leftHand: 'neutral', rightHand: 'open' };
+    case 'smile':
+      return { leftHand: 'open', rightHand: 'open' };
+    case 'scared':
+      return { leftHand: 'open', rightHand: 'open' };
     default:
       return { leftHand: 'neutral', rightHand: 'neutral' };
   }
 }
 
 export function interpolatePoseGeometry(a: PoseGeometry, b: PoseGeometry, t: number): PoseGeometry {
-  const c = easeOut(t);
+  const c = easeInOutCubic(t);
   if (c >= 0.999) return b;
   if (c <= 0.001) return a;
   return {
@@ -172,6 +179,16 @@ function clamp01(t: number): number {
 function easeOut(t: number): number {
   const c = clamp01(t);
   return 1 - Math.pow(1 - c, 3);
+}
+
+export function easeInOutCubic(t: number): number {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+export function easeOutBack(t: number, overshoot = 1.35): number {
+  const c = clamp01(t);
+  return 1 + (overshoot + 1) * Math.pow(c - 1, 3) + overshoot * Math.pow(c - 1, 2);
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -339,19 +356,42 @@ export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeo
         rightArm: [22, -196, 38 + stride * 18, -154, 46 + stride * 28, -118],
       };
     }
-    case 'nod': {
-      let nodWave = 0;
-      if (beatFrame >= 8 && beatFrame <= 56) {
-        nodWave = Math.sin(((beatFrame - 8) / 16) * Math.PI * 2) * 0.85;
-      }
+    case 'smile': {
+      const lift = Math.sin(beatFrame * 0.1) * 2.2;
+      const tilt = Math.sin(beatFrame * 0.08) * 2.6;
       return {
-        torsoDy: breath * 0.75,
-        headDy: Math.max(0, nodWave) * 9 + headBreath * 0.5,
-        headRotate: nodWave * 8.5,
+        torsoRotate: lerp(0, 2.2, actionT) + Math.sin(beatFrame * 0.07) * 0.8,
+        torsoDy: lerp(0, -2.5, actionT) + breath * 0.75 + lift * 0.45,
+        headDy: lerp(0, -3.5, actionT) + headBreath * 0.6,
+        headRotate: lerp(0, 4.5, actionT) + tilt,
+        eyeOffsetX: 2.5,
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
-        leftArm: NEUTRAL_LEFT_ARM,
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 44, -158, 62, -138], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -42, -158, -50, -124 + lift * 0.5], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 46, -156, 56, -126 - lift * 0.5], actionT),
+        leftHand: 'open',
+        rightHand: 'open',
+      };
+    }
+    case 'scared': {
+      const trembleX = Math.sin(beatFrame * 1.15) * 2.8;
+      const trembleY = Math.cos(beatFrame * 1.4) * 1.4;
+      return {
+        torsoRotate: lerp(0, -13.5, actionT) + trembleX * 0.45,
+        torsoDx: lerp(0, -10, actionT) + trembleX * 0.8,
+        torsoDy: lerp(0, 12, actionT) + trembleY,
+        headDx: lerp(0, -7, actionT) + trembleX * 0.6,
+        headDy: lerp(0, 14, actionT) + trembleY * 0.7,
+        headRotate: lerp(0, -8, actionT) + trembleX * 0.5,
+        eyeOffsetX: 6.5,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-16, -110, -34, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [16, -110, 28, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -14, -172, 22, -206 + trembleY * 1.6], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 58, -178, 44, -222 - trembleY * 1.6], actionT),
+        outlineLeftArm: actionT > 0.25,
+        outlineRightArm: actionT > 0.25,
+        leftHand: 'open',
+        rightHand: 'open',
       };
     }
     case 'hands_up': {
@@ -863,16 +903,16 @@ export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeo
       // Head bowed, absorbed in glowing handheld phone while ignoring surroundings
       const thumb = Math.sin(beatFrame * 0.55) * 4;
       return {
-        torsoRotate: lerp(0, 9.5, actionT),
-        torsoDy: breath * 0.6 + 3,
-        headDx: lerp(0, 8, actionT),
-        headDy: lerp(0, 10, actionT) + headBreath * 0.5,
-        headRotate: lerp(0, 22, actionT),
-        eyeOffsetX: 5.0,
+        torsoRotate: lerp(0, 10.5, actionT),
+        torsoDy: breath * 0.5 + 3,
+        headDx: lerp(0, 9, actionT),
+        headDy: lerp(0, 11, actionT) + headBreath * 0.4,
+        headRotate: lerp(0, 23, actionT),
+        eyeOffsetX: 6.0,
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, 10, -154, 46, -172], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 48, -152, 54, -170 + thumb], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, 16, -152, 54, -184], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 54, -152, 62, -180 + thumb], actionT),
         outlineLeftArm: true,
         outlineRightArm: true,
         leftHand: 'neutral',
@@ -1047,7 +1087,9 @@ export function poseShouldMirrorOnRight(pose: PoseName): boolean {
     pose === 'wear_mask' ||
     pose === 'slump_sad' ||
     pose === 'brag_tall' ||
-    pose === 'gossip_whisper'
+    pose === 'gossip_whisper' ||
+    pose === 'scared' ||
+    pose === 'smile'
   );
 }
 

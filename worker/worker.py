@@ -52,7 +52,8 @@ ALLOWED_POSES = {
     "lean_in",
     "walk_away",
     "walk_toward",
-    "nod",
+    "smile",
+    "scared",
     "hands_up",
     "talk",
     "listen",
@@ -582,15 +583,29 @@ def _prepare_expressive_tts_text(say: str, mode: str) -> str:
     return txt
 
 
+MAX_SPEECH_BUBBLE_CHARS = 40
+
+
+def _strip_outer_quotes(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if len(txt) >= 2:
+        if txt[0] in ('"', "“", "”") and txt[-1] in ('"', "“", "”"):
+            return txt[1:-1].strip()
+        if txt[0] in ("'", "‘", "’") and txt[-1] in ("'", "‘", "’"):
+            return txt[1:-1].strip()
+    return re.sub(r'^["“”]+|["“”]+$', "", txt).strip()
+
+
 _DIALOGUE_PREFIX_RE = re.compile(
     r"^\s*(you|ik|me|zelf|protagonist|hoofdpersoon|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$",
     re.IGNORECASE,
 )
-# Alleen dubbele aanhalingstekens triggeren een personage-stem (enkele apostroffen niet!).
+# Alleen dubbele aanhalingstekens triggeren een standalone dialoog/stemwissel (enkele apostroffen niet!).
 _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*$')
+# Alleen dubbele aanhalingstekens triggeren een personage-stem in TTS (enkele apostroffen niet!).
 _INLINE_QUOTE_SPAN_RE = re.compile(r'["“”]([^"“”]{2,})["“”]')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r'\b(you\s+(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone\'?s|the\s+other\s+person\'?s|the\s+rival\'?s|the\s+listener\'?s|the\s+partner\'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|say|ask|tell\s+(?:them|yourself)|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt))\s*[:,]?\s*["“”]([^"“”]{2,})["“”]',
+    r"""\b(you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))""",
     re.IGNORECASE,
 )
 _TRAILING_ATTR_RE = re.compile(
@@ -659,7 +674,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         label = m_pref.group(1).strip()
         low_lbl = label.lower()
         ab_tok = (m_pref.group(2) or m_pref.group(3) or m_pref.group(4) or m_pref.group(5) or "").lower()
-        text = m_pref.group(6).strip()
+        text = _strip_outer_quotes(m_pref.group(6))
         if ab_tok == "a" or low_lbl in ("you", "ik", "me", "zelf", "protagonist", "hoofdpersoon"):
             who = "a"
         elif ab_tok == "b" or low_lbl in ("zij", "ze", "vrouw", "vriendin", "vriend", "ander", "baas", "she", "her", "woman", "girl", "friend", "other", "they", "them", "boss", "someone", "partner"):
@@ -693,7 +708,7 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     m_inline = _INLINE_ATTR_QUOTE_RE.search(raw_say)
     if m_inline:
         attr = m_inline.group(1).lower().strip()
-        text = m_inline.group(2).strip()
+        text = (m_inline.group(2) or m_inline.group(3) or "").strip()
         is_brain = bool(re.search(r"\bbrain\b", attr))
         is_thought = is_brain or bool(re.search(r"\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b", attr))
         if (
@@ -1470,7 +1485,11 @@ _CONTRADICTED_POSITIVE_POSES = {
 }
 
 
-def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool = False) -> Dict[str, Any]:
+def _align_beat_choreography_to_sentence(
+    item: Dict[str, Any],
+    is_romantic: bool = False,
+    default_secondary_gender: Optional[str] = None,
+) -> Dict[str, Any]:
     """Garandeert dat elke houding, emotie, prop en gedachtewolk 100% overeenkomt met wat er gezegd wordt."""
     if isinstance(item.get("sectionCard"), dict) or item.get("manualOverride") is True:
         return item
@@ -1490,12 +1509,16 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
             "pose": "think" if dlg.get("kind") == "thought" else "talk",
             "at": "right",
             "emotion": "curious" if dlg.get("kind") == "thought" else "confident",
+            **({"gender": default_secondary_gender} if default_secondary_gender in ("boy", "girl") else {}),
         })
 
     if is_romantic or _ROMANTIC_GIRL_RE.search(say):
         for fobj in figs:
             if not fobj.get("gender") or fobj.get("gender") == "neutral":
-                fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
+                if fobj.get("who") == "b":
+                    fobj["gender"] = default_secondary_gender if default_secondary_gender in ("boy", "girl") else "girl"
+                else:
+                    fobj["gender"] = "boy"
 
     is_positive_warm = bool(_POSITIVE_WARMTH_RE.search(say)) and (
         not _EXPLICIT_RETREAT_RE.search(say) or bool(_NEGATED_RETREAT_RE.search(say)) or bool(_NEGATED_WALK_AWAY_RE.search(say))
@@ -1507,7 +1530,7 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
                 if dlg and dlg.get("who") == fobj.get("who"):
                     fobj["pose"] = "think" if dlg.get("kind") == "thought" else "talk"
                 elif fobj.get("who") == "b":
-                    fobj["pose"] = "nod" if re.search(r"\b(warm|smile|like|enjoy|nod|friendly|positiv)\b", say, re.I) else "lean_in"
+                    fobj["pose"] = "smile" if re.search(r"\b(warm|smile|like|enjoy|friendly|positiv)\b", say, re.I) else "lean_in"
                 else:
                     fobj["pose"] = "walk_toward" if re.search(r"\b(closer|warm|approach|dichterbij)\b", say, re.I) else "lean_in"
             emo = str(fobj.get("emotion") or "neutral")
@@ -1528,7 +1551,7 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
             str(fig_a_obj.get("emotion") or "neutral") in ("overwhelmed", "anxious", "ashamed", "sad", "disgusted")
             or str(fig_a_obj.get("pose") or "idle") in ("sit_think", "cower_small", "slump_sad", "wear_mask", "facepalm")
         )
-        if a_distressed and (fig_b_obj.get("emotion") == "happy" or fig_b_obj.get("pose") == "nod"):
+        if a_distressed and (fig_b_obj.get("emotion") == "happy" or fig_b_obj.get("pose") == "smile"):
             fig_b_obj["pose"] = "arms_crossed" if fig_a_obj.get("pose") == "wear_mask" else "listen"
             fig_b_obj["emotion"] = "tense" if fig_a_obj.get("pose") == "wear_mask" else "curious"
 
@@ -1538,8 +1561,16 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
         kind = dlg.get("kind") or "speech"
         b_style = "thought" if kind == "thought" else "normal"
         existing_bubbles = list(item.get("speechBubbles") or [])
-        if not existing_bubbles or (len(existing_bubbles) == 1 and existing_bubbles[0].get("style") != "check" and existing_bubbles[0].get("who") != target_who):
-            item["speechBubbles"] = [{"who": target_who, "text": str(dlg["text"])[:32], "style": b_style}]
+        dlg_label = str(dlg.get("label") or "").strip().lower()
+        has_attr_leak = bool(
+            len(existing_bubbles) == 1
+            and existing_bubbles[0].get("style") != "check"
+            and dlg_label
+            and dlg_label in str(existing_bubbles[0].get("text") or "").lower()
+            and re.search(r"['‘’\"“”:]", str(existing_bubbles[0].get("text") or ""))
+        )
+        if not existing_bubbles or has_attr_leak or (len(existing_bubbles) == 1 and existing_bubbles[0].get("style") != "check" and existing_bubbles[0].get("who") != target_who):
+            item["speechBubbles"] = [{"who": target_who, "text": str(dlg["text"])[:MAX_SPEECH_BUBBLE_CHARS], "style": b_style}]
         elif len(existing_bubbles) == 1 and existing_bubbles[0].get("who") == target_who and kind == "thought":
             existing_bubbles[0]["style"] = "thought"
             item["speechBubbles"] = existing_bubbles
@@ -1553,7 +1584,7 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
                             re.I,
                         )
                     )
-                    if not is_explicit_retreat and fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away", "nod", "listen", "idle", "explain"):
+                    if not is_explicit_retreat and fobj.get("pose") in ("talk", "shout", "argue", "step_back", "walk_away", "smile", "listen", "idle", "explain"):
                         fobj["pose"] = "think"
                     if not is_positive_warm and fobj.get("emotion") == "happy":
                         fobj["emotion"] = "curious"
@@ -1576,13 +1607,28 @@ def _align_beat_choreography_to_sentence(item: Dict[str, Any], is_romantic: bool
     return item
 
 
-def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, Any]]:
+def sanitize_beats(
+    raw_beats: Any,
+    auto_align: bool = True,
+    default_secondary_gender: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     if not isinstance(raw_beats, list):
         return []
     combined_say = " ".join(
         str(item.get("say") or "") for item in raw_beats if isinstance(item, dict)
     )
     script_has_girl = bool(_ROMANTIC_GIRL_RE.search(combined_say))
+    inferred_b_gender = default_secondary_gender if default_secondary_gender in ("boy", "girl") else None
+    if inferred_b_gender is None:
+        for b in raw_beats:
+            if not isinstance(b, dict):
+                continue
+            for f in (b.get("figures") or []):
+                if isinstance(f, dict) and f.get("who") == "b" and f.get("gender") in ("boy", "girl"):
+                    inferred_b_gender = f.get("gender")
+                    break
+            if inferred_b_gender:
+                break
     out: List[Dict[str, Any]] = []
     for b in raw_beats:
         if not isinstance(b, dict):
@@ -1597,6 +1643,8 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
             if not isinstance(f, dict):
                 continue
             pose = str(f.get("pose") or "idle")
+            if pose == "nod":
+                pose = "listen"
             if pose not in ALLOWED_POSES:
                 pose = "idle"
             at = str(f.get("at") or "center")
@@ -1624,10 +1672,12 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
             figs = [{"who": "a", "pose": "idle", "at": "center"}]
         is_manual = b.get("manualOverride") is True
         is_love_or_girl = script_has_girl or bool(_ROMANTIC_GIRL_RE.search(say))
-        if is_love_or_girl and not is_manual:
+        if not is_manual:
             for fobj in figs:
-                if not fobj.get("gender") or fobj.get("gender") == "neutral":
-                    fobj["gender"] = "girl" if fobj.get("who") == "b" else "boy"
+                if fobj.get("who") == "b" and default_secondary_gender in ("boy", "girl"):
+                    fobj["gender"] = default_secondary_gender
+                elif is_love_or_girl and (not fobj.get("gender") or fobj.get("gender") == "neutral"):
+                    fobj["gender"] = (inferred_b_gender or "girl") if fobj.get("who") == "b" else "boy"
 
         item: Dict[str, Any] = {"say": say, "figures": figs, "title": title}
         prop = b.get("prop")
@@ -1668,7 +1718,7 @@ def sanitize_beats(raw_beats: Any, auto_align: bool = True) -> List[Dict[str, An
                     style = sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check", "thought") else "normal"
                     bubbles.append({
                         "who": "b" if sb.get("who") == "b" else "a",
-                        "text": str(sb.get("text")).strip()[:32],
+                        "text": str(sb.get("text")).strip()[:MAX_SPEECH_BUBBLE_CHARS],
                         "style": str(style),
                     })
             if bubbles:
@@ -1908,7 +1958,7 @@ def run_pre_export_quality_gate(
         last_b = spoken_beats[-1]
         last_p0 = (last_b.get("figures") or [{}])[0].get("pose")
         has_visible_ending = (
-            last_p0 in ("celebrate", "nod", "explain", "hug", "kiss", "clap", "salute", "shield_pose", "open_door", "climb_stairs", "walk_toward", "walk_away", "point", "stop_hand", "uncross", "wave")
+            last_p0 in ("celebrate", "smile", "explain", "hug", "kiss", "clap", "salute", "shield_pose", "open_door", "climb_stairs", "walk_toward", "walk_away", "point", "stop_hand", "uncross", "wave")
             or bool(last_b.get("prop"))
             or bool(last_b.get("speechBubbles"))
         )
@@ -1936,7 +1986,8 @@ def run_pre_export_quality_gate(
 def step_voicing(video: Dict[str, Any]) -> None:
     vid = video["id"]
     uid = video["user_id"]
-    beats = sanitize_beats(video.get("beats"))
+    default_char_b = (video.get("render_progress") or {}).get("default_character_b")
+    beats = sanitize_beats(video.get("beats"), default_secondary_gender=default_char_b)
     if not beats or any((not b["say"] and not isinstance(b.get("sectionCard"), dict)) for b in beats):
         raise RuntimeError("Elke beat moet een geldige zin bevatten voordat voicing kan starten.")
 
@@ -2112,7 +2163,8 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
     if not vo_path:
         raise RuntimeError("Voice-over WAV ontbreekt; zet video terug naar 'queued'.")
 
-    beats = sanitize_beats(video.get("beats"))
+    default_char_b = (video.get("render_progress") or {}).get("default_character_b")
+    beats = sanitize_beats(video.get("beats"), default_secondary_gender=default_char_b)
     beat_durations = [float(x) for x in (video.get("beat_durations") or [])]
     if len(beat_durations) != len(beats):
         raise RuntimeError("Beatduren komen niet overeen met aantal beats.")
