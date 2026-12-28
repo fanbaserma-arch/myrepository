@@ -1518,11 +1518,12 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
-    font_size = 62 if is_vert else 54
+    font_size = 62 if is_vert else 30
+    outline_w = 5.5 if is_vert else 3.0
     # Binnen YouTube Shorts safe zone: links 72px, rechts 132px vrijhouden voor knoppen, onderkant 540px boven titel/UI
-    margin_l = 72 if is_vert else 120
-    margin_r = 132 if is_vert else 120
-    margin_v = 540 if is_vert else 88
+    margin_l = 72 if is_vert else 180
+    margin_r = 132 if is_vert else 180
+    margin_v = 540 if is_vert else 46
 
     # 3–5 woorden tegelijk in beeld: actief gesproken woord geel (#F4E34A = &H004AE3F4&), ongezegde woorden wit (#FFFFFF = &H00FFFFFF&), zwarte rand (#00000000)
     header = f"""[Script Info]
@@ -1534,7 +1535,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,5.5,0,2,{margin_l},{margin_r},{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,{outline_w},0,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

@@ -18,6 +18,7 @@ import {
   normalizeBeatTitle,
   sanitizeBeats,
   SilentStoryCheckResult,
+  splitCommaClausesOutsideQuotes,
   splitIntoSentences,
   splitQuotesOutOfSentence,
   StoryboardValidationReport,
@@ -1303,11 +1304,13 @@ export function buildUnspokenStandardPackage(params: {
     const builtBeats: Beat[] = [];
     let stepCursor = 0;
     for (const sec of sections) {
-      // 1 sentence = 1 beat, with every quote separated into its own standalone beat!
+      // 1 zin of komma-clausule = 1 beat, en elk citaat krijgt altijd een eigen losse beat
       const sentenceList = sec.sentences.flatMap((s) =>
         sec.section === 'hook'
-          ? [clampWordsMax(s, 9)]
-          : splitIntoSentences(s).flatMap(splitQuotesOutOfSentence),
+          ? splitCommaClausesOutsideQuotes(clampWordsMax(s, 9))
+          : splitIntoSentences(s)
+              .flatMap(splitQuotesOutOfSentence)
+              .flatMap(splitCommaClausesOutsideQuotes),
       );
       for (let ci = 0; ci < sentenceList.length; ci++) {
         const sentenceText = sentenceList[ci].trim();

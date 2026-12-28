@@ -26,6 +26,7 @@ import {
   ScenicAction,
   SpeechBubbleStyle,
   StoryStage,
+  VideoFormat,
   VideoTempo,
 } from './types';
 
@@ -495,6 +496,17 @@ export function splitQuotesOutOfSentence(sentence: string): string[] {
   return splitQuotePartsFromSentence(sentence).map((p) => p.text);
 }
 
+export function splitCommaClausesOutsideQuotes(text: string): string[] {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  if (TL_FULL_QUOTE_RE.test(cleaned)) return [cleaned];
+  return splitOutsideQuotes(cleaned, (ch, nextCh, prevCh) => {
+    if (ch !== ',') return false;
+    if (/\d/.test(prevCh) && /\d/.test(nextCh)) return false;
+    return /\s/.test(nextCh);
+  });
+}
+
 const HEADLINE_START_CONJ = new Set([
   'en', 'of', 'maar', 'want', 'dus', 'als', 'wanneer', 'omdat', 'terwijl', 'dat', 'toen', 'dan',
   'ook', 'nog', 'wel', 'er',
@@ -794,6 +806,19 @@ const NEUTRAL_NARRATION_CYCLE: PoseName[] = [
   'celebrate',
 ];
 
+const ACTION_16_9_NARRATION_CYCLE: PoseName[] = [
+  'walk_toward',
+  'point',
+  'lean_in',
+  'explain',
+  'talk',
+  'hands_up',
+  'uncross',
+  'step_back',
+  'celebrate',
+  'shield_pose',
+];
+
 function rankPosesForSentence(sentence: string): PoseName[] {
   const scores = new Map<PoseName, number>();
   for (const p of NEUTRAL_NARRATION_CYCLE) scores.set(p, 0);
@@ -952,6 +977,7 @@ function pickPartnerPose(
 export interface SplitScriptOptions {
   defaultPrimaryGender?: FigureGender;
   defaultSecondaryGender?: FigureGender;
+  format?: VideoFormat;
 }
 
 /**
@@ -965,11 +991,21 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     | { kind: 'clause'; text: string; quoteCue?: QuoteSentencePart['quoteCue'] };
   const segments: ExpandedSeg[] = baseSegments.flatMap((seg): ExpandedSeg[] => {
     if (seg.kind === 'card') return [seg];
-    return splitQuotePartsFromSentence(seg.text).map((p) => ({
-      kind: 'clause',
-      text: p.text,
-      quoteCue: p.quoteCue,
-    }));
+    return splitQuotePartsFromSentence(seg.text).flatMap((p): ExpandedSeg[] => {
+      if (p.quoteCue) {
+        return [
+          {
+            kind: 'clause',
+            text: p.text,
+            quoteCue: p.quoteCue,
+          },
+        ];
+      }
+      return splitCommaClausesOutsideQuotes(p.text).map((clauseText) => ({
+        kind: 'clause',
+        text: clauseText,
+      }));
+    });
   });
   const clauses = segments
     .filter((s): s is { kind: 'clause'; text: string; quoteCue?: QuoteSentencePart['quoteCue'] } => s.kind === 'clause')
@@ -988,6 +1024,8 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
   let prevCamera: BeatCamera = 'normal';
   let consecutiveTitles = 0;
   let spokenIdx = 0;
+  const isWidescreen = options?.format === '16:9';
+  const neutralCycle = isWidescreen ? ACTION_16_9_NARRATION_CYCLE : NEUTRAL_NARRATION_CYCLE;
   const scriptHasGirl = GIRL_KEYWORD_RE.test(script) || DATING_APPROACH_RE.test(script);
 
   return segments.map((seg) => {
@@ -1058,7 +1096,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const speechCue = carriedQuoteCue ?? extractQuotedTextForBubble(say);
 
     let explicitMatched = true;
-    let poseA: PoseName = ranked[0] ?? NEUTRAL_NARRATION_CYCLE[idx % NEUTRAL_NARRATION_CYCLE.length];
+    let poseA: PoseName = ranked[0] ?? neutralCycle[idx % neutralCycle.length];
     if (isLitter) poseA = 'litter_trash';
     else if (isAngryGroup) poseA = 'shout';
     else if (isNoControl || WALK_AND_PUNCH_RE.test(say)) poseA = 'walk_and_punch';
@@ -1102,13 +1140,13 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (speechCue?.who === 'a' || isExplicitDialogueBeat(say)) poseA = speechCue?.who === 'b' ? 'listen' : 'talk';
     else {
       explicitMatched = false;
-      const nonRecentRanked = ranked.find((p) => !recentPosesA.includes(p) && p !== 'idle');
-      const fallbackCycle = NEUTRAL_NARRATION_CYCLE.find((p) => !recentPosesA.includes(p));
+      const nonRecentRanked = ranked.find((p) => !recentPosesA.includes(p) && p !== 'idle' && (!isWidescreen || (p !== 'think' && p !== 'arms_crossed')));
+      const fallbackCycle = neutralCycle.find((p) => !recentPosesA.includes(p));
       poseA =
         nonRecentRanked ??
         fallbackCycle ??
         ranked.find((p) => p !== prevPoseA && p !== 'idle') ??
-        NEUTRAL_NARRATION_CYCLE[idx % NEUTRAL_NARRATION_CYCLE.length];
+        neutralCycle[idx % neutralCycle.length];
     }
 
     const bIsActingAlone =
@@ -1228,6 +1266,10 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
         camera = 'low_angle';
       } else if ((poseA === 'walk_away' || isFirst) && prevCamera !== 'wide' && idx % 4 === 2) {
         camera = 'wide';
+      } else if (isWidescreen && idx % 3 === 1 && prevCamera !== 'low_angle') {
+        camera = 'low_angle';
+      } else if (isWidescreen && idx % 4 === 3 && prevCamera !== 'wide') {
+        camera = 'wide';
       }
     } else if ((poseA === 'climb_stairs' || poseA === 'brag_tall' || isAngryGroup) && prevCamera !== 'low_angle') {
       camera = 'low_angle';
@@ -1253,7 +1295,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       prop = 'none';
     }
 
-    const useTwo = !isAngryGroup && !isLitter && (mustPair || hasOtherPerson || Boolean(speechCue?.who === 'b') || (idx % 3 === 1 && !isFirst && !isLast));
+    const useTwo = !isAngryGroup && !isLitter && (mustPair || hasOtherPerson || Boolean(speechCue?.who === 'b') || ((isWidescreen ? idx % 2 === 1 : idx % 3 === 1) && !isFirst && !isLast));
     let adjustedUseTwo = useTwo;
     if (!mustPair && !hasOtherPerson && !isAngryGroup && !isLitter && idx > 0 && hasOtherPerson === prevWasTwo) {
       sameLayoutStreak += 1;

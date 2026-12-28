@@ -404,8 +404,8 @@ export default function VideoEditor({
   }, [savedSpeechMatches, video, beats.length]);
 
   const splitOpts = useMemo(
-    () => ({ defaultPrimaryGender: 'boy' as const, defaultSecondaryGender: partnerGender }),
-    [partnerGender],
+    () => ({ defaultPrimaryGender: 'boy' as const, defaultSecondaryGender: partnerGender, format }),
+    [partnerGender, format],
   );
 
   const previewBeats = useMemo(
@@ -503,6 +503,7 @@ export default function VideoEditor({
     const next = splitScriptToBeats(sourceScript, {
       defaultPrimaryGender: 'boy',
       defaultSecondaryGender: overridePartnerGender,
+      format,
     });
     if (next.length === 0) {
       setError('Plak of upload eerst een script om te analyseren.');

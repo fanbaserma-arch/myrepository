@@ -378,7 +378,7 @@ test('validateFullStoryboard flags total duration outside 20-26s', () => {
   assert.ok(rep.summaryIssues.some((i) => i.includes('20-26s')));
 });
 
-test('1 sentence = 1 beat, preserves quotes for bubbles only, and creates seamless loop endings', () => {
+test('1 sentence or comma clause = 1 beat, preserves quotes for bubbles only, and creates seamless loop endings', () => {
   const input =
     "Why do people respect silence? Steadly say: 'Hold On, let me finish that thought' And notice how calm you feel, right away.";
   const sentences = splitIntoSentences(input);
@@ -389,14 +389,21 @@ test('1 sentence = 1 beat, preserves quotes for bubbles only, and creates seamle
   const multi =
     "Steadly say: 'Hold On, let me finish that thought.' And then breathe, slowly.";
   const beats = splitScriptToBeats(multi);
-  assert.equal(beats.length, 3, `Expected 3 beats, got ${beats.length}: ${beats.map((b) => b.say).join(' | ')}`);
+  assert.equal(beats.length, 4, `Expected 4 beats, got ${beats.length}: ${beats.map((b) => b.say).join(' | ')}`);
   assert.equal(beats[0].say, 'Steadly say:');
   assert.equal(beats[0].speechBubbles ?? undefined, undefined);
   assert.equal(beats[1].say, '"Hold On, let me finish that thought."');
   assert.equal(beats[1].speechBubbles?.[0]?.text, 'Hold On, let me finish that thought.');
   assert.ok((beats[1].speechBubbles?.[0]?.text.length ?? 0) <= 40);
-  assert.equal(beats[2].say, 'And then breathe, slowly.');
+  assert.equal(beats[2].say, 'And then breathe,');
   assert.equal(beats[2].speechBubbles ?? undefined, undefined);
+  assert.equal(beats[3].say, 'slowly.');
+  assert.equal(beats[3].speechBubbles ?? undefined, undefined);
+
+  const numBeats = splitScriptToBeats('He saved $1,000, then walked away.');
+  assert.equal(numBeats.length, 2);
+  assert.equal(numBeats[0].say, 'He saved $1,000,');
+  assert.equal(numBeats[1].say, 'then walked away.');
 
   const quotedBubble = extractQuotedTextForBubble("Steadly say: 'Hold On, let me finish that thought'");
   assert.ok(quotedBubble);
@@ -416,7 +423,7 @@ test('1 sentence = 1 beat, preserves quotes for bubbles only, and creates seamle
     assert.ok(pkg.qualityCheck.wordCount >= 55 && pkg.qualityCheck.wordCount <= 70);
     for (let i = 0; i < pkg.beats.length - 1; i++) {
       const say = pkg.beats[i].say.trim();
-      assert.match(say, /[.!?]["”'’]?$/, `Beat ${i} did not end with sentence punctuation: "${say}"`);
+      assert.match(say, /[,.!?]["”'’]?$/, `Beat ${i} did not end with sentence or comma punctuation: "${say}"`);
       const bubble = pkg.beats[i].speechBubbles?.[0]?.text;
       if (bubble) {
         assert.ok(bubble.length <= 40, `Bubble exceeded 40 chars: ${bubble}`);

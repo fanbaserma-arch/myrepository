@@ -640,5 +640,46 @@ test('Virtual camera pushes in, punches in, widens on entry, and emits non-overl
   assert.ok(b2Pickup.pickupFlight !== null, 'Expected listener pickupFlight when speech bubble exists');
 });
 
+test('16:9 videos have stronger kinetic pose motion, horizontal travel, and wider camera zoom sweeps', () => {
+  const beats = sanitizeBeats([
+    {
+      say: 'You walk straight into the room and make your move.',
+      figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'confident', gender: 'boy' }],
+    },
+    {
+      say: 'Notice what shifts in the conversation.',
+      figures: [
+        { who: 'a', pose: 'explain', at: 'left', emotion: 'confident', gender: 'boy' },
+        { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', gender: 'girl' },
+      ],
+    },
+    {
+      say: 'Explain the truth clearly right now!',
+      prop: 'exclamation',
+      figures: [
+        { who: 'a', pose: 'point', at: 'left', emotion: 'confident', gender: 'boy' },
+        { who: 'b', pose: 'step_back', at: 'right', emotion: 'shocked', gender: 'girl' },
+      ],
+    },
+  ]);
+  const tl = buildSceneTimeline(beats, 'normaal');
+
+  const w0Start = computeStageFrame('16:9', tl, tl.items[0].startFrame);
+  const w0End = computeStageFrame('16:9', tl, tl.items[0].startFrame + tl.items[0].durationFrames - 1);
+  const v0Start = computeStageFrame('9:16', tl, tl.items[0].startFrame);
+  const v0End = computeStageFrame('9:16', tl, tl.items[0].startFrame + tl.items[0].durationFrames - 1);
+
+  assert.ok(Math.abs(w0End.figures[0].x - w0Start.figures[0].x) >= 50, '16:9 walk_toward travels across the wide stage');
+  assert.ok(Math.abs(v0End.figures[0].x - v0Start.figures[0].x) < 1, '9:16 walk_toward remains centered vertically');
+  assert.ok((w0End.cameraZoom - w0Start.cameraZoom) > (v0End.cameraZoom - v0Start.cameraZoom) * 1.8, '16:9 standard beat camera sweep is noticeably stronger');
+
+  const w2Punch = computeStageFrame('16:9', tl, tl.items[2].startFrame + 10);
+  assert.ok(w2Punch.cameraZoom >= 1.23, `Expected deeper 16:9 punch-in (>=1.23), got ${w2Punch.cameraZoom}`);
+
+  const script = 'Look at this pattern today. Then notice how people react. Finally shift your response.';
+  const beats16 = splitScriptToBeats(script, { format: '16:9' });
+  assert.ok(beats16.some((b) => b.figures.some((f) => ['walk_toward', 'point', 'lean_in', 'explain', 'celebrate', 'hands_up'].includes(f.pose))));
+});
+
 
 

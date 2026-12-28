@@ -678,35 +678,49 @@ export function computeStageFrame(
   // - Key word / reveal -> quick punch-in to 1.20 over 0.3s (9 frames) then settle softly
   // - Tense / personal line -> slow push-in (1.00 -> 1.08)
   // - Otherwise -> gentle cinematic drift (1.00 -> 1.05)
-  let cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.045;
+  let cameraZoom = 1.0 + easeInOutCubic(beatRatio) * (isVertical ? 0.045 : 0.09);
   if (isNewPersonOrIdea) {
-    const settleT = easeInOutCubic(Math.min(1, localFrame / 28));
-    cameraZoom = 0.87 + settleT * 0.09 + beatRatio * 0.025;
+    const settleT = easeInOutCubic(Math.min(1, localFrame / (isVertical ? 28 : 22)));
+    cameraZoom = isVertical
+      ? 0.87 + settleT * 0.09 + beatRatio * 0.025
+      : 0.84 + settleT * 0.14 + beatRatio * 0.03;
   } else if (isRevealOrKeyWord) {
-    const punchStart = hasDoorSlam ? 10 : isWalkPunchPair ? 28 : 4;
-    const punchInT = easeOutCubic(Math.max(0, Math.min(1, (localFrame - punchStart) / 9)));
+    const punchStart = hasDoorSlam ? 10 : isWalkPunchPair ? 28 : isVertical ? 4 : 2;
+    const punchFrames = isVertical ? 9 : 7;
+    const punchInT = easeOutCubic(Math.max(0, Math.min(1, (localFrame - punchStart) / punchFrames)));
     const holdDecay = localFrame > punchStart + 24 ? easeInOutCubic(Math.min(1, (localFrame - punchStart - 24) / 26)) : 0;
-    cameraZoom = 1.0 + punchInT * 0.2 - holdDecay * 0.06;
+    cameraZoom = isVertical
+      ? 1.0 + punchInT * 0.2 - holdDecay * 0.06
+      : 1.0 + punchInT * 0.25 - holdDecay * 0.07;
   } else if (isTenseOrPersonal) {
-    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.08;
+    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * (isVertical ? 0.08 : 0.13);
+  } else if (!isVertical) {
+    const mode16x9 = activeBeatIndex % 3;
+    if (mode16x9 === 0) {
+      cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.13;
+    } else if (mode16x9 === 1) {
+      cameraZoom = 1.11 - easeInOutCubic(beatRatio) * 0.11;
+    } else {
+      cameraZoom = 1.02 + Math.sin(beatRatio * Math.PI) * 0.09;
+    }
   }
 
   if (camera === 'close_up_eyes') {
     cameraZoom = 2.45 + easeOutCubic(Math.min(1, localFrame / 20)) * 0.35;
   } else if (camera === 'wide') {
-    cameraZoom = 0.78 + easeInOutCubic(beatRatio) * 0.05;
+    cameraZoom = (isVertical ? 0.78 : 0.78) + easeInOutCubic(beatRatio) * (isVertical ? 0.05 : 0.09);
   } else if (camera === 'low_angle') {
-    cameraZoom = 1.1 + easeInOutCubic(beatRatio) * 0.05;
+    cameraZoom = (isVertical ? 1.1 : 1.12) + easeInOutCubic(beatRatio) * (isVertical ? 0.05 : 0.09);
   } else if (camera === 'overhead') {
-    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.04;
+    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * (isVertical ? 0.04 : 0.09);
   }
 
-  const shoutShake = hasShoutFx ? Math.sin(localFrame * 1.9) * 3.5 : 0;
+  const shoutShake = hasShoutFx ? Math.sin(localFrame * 1.9) * (isVertical ? 3.5 : 5.5) : 0;
   const impactMag = Math.max(punchImpact, doorSlamImpact * 0.85);
   const cameraShakeX =
-    impactMag > 0.05 ? Math.sin(localFrame * 2.8) * impactMag * (isVertical ? 14 : 12) : shoutShake;
+    impactMag > 0.05 ? Math.sin(localFrame * 2.8) * impactMag * (isVertical ? 14 : 18) : shoutShake;
   const cameraShakeY =
-    impactMag > 0.05 ? Math.cos(localFrame * 3.1) * impactMag * (isVertical ? 9 : 7) : shoutShake * 0.45;
+    impactMag > 0.05 ? Math.cos(localFrame * 3.1) * impactMag * (isVertical ? 9 : 11) : shoutShake * 0.45;
 
   const figures: ComputedFigure[] = rawFigures.map((fig, idx) => {
     let fx = getSlotX(fig.at, width, isVertical);
@@ -750,7 +764,7 @@ export function computeStageFrame(
         fx = startX + (endX - startX) * walkT;
       } else {
         const baseX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
-        fx = baseX + (isLeftSide ? -1 : 1) * punchImpact * (isVertical ? 48 : 44);
+        fx = baseX + (isLeftSide ? -1 : 1) * punchImpact * (isVertical ? 48 : 58);
       }
     } else if (isPunchPair) {
       const targetOffset = isVertical ? 138 : 148;
@@ -759,17 +773,20 @@ export function computeStageFrame(
       fx = fx + (baseX - fx) * stepIn;
       if (fig.pose !== 'punch' && punchImpact > 0) {
         const pushDir = isLeftSide ? -1 : 1;
-        fx += pushDir * punchImpact * (isVertical ? 32 : 28);
+        fx += pushDir * punchImpact * (isVertical ? 32 : 38);
       }
     } else if (isArguePair) {
       const targetOffset = isVertical ? 275 : 290;
       const baseX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
       fx = isFirstBeat ? baseX : fx + (baseX - fx) * easeOutCubic(Math.min(1, localFrame / 18));
+      if (!isVertical) {
+        fx += (isLeftSide ? 1 : -1) * Math.sin(localFrame * 0.25) * 18;
+      }
     } else if (fig.pose === 'climb_stairs') {
       const climbT = Math.min(1, localFrame / Math.max(36, beatDurationFrames * 0.85));
-      const startX = isVertical ? width * 0.28 : width * 0.34;
-      const endX = isVertical ? width * 0.62 : width * 0.60;
-      const rise = isVertical ? 210 : 175;
+      const startX = isVertical ? width * 0.28 : width * 0.25;
+      const endX = isVertical ? width * 0.62 : width * 0.68;
+      const rise = isVertical ? 210 : 205;
       fx = startX + (endX - startX) * climbT;
       fy -= rise * climbT;
     } else if (fig.pose === 'door_slam' || fig.pose === 'open_door') {
@@ -782,6 +799,27 @@ export function computeStageFrame(
       fx = isVertical ? width * 0.30 : width * 0.34;
     } else if (isPedestalScene && fig.pose === 'brag_tall') {
       fy -= isVertical ? 112 : 94;
+    } else if (!isVertical && !hasAnyScenicScene && !isHugPair && !isKissPair && !isWhisperPair) {
+      // Livelier widescreen horizontal stage travel so 16:9 characters use the wider stage dynamically
+      const moveDir = isPair ? (isLeftSide ? 1 : -1) : (fig.at === 'right' ? -1 : 1);
+      if (fig.pose === 'walk_toward') {
+        fx += moveDir * easeInOutCubic(beatRatio) * 64;
+      } else if (fig.pose === 'walk_away') {
+        fx -= moveDir * easeInOutCubic(beatRatio) * 64;
+      } else if (
+        fig.pose === 'explain' ||
+        fig.pose === 'talk' ||
+        fig.pose === 'point' ||
+        fig.pose === 'lean_in' ||
+        fig.pose === 'celebrate' ||
+        fig.pose === 'clap' ||
+        fig.pose === 'stop_hand' ||
+        fig.pose === 'shield_pose'
+      ) {
+        fx += moveDir * Math.sin(beatRatio * Math.PI) * (isPair ? 18 : 26);
+      } else if (fig.pose === 'step_back') {
+        fx -= moveDir * easeOutCubic(Math.min(1, localFrame / 16)) * 28;
+      }
     }
 
     const emotionRaw = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
@@ -884,11 +922,12 @@ export function computeStageFrame(
     const slideOffset =
       isFirstBeat || isHugPair || isKissPair || isApproachPair || isWalkPunchPair || fig.pose === 'climb_stairs'
         ? 0
-        : (1 - slideProgress) * 38 * slideDir;
-    const rawGeo = getPoseGeometry(effectivePose, localFrame);
+        : (1 - slideProgress) * (isVertical ? 38 : 74) * slideDir;
+    const actionEnergy = isVertical ? 1 : 1.45;
+    const rawGeo = getPoseGeometry(effectivePose, localFrame, actionEnergy);
     let geo = rawGeo;
     if (!isFirstBeat && prevFig && prevBeatItem && localFrame < POSE_TRANSITION_FRAMES) {
-      const prevGeo = getPoseGeometry(prevFig.pose, prevBeatItem.durationFrames);
+      const prevGeo = getPoseGeometry(prevFig.pose, prevBeatItem.durationFrames, actionEnergy);
       geo = interpolatePoseGeometry(prevGeo, rawGeo, localFrame / POSE_TRANSITION_FRAMES);
     }
     const defaultHands = defaultHandsForPose(effectivePose);
@@ -982,12 +1021,12 @@ export function computeStageFrame(
       return figures.length === 1 ? figures[0] : null;
     })();
     const desiredPanX = activeSpeaker
-      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (isPair ? 0.34 : 0.25)
+      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (!isVertical ? 0.45 : isPair ? 0.34 : 0.25)
       : width * 0.5;
     const prevCamX = prevBeatForCam?.figures?.length === 1
       ? getSlotX(prevBeatForCam.figures[0].at, width, isVertical)
       : width * 0.5;
-    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * 0.2;
+    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * (!isVertical ? 0.32 : 0.2);
     const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 22));
     const rawFocusX = startPanX + (desiredPanX - startPanX) * panT;
 
@@ -1156,7 +1195,7 @@ export function computeStageFrame(
       kind: 'kiss_heart',
       x: width * 0.5,
       y: (isVertical ? 765 : 378) - t * 24 + bob,
-      scale: (isVertical ? 0.85 : 0.72) * (0.75 + 0.25 * easeOutCubic(t)),
+      scale: (isVertical ? 0.85 : 0.90) * (0.75 + 0.25 * easeOutCubic(t)),
       opacity: easeOutCubic(t),
     };
   } else if (isPunchPair && punchImpact > 0.08) {
@@ -1165,7 +1204,7 @@ export function computeStageFrame(
       kind: 'impact_ring',
       x: width * 0.5 + (attackerIsLeft ? 44 : -44),
       y: isWalkPunchPair ? (isVertical ? 930 : 515) : (isVertical ? 995 : 570),
-      scale: (isVertical ? 1.18 : 0.98) * (0.55 + (1 - punchImpact) * 0.95),
+      scale: (isVertical ? 1.18 : 1.22) * (0.55 + (1 - punchImpact) * 0.95),
       opacity: punchImpact * 0.95,
     };
   } else if (hasDoorSlam && doorSlamImpact > 0.08) {
@@ -1173,7 +1212,7 @@ export function computeStageFrame(
       kind: 'impact_ring',
       x: isVertical ? width * 0.60 : width * 0.56,
       y: isVertical ? 1040 : 600,
-      scale: (isVertical ? 1.0 : 0.85) * (0.65 + (1 - doorSlamImpact) * 0.8),
+      scale: (isVertical ? 1.0 : 1.08) * (0.65 + (1 - doorSlamImpact) * 0.8),
       opacity: doorSlamImpact * 0.85,
     };
   }

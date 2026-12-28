@@ -258,11 +258,12 @@ export default function PostVideoTab({
 
   const activeBeats: Beat[] = useMemo(() => {
     if (!activeVideo) return [];
+    const fmt = activeVideo.format === '16:9' ? '16:9' : '9:16';
     const raw =
       Array.isArray(activeVideo.beats) && activeVideo.beats.length > 0
         ? activeVideo.beats
         : activeVideo.script?.trim()
-          ? splitScriptToBeats(activeVideo.script)
+          ? splitScriptToBeats(activeVideo.script, { format: fmt })
           : [];
     return sanitizeBeats(raw);
   }, [activeVideo]);

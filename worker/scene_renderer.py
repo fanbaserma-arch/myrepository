@@ -492,12 +492,49 @@ def wrap_bubble_lines(text: str, max_chars: int = 24, max_lines: int = 3) -> Lis
     return lines[:max_lines]
 
 
-def get_pose_geometry(pose_input: str, beat_frame: int) -> Dict[str, Any]:
+def get_pose_geometry(pose_input: str, beat_frame: int, action_energy: float = 1.0) -> Dict[str, Any]:
     pose = sanitize_pose(pose_input)
     breath = math.sin(beat_frame * 0.11) * 2.0
     head_breath = math.sin(beat_frame * 0.11 - 0.5) * 1.3
-    action_t = _ease_out_cubic((beat_frame - 2) / 13.0)
+    speed_scale = min(1.6, action_energy) if action_energy > 1.05 else 1.0
+    action_t = _ease_out_cubic((beat_frame - (1.0 if action_energy > 1.05 else 2.0)) / (13.0 / speed_scale))
+    raw = _compute_base_pose_geometry(pose, beat_frame, breath, head_breath, action_t)
+    if action_energy <= 1.05:
+        return raw
+    boost = min(0.85, action_energy - 1.0)
+    wave_a = math.sin(beat_frame * 0.24) * 10.0 * boost
+    wave_b = math.cos(beat_frame * 0.21) * 9.0 * boost
+    arm_wave_scale = 0.35 if pose in ("punch", "walk_and_punch", "hug", "kiss", "door_slam", "sit_think") else 1.0
+    la = raw["leftArm"]
+    ra = raw["rightArm"]
+    out = dict(raw)
+    out["torsoRotate"] = float(raw.get("torsoRotate") or 0.0) + math.sin(beat_frame * 0.19) * 3.8 * boost
+    out["torsoDy"] = float(raw.get("torsoDy") or 0.0) - abs(math.sin(beat_frame * 0.22)) * 4.5 * boost
+    out["headRotate"] = float(raw.get("headRotate") or 0.0) + math.cos(beat_frame * 0.18) * 3.2 * boost
+    out["leftArm"] = (
+        la[0], la[1],
+        la[2] - wave_b * 0.35 * arm_wave_scale,
+        la[3] + wave_a * 0.4 * arm_wave_scale,
+        la[4] - wave_b * 0.7 * arm_wave_scale,
+        la[5] + wave_a * 0.85 * arm_wave_scale,
+    )
+    out["rightArm"] = (
+        ra[0], ra[1],
+        ra[2] + wave_a * 0.35 * arm_wave_scale,
+        ra[3] + wave_b * 0.4 * arm_wave_scale,
+        ra[4] + wave_a * 0.75 * arm_wave_scale,
+        ra[5] + wave_b * 0.9 * arm_wave_scale,
+    )
+    return out
 
+
+def _compute_base_pose_geometry(
+    pose: str,
+    beat_frame: int,
+    breath: float,
+    head_breath: float,
+    action_t: float,
+) -> Dict[str, Any]:
     if pose == "explain":
         talk = math.sin((beat_frame - 14) * 0.19) * 6.0 if beat_frame > 14 else 0.0
         talk_l = math.cos((beat_frame - 14) * 0.15) * 3.5 if beat_frame > 14 else 0.0
@@ -4039,14 +4076,35 @@ class FastStageRenderer:
 
         is_first_beat = (beat_idx == 0)
         beat_ratio = _clamp01(local_frame / float(beat_dur_frames))
+        is_reveal_or_key = (
+            has_door_slam
+            or is_punch_pair
+            or has_shout_fx
+            or "fall_shock" in poses_set
+            or str(beat.get("prop") or "none") in ("exclamation", "lightning", "warning", "lightbulb", "key", "check")
+        )
         if camera == "close_up_eyes":
             camera_zoom = 2.45 + beat_ratio * 0.30
         elif camera == "wide":
-            camera_zoom = 0.80 + beat_ratio * 0.04
+            camera_zoom = 0.80 + beat_ratio * (0.04 if self.is_vertical else 0.09)
         elif camera == "low_angle":
-            camera_zoom = 1.12 + beat_ratio * 0.05
+            camera_zoom = (1.12 if self.is_vertical else 1.14) + beat_ratio * (0.05 if self.is_vertical else 0.09)
         elif camera == "overhead":
-            camera_zoom = 1.0 + beat_ratio * 0.04
+            camera_zoom = 1.0 + beat_ratio * (0.04 if self.is_vertical else 0.09)
+        elif not self.is_vertical:
+            if is_reveal_or_key:
+                punch_start = 10 if has_door_slam else (28 if is_walk_punch_pair else 2)
+                punch_in_t = _ease_out_cubic(max(0.0, min(1.0, (local_frame - punch_start) / 7.0)))
+                hold_decay = _clamp01((local_frame - punch_start - 24) / 26.0) if local_frame > punch_start + 24 else 0.0
+                camera_zoom = 1.0 + punch_in_t * 0.25 - hold_decay * 0.07
+            else:
+                zoom_mode = beat_idx % 3
+                if zoom_mode == 0:
+                    camera_zoom = 1.0 + beat_ratio * 0.13
+                elif zoom_mode == 1:
+                    camera_zoom = 1.11 - beat_ratio * 0.11
+                else:
+                    camera_zoom = 1.02 + math.sin(beat_ratio * math.pi) * 0.09
         else:
             zoom_mode = beat_idx % 3
             if zoom_mode == 0:
@@ -4055,9 +4113,11 @@ class FastStageRenderer:
                 camera_zoom = 1.045 - beat_ratio * 0.035
             else:
                 camera_zoom = 1.028 + math.sin(beat_ratio * math.pi) * 0.022
-        impact_mag = max(punch_impact, door_slam_impact * 0.85, 0.25 if has_shout_fx else 0.0)
-        shake_x = math.sin(local_frame * 2.8) * impact_mag * (14.0 if self.is_vertical else 12.0) if impact_mag > 0.05 else 0.0
-        shake_y = math.cos(local_frame * 3.1) * impact_mag * (9.0 if self.is_vertical else 7.0) if impact_mag > 0.05 else 0.0
+        impact_mag = max(punch_impact, door_slam_impact * 0.85, (0.25 if self.is_vertical else 0.42) if has_shout_fx else 0.0)
+        if not self.is_vertical and impact_mag > 0.05 and camera_zoom < 1.04:
+            camera_zoom = 1.04
+        shake_x = math.sin(local_frame * 2.8) * impact_mag * (14.0 if self.is_vertical else 18.0) if impact_mag > 0.05 else 0.0
+        shake_y = math.cos(local_frame * 3.1) * impact_mag * (9.0 if self.is_vertical else 11.0) if impact_mag > 0.05 else 0.0
 
         fig_positions: List[Dict[str, Any]] = []
         for idx, fig in enumerate(figs):
@@ -4093,22 +4153,24 @@ class FastStageRenderer:
                     fx = start_x + (end_x - start_x) * _ease_out_cubic(min(1.0, local_frame / 26.0))
                 else:
                     base_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
-                    fx = base_x + (-1.0 if is_left_side else 1.0) * punch_impact * (48.0 if self.is_vertical else 44.0)
+                    fx = base_x + (-1.0 if is_left_side else 1.0) * punch_impact * (48.0 if self.is_vertical else 58.0)
             elif is_punch_pair:
                 target_off = 138.0 if self.is_vertical else 148.0
                 base_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
                 fx = fx + (base_x - fx) * _ease_out_cubic(min(1.0, local_frame / 16.0))
                 if pose != "punch" and punch_impact > 0.0:
-                    fx += (-1.0 if is_left_side else 1.0) * punch_impact * (32.0 if self.is_vertical else 28.0)
+                    fx += (-1.0 if is_left_side else 1.0) * punch_impact * (32.0 if self.is_vertical else 38.0)
             elif is_argue_pair:
                 target_off = 265.0 if self.is_vertical else 280.0
                 base_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
                 fx = fx + (base_x - fx) * _ease_out_cubic(min(1.0, local_frame / 22.0))
+                if not self.is_vertical:
+                    fx += (1.0 if is_left_side else -1.0) * math.sin(local_frame * 0.25) * 18.0
             elif pose == "climb_stairs":
                 climb_t = min(1.0, local_frame / max(36.0, beat_dur_frames * 0.85))
-                start_x = self.width * (0.28 if self.is_vertical else 0.34)
-                end_x = self.width * (0.62 if self.is_vertical else 0.60)
-                rise = 210.0 if self.is_vertical else 175.0
+                start_x = self.width * (0.28 if self.is_vertical else 0.25)
+                end_x = self.width * (0.62 if self.is_vertical else 0.68)
+                rise = 210.0 if self.is_vertical else 205.0
                 fx = start_x + (end_x - start_x) * climb_t
                 fy -= rise * climb_t
             elif pose in ("door_slam", "open_door"):
@@ -4121,6 +4183,16 @@ class FastStageRenderer:
                 fx = self.width * (0.30 if self.is_vertical else 0.34)
             elif is_pedestal_scene and pose == "brag_tall":
                 fy -= 112.0 if self.is_vertical else 94.0
+            elif not self.is_vertical and not has_any_scenic_scene and not is_hug_pair and not is_kiss_pair and not is_whisper_pair:
+                move_dir = (1.0 if is_left_side else -1.0) if is_pair else (-1.0 if fig.get("at") == "right" else 1.0)
+                if pose == "walk_toward":
+                    fx += move_dir * _ease_out_cubic(beat_ratio) * 64.0
+                elif pose == "walk_away":
+                    fx -= move_dir * _ease_out_cubic(beat_ratio) * 64.0
+                elif pose in ("explain", "talk", "point", "lean_in", "celebrate", "clap", "stop_hand", "shield_pose"):
+                    fx += move_dir * math.sin(beat_ratio * math.pi) * (18.0 if is_pair else 26.0)
+                elif pose == "step_back":
+                    fx -= move_dir * _ease_out_cubic(min(1.0, local_frame / 16.0)) * 28.0
 
             base_sc = 1.62 if self.is_vertical else 1.32
             raw_fig_scale = fig.get("scale")
@@ -4314,18 +4386,19 @@ class FastStageRenderer:
         prev_item = self.items[beat_idx - 1] if beat_idx > 0 else None
         prev_beat = prev_item["beat"] if prev_item else None
         prev_dur = max(1, prev_item["end_frame"] - prev_item["start_frame"]) if prev_item else 1
+        action_energy = 1.0 if self.is_vertical else 1.45
         for fp in fig_positions:
             fig = fp["fig"]
             who_id = "b" if fig.get("who") == "b" else "a"
             fp_by_who[who_id] = fp
             pose = sanitize_pose(fig.get("pose"))
-            raw_geo = get_pose_geometry(pose, local_frame)
+            raw_geo = get_pose_geometry(pose, local_frame, action_energy)
             geo = raw_geo
             prev_fig = None
             if not is_first_beat and prev_beat and local_frame < 10:
                 prev_fig = next((pf for pf in (prev_beat.get("figures") or []) if ("b" if pf.get("who") == "b" else "a") == who_id), None)
                 if prev_fig is not None:
-                    prev_geo = get_pose_geometry(sanitize_pose(prev_fig.get("pose")), prev_dur)
+                    prev_geo = get_pose_geometry(sanitize_pose(prev_fig.get("pose")), prev_dur, action_energy)
                     geo = _lerp_pose_geo(prev_geo, raw_geo, local_frame / 10.0)
             is_dlg_speaker = who_id in speaking_who_set
             is_thinking = (who_id in thinking_who_set) and not is_dlg_speaker
@@ -4333,7 +4406,7 @@ class FastStageRenderer:
             is_talking = False if is_thinking else (is_dlg_speaker if has_explicit_speech else bool(geo.get("forceTalking")))
             sdir = -1.0 if fp["is_left_side"] else 1.0
             no_slide = is_first_beat or prev_fig is not None or is_hug_pair or is_kiss_pair or is_approach_pair or is_walk_punch_pair or pose == "climb_stairs"
-            slide_off = 0.0 if no_slide else (1.0 - slide_p) * 56.0 * sdir
+            slide_off = 0.0 if no_slide else (1.0 - slide_p) * (56.0 if self.is_vertical else 84.0) * sdir
             fig_for_sprite = dict(fig)
             if not fig_for_sprite.get("gender") and beat_girl_ctx:
                 fig_for_sprite["gender"] = "girl" if who_id == "b" else "boy"
@@ -4386,7 +4459,7 @@ class FastStageRenderer:
                 "kiss_heart",
                 self.width * 0.5,
                 (765.0 if self.is_vertical else 378.0) - t_k * 24.0 + bob,
-                (0.85 if self.is_vertical else 0.72) * (0.75 + 0.25 * _ease_out_cubic(t_k)),
+                (0.85 if self.is_vertical else 0.90) * (0.75 + 0.25 * _ease_out_cubic(t_k)),
                 _ease_out_cubic(t_k),
             )
         elif is_punch_pair and punch_impact > 0.08:
@@ -4398,7 +4471,7 @@ class FastStageRenderer:
                 "impact_ring",
                 self.width * 0.5 + dir_off,
                 impact_y,
-                (1.18 if self.is_vertical else 0.98) * (0.55 + (1.0 - punch_impact) * 0.95),
+                (1.18 if self.is_vertical else 1.22) * (0.55 + (1.0 - punch_impact) * 0.95),
                 punch_impact * 0.95,
             )
         elif has_door_slam and door_slam_impact > 0.08:
@@ -4407,7 +4480,7 @@ class FastStageRenderer:
                 "impact_ring",
                 self.width * (0.60 if self.is_vertical else 0.56),
                 1040.0 if self.is_vertical else 600.0,
-                (1.0 if self.is_vertical else 0.85) * (0.65 + (1.0 - door_slam_impact) * 0.80),
+                (1.0 if self.is_vertical else 1.08) * (0.65 + (1.0 - door_slam_impact) * 0.80),
                 door_slam_impact * 0.85,
             )
 
@@ -4420,8 +4493,9 @@ class FastStageRenderer:
             self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame, is_first_beat=is_first_beat)
 
         if camera_zoom > 1.002 or abs(shake_x) > 0.5 or abs(shake_y) > 0.5:
-            cw = self.width / camera_zoom
-            ch = self.height / camera_zoom
+            eff_zoom = max(1.0, camera_zoom)
+            cw = self.width / eff_zoom
+            ch = self.height / eff_zoom
             focus_x = self.width * 0.5
             focus_y = self.height * 0.5
             if camera == "close_up_eyes" and fig_positions:
@@ -4430,6 +4504,27 @@ class FastStageRenderer:
                 if target_fp is not None:
                     focus_x = float(target_fp["x"])
                     focus_y = float(target_fp["y"] - 268.0 * target_fp["scale"])
+            elif not self.is_vertical and fig_positions:
+                active_fp = None
+                cam_focus_who = beat.get("cameraFocus")
+                if isinstance(cam_focus_who, str) and cam_focus_who != "center":
+                    active_fp = fp_by_who.get(cam_focus_who)
+                if active_fp is None and dlg:
+                    active_fp = fp_by_who.get(dlg["who"])
+                if active_fp is None:
+                    active_fp = next(
+                        (
+                            fp for fp in fig_positions
+                            if sanitize_pose(fp["fig"].get("pose")) in ("talk", "point", "door_slam", "punch", "walk_and_punch", "shout", "argue")
+                        ),
+                        fig_positions[0] if len(fig_positions) == 1 else None,
+                    )
+                if active_fp is not None:
+                    pan_t = 1.0 if is_first_beat else _ease_out_cubic(min(1.0, local_frame / 18.0))
+                    target_fx = self.width * 0.5 + (float(active_fp["x"]) - self.width * 0.5) * 0.45
+                    focus_x = self.width * 0.5 + (target_fx - self.width * 0.5) * pan_t
+                if eff_zoom > 1.04:
+                    focus_y = self.height * 0.5 - min(52.0, (eff_zoom - 1.0) * 185.0)
             cx0 = focus_x - cw * 0.5 - shake_x
             cy0 = focus_y - ch * 0.5 - shake_y
             cx0 = max(0.0, min(self.width - cw, cx0))

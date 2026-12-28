@@ -375,8 +375,9 @@ finally:
     }
 
     let workingBeats = Array.isArray(v.beats) && v.beats.length > 0 ? v.beats : [];
+    const fmt = v.format === '16:9' ? '16:9' : '9:16';
     if (workingBeats.length === 0 && v.script?.trim()) {
-      workingBeats = splitScriptToBeats(v.script);
+      workingBeats = splitScriptToBeats(v.script, { format: fmt });
     }
     const cleanBeats = sanitizeBeats(workingBeats).filter(
       (b) => Boolean(b?.sectionCard) || String(b?.say ?? '').trim().length > 0,

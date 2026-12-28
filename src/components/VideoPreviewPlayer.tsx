@@ -173,13 +173,15 @@ export default function VideoPreviewPlayer({
             {activeCaptionChunk && (
               <div
                 className={`pointer-events-none absolute text-center ${
-                  format === '9:16' ? 'left-4 right-8 bottom-[17%]' : 'inset-x-6 bottom-5'
+                  format === '9:16' ? 'left-4 right-8 bottom-[17%]' : 'inset-x-10 bottom-3'
                 }`}
               >
                 <div
                   data-testid="caption-chunk"
-                  className={`inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 font-extrabold tracking-wide uppercase leading-tight [paint-order:stroke_fill] [-webkit-text-stroke:2.2px_#000000] [text-shadow:0_2px_0_#000000,0_-2px_0_#000000,2px_0_0_#000000,-2px_0_0_#000000,2px_2px_0_#000000,-2px_-2px_0_#000000,2px_-2px_0_#000000,-2px_2px_0_#000000] ${
-                    format === '9:16' ? 'text-[16px]' : 'text-[17px]'
+                  className={`inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 font-extrabold tracking-wide uppercase leading-tight [paint-order:stroke_fill] ${
+                    format === '9:16'
+                      ? 'text-[16px] [-webkit-text-stroke:2.2px_#000000] [text-shadow:0_2px_0_#000000,0_-2px_0_#000000,2px_0_0_#000000,-2px_0_0_#000000,2px_2px_0_#000000,-2px_-2px_0_#000000,2px_-2px_0_#000000,-2px_2px_0_#000000]'
+                      : 'text-[10px] sm:text-[11px] [-webkit-text-stroke:1.1px_#000000] [text-shadow:0_1px_0_#000000,0_-1px_0_#000000,1px_0_0_#000000,-1px_0_0_#000000,1px_1px_0_#000000,-1px_-1px_0_#000000,1px_-1px_0_#000000,-1px_1px_0_#000000]'
                   }`}
                 >
                   {activeCaptionChunk.words.map((item, idx) => (

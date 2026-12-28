@@ -1206,12 +1206,64 @@ def _split_quotes_into_beats(sentence: str) -> List[str]:
     return [p for p in parts if p.strip()]
 
 
+def _split_comma_clauses_outside_quotes(text: str) -> List[str]:
+    """Splits niet-citaat tekst ook na een komma (buiten aanhalingstekens en getallen)."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not cleaned:
+        return []
+    if worker._FULL_QUOTE_RE.match(cleaned):
+        return [cleaned]
+    out: List[str] = []
+    quote_char: Optional[str] = None
+    cur: List[str] = []
+    n = len(cleaned)
+    for i, ch in enumerate(cleaned):
+        prev_ch = cleaned[i - 1] if i > 0 else ""
+        next_ch = cleaned[i + 1] if i + 1 < n else ""
+        is_dbl = ch in ('"', "“", "”")
+        is_sgl = ch in ("'", "‘", "’")
+        is_sgl_open = (
+            is_sgl
+            and quote_char is None
+            and (i == 0 or prev_ch in " \t:,—-([")
+            and bool(re.match(r"[A-Za-zÀ-ÿ0-9]", next_ch))
+        )
+        is_sgl_close = (
+            is_sgl
+            and quote_char == "single"
+            and not bool(re.match(r"[A-Za-zÀ-ÿ]", next_ch))
+        )
+        if is_dbl and quote_char != "single":
+            quote_char = None if quote_char == "double" else "double"
+            cur.append(ch)
+            continue
+        if is_sgl_open:
+            quote_char = "single"
+            cur.append(ch)
+            continue
+        if is_sgl_close:
+            quote_char = None
+            cur.append(ch)
+            continue
+        cur.append(ch)
+        if quote_char is None and ch == "," and next_ch.isspace() and not (prev_ch.isdigit() and next_ch.isdigit()):
+            seg = "".join(cur).strip()
+            if seg:
+                out.append(seg)
+            cur = []
+    tail = "".join(cur).strip()
+    if tail:
+        out.append(tail)
+    return out
+
+
 def _split_for_short_shots(text: str, tempo: str, max_words: int = 12) -> List[str]:
-    """Behoudt 1 volledige zin per beat, maar splitst een citaat altijd als een losse beat af."""
+    """Splits op zinseinden (. ! ?), na komma's (buiten citaten), en zet elk citaat op een losse beat."""
     _ = (tempo, max_words)
     out: List[str] = []
     for sent in _split_sentences_outside_quotes(text):
-        out.extend(_split_quotes_into_beats(sent))
+        for part in _split_quotes_into_beats(sent):
+            out.extend(_split_comma_clauses_outside_quotes(part))
     return out
 
 

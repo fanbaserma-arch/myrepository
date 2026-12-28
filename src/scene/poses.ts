@@ -234,11 +234,52 @@ const NEUTRAL_RIGHT_ARM: [number, number, number, number, number, number] = [22,
  * De lokale richting +X is "vooruit" (naar de gesprekspartner); stageLayout spiegelt rechts-staande
  * figuren automatisch wanneer zij een interactie-pose uitvoeren zodat iedereen elkaar aankijkt.
  */
-export function getPoseGeometry(poseInput: PoseName, beatFrame: number): PoseGeometry {
+export function getPoseGeometry(poseInput: PoseName, beatFrame: number, actionEnergy = 1): PoseGeometry {
   const pose = sanitizePose(poseInput);
   const breath = Math.sin(beatFrame * 0.11) * 2.0;
   const headBreath = Math.sin(beatFrame * 0.11 - 0.5) * 1.3;
-  const actionT = easeOut((beatFrame - 2) / 13);
+  const speedScale = actionEnergy > 1.05 ? Math.min(1.6, actionEnergy) : 1;
+  const actionT = easeOut((beatFrame - (actionEnergy > 1.05 ? 1 : 2)) / (13 / speedScale));
+  const raw = computeBasePoseGeometry(pose, beatFrame, breath, headBreath, actionT);
+  if (actionEnergy <= 1.05) {
+    return raw;
+  }
+  const boost = Math.min(0.85, actionEnergy - 1);
+  const waveA = Math.sin(beatFrame * 0.24) * 10 * boost;
+  const waveB = Math.cos(beatFrame * 0.21) * 9 * boost;
+  const isLockedContact = pose === 'punch' || pose === 'walk_and_punch' || pose === 'hug' || pose === 'kiss' || pose === 'door_slam' || pose === 'sit_think';
+  const armWaveScale = isLockedContact ? 0.35 : 1;
+  return {
+    ...raw,
+    torsoRotate: (raw.torsoRotate ?? 0) + Math.sin(beatFrame * 0.19) * 3.8 * boost,
+    torsoDy: (raw.torsoDy ?? 0) - Math.abs(Math.sin(beatFrame * 0.22)) * 4.5 * boost,
+    headRotate: (raw.headRotate ?? 0) + Math.cos(beatFrame * 0.18) * 3.2 * boost,
+    leftArm: [
+      raw.leftArm[0],
+      raw.leftArm[1],
+      raw.leftArm[2] - waveB * 0.35 * armWaveScale,
+      raw.leftArm[3] + waveA * 0.4 * armWaveScale,
+      raw.leftArm[4] - waveB * 0.7 * armWaveScale,
+      raw.leftArm[5] + waveA * 0.85 * armWaveScale,
+    ],
+    rightArm: [
+      raw.rightArm[0],
+      raw.rightArm[1],
+      raw.rightArm[2] + waveA * 0.35 * armWaveScale,
+      raw.rightArm[3] + waveB * 0.4 * armWaveScale,
+      raw.rightArm[4] + waveA * 0.75 * armWaveScale,
+      raw.rightArm[5] + waveB * 0.9 * armWaveScale,
+    ],
+  };
+}
+
+function computeBasePoseGeometry(
+  pose: PoseName,
+  beatFrame: number,
+  breath: number,
+  headBreath: number,
+  actionT: number,
+): PoseGeometry {
 
   switch (pose) {
     case 'explain': {

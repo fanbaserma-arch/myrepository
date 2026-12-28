@@ -1848,10 +1848,10 @@ class WorkerLogicTests(unittest.TestCase):
             )
             beats = payload["beats"]
             self.assertGreaterEqual(len(beats), 4)
-            # 1 zin = 1 beat: alle beats vóór de loop-brug eindigen op . / ! / ?
+            # 1 zin of komma-clausule = 1 beat: alle beats vóór de loop-brug eindigen op , / . / ! / ?
             for idx, b in enumerate(beats[:-1]):
                 say = str(b.get("say") or "").strip()
-                self.assertRegex(say, r"[.!?][\"”'’]?$", f"Beat {idx} ({lang}) lijkt midden in zin geknipt: {say!r}")
+                self.assertRegex(say, r"[,.!?][\"”'’]?$", f"Beat {idx} ({lang}) lijkt onverwacht geknipt: {say!r}")
                 bubbles = b.get("speechBubbles") or []
                 for bub in bubbles:
                     btext = str(bub.get("text") or "")
@@ -1867,15 +1867,19 @@ class WorkerLogicTests(unittest.TestCase):
             quote_beats = [b for b in beats if (b.get("speechBubbles") or [])]
             self.assertEqual(len(quote_beats), 1, f"Verwacht 1 losse citaat-beat voor {lang}")
 
-        # Citaat krijgt altijd een eigen losse beat; komma's zonder citaat splitsen nooit
+        # Citaat krijgt altijd een eigen losse beat (komma in citaat splitst niet); komma's erbuiten splitsen wél
         split = viral_engine._split_for_short_shots(
             "Steadly say: 'Hold On, let me finish that thought.' And then breathe, slowly.",
             "snel",
         )
-        self.assertEqual(len(split), 3)
+        self.assertEqual(len(split), 4)
         self.assertEqual(split[0], "Steadly say:")
         self.assertEqual(split[1], '"Hold On, let me finish that thought."')
-        self.assertEqual(split[2], "And then breathe, slowly.")
+        self.assertEqual(split[2], "And then breathe,")
+        self.assertEqual(split[3], "slowly.")
+
+        num_split = viral_engine._split_for_short_shots("He saved $1,000, then walked away.", "snel")
+        self.assertEqual(num_split, ["He saved $1,000,", "then walked away."])
 
         # Open loop TTS tekst krijgt geen punt erachter
         open_txt = worker._prepare_expressive_tts_text(
@@ -1955,7 +1959,37 @@ class WorkerLogicTests(unittest.TestCase):
             actual_dur = worker.ffprobe_info(out_wav)["duration"]
             self.assertAlmostEqual(actual_dur, 1.0, delta=0.06)
 
+    def test_16_9_smaller_subtitles_and_livelier_action(self) -> None:
+        words = [
+            {"word": "First", "start": 0.10, "end": 0.40},
+            {"word": "step", "start": 0.42, "end": 0.70},
+            {"word": "forward.", "start": 0.72, "end": 1.05},
+        ]
+        ass_16_9 = worker.build_ass_subtitles(words, "16:9")
+        self.assertIn("PlayResX: 1920", ass_16_9)
+        self.assertIn("PlayResY: 1080", ass_16_9)
+        self.assertIn("Style: Default,DejaVu Sans,30,", ass_16_9)
+        self.assertIn(",1,3.0,0,2,180,180,46,1", ass_16_9)
+
+        geo_norm = scene_renderer.get_pose_geometry("explain", 24, 1.0)
+        geo_16_9 = scene_renderer.get_pose_geometry("explain", 24, 1.45)
+        self.assertNotEqual(geo_norm["rightArm"], geo_16_9["rightArm"])
+        self.assertNotEqual(geo_norm["torsoRotate"], geo_16_9["torsoRotate"])
+
+        import importlib.util
+        if importlib.util.find_spec("numpy") is not None:
+            beats = [
+                {
+                    "say": "Step forward right now.",
+                    "prop": "exclamation",
+                    "figures": [{"who": "a", "pose": "walk_toward", "at": "left", "emotion": "confident"}],
+                }
+            ]
+            r_16_9 = scene_renderer.FastStageRenderer("16:9", beats, [2.0])
+            f_start = r_16_9.render_frame_rgb_bytes(0)
+            f_mid = r_16_9.render_frame_rgb_bytes(25)
+            self.assertNotEqual(f_start, f_mid)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-
