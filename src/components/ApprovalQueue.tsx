@@ -546,9 +546,25 @@ export default function ApprovalQueue({
           .eq('id', activeVideo.id);
         if (error) throw new Error(error.message);
 
-        // Maak altijd een goedgekeurde rij aan in scheduled_posts zodat de publicatiewachtrij
-        // deze strikt gecontroleerd kan posten zodra de tijd bereikt is
-        await supabase.from('scheduled_posts').insert({
+        // 1. Controleer bestaande scheduled_posts rijen voor deze video
+        const { data: existingPosts, error: checkErr } = await supabase
+          .from('scheduled_posts')
+          .select('id, status')
+          .eq('video_id', activeVideo.id);
+
+        if (checkErr) {
+          throw new Error(`Controleren van geplande posts mislukt: ${checkErr.message}`);
+        }
+
+        // 2. Blokkeer als de video al bezig is met publiceren of al gepost is
+        const isBlocked = existingPosts?.some(
+          (p) => p.status === 'publishing' || p.status === 'posted',
+        );
+        if (isBlocked) {
+          throw new Error('Deze video wordt al gepubliceerd of is al gepost en kan niet opnieuw worden goedgekeurd of ingepland.');
+        }
+
+        const scheduledPayload = {
           user_id: activeVideo.user_id || userId,
           video_id: activeVideo.id,
           platforms: ['youtube'],
@@ -569,7 +585,26 @@ export default function ApprovalQueue({
           instagram_settings: {},
           youtube_status: 'pending',
           instagram_status: 'skipped',
-        });
+        };
+
+        // 3. Werk bestaande 'scheduled' rij bij of maak een nieuwe aan
+        const existingScheduled = existingPosts?.find((p) => p.status === 'scheduled');
+        if (existingScheduled) {
+          const { error: updatePostErr } = await supabase
+            .from('scheduled_posts')
+            .update(scheduledPayload)
+            .eq('id', existingScheduled.id);
+          if (updatePostErr) {
+            throw new Error(`Bijwerken van bestaande planning in scheduled_posts mislukt: ${updatePostErr.message}`);
+          }
+        } else {
+          const { error: insPostErr } = await supabase
+            .from('scheduled_posts')
+            .insert(scheduledPayload);
+          if (insPostErr) {
+            throw new Error(`Inplannen in scheduled_posts mislukt: ${insPostErr.message}`);
+          }
+        }
       } else {
         upsertLocalVideo({
           id: activeVideo.id,
