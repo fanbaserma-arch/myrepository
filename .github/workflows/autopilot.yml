@@ -45,7 +45,9 @@ jobs:
           key: whisper-base-${{ runner.os }}
 
       - name: Python-pakketten installeren (geen Chrome nodig)
-        run: pip install -r worker/requirements.txt
+        run: |
+          pip install -r worker/requirements.txt
+          pip install --upgrade edge-tts==7.4.3
 
       - name: Autopilot uitvoeren (Analyse + Genereren + Render + Thumbnail + Post)
         env:

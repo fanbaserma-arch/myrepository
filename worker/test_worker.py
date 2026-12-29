@@ -1990,6 +1990,83 @@ class WorkerLogicTests(unittest.TestCase):
             f_mid = r_16_9.render_frame_rgb_bytes(25)
             self.assertNotEqual(f_start, f_mid)
 
+    def test_tts_retries_sequential_pacing_and_voice_fallback(self) -> None:
+        import asyncio
+        from unittest.mock import patch
+
+        en_cands = worker._build_tts_voice_candidates("en-US-AndrewNeural")
+        self.assertEqual(en_cands[0], "en-US-AndrewNeural")
+        self.assertEqual(len(en_cands), len(set(en_cands)))
+        self.assertTrue(all(v.startswith("en-US-") and v in worker._MALE_VOICES for v in en_cands))
+
+        nl_f_cands = worker._build_tts_voice_candidates("nl-NL-FennaNeural")
+        self.assertEqual(nl_f_cands, ["nl-NL-FennaNeural", "nl-BE-DenaNeural"])
+
+        # First 4 attempts keep requested voice; attempts 4..7 rotate through backup voices
+        self.assertEqual(
+            [worker._pick_retry_voice("en-US-AndrewNeural", i) for i in range(4)],
+            ["en-US-AndrewNeural"] * 4,
+        )
+        self.assertEqual(worker._pick_retry_voice("en-US-AndrewNeural", 4), "en-US-BrianNeural")
+        self.assertEqual(worker._pick_retry_voice("en-US-AndrewNeural", 5), "en-US-SteffanNeural")
+
+        # Simulated 1006 turn.start drop on primary voice across 4 attempts recovers with backup voice
+        # and locks voice_remap so beat 2 immediately uses the exact same backup voice.
+        calls: list[tuple[int, str]] = []
+        sleeps: list[float] = []
+        remap: dict[str, str] = {}
+
+        async def fake_tts_to_mp3(text: str, voice: str, rate: str, out_mp3: Path, pitch: str = "+0Hz", volume: str = "+0%"):
+            calls.append((int(out_mp3.stem.split("_")[1]), voice))
+            if voice == "en-US-AndrewNeural":
+                raise RuntimeError("close code 1006, received: turn.start, response")
+            out_mp3.write_bytes(b"FAKE_MP3")
+            return [{"text": text.split()[0], "offset": 0.0, "duration": 0.2}]
+
+        async def fake_sleep(sec: float) -> None:
+            sleeps.append(sec)
+
+        with tempfile.TemporaryDirectory(prefix="tts_retry_") as tmp:
+            p0 = Path(tmp) / "beat_000.mp3"
+            p1 = Path(tmp) / "beat_001.mp3"
+            jobs = [
+                (0, "en-US-AndrewNeural", "Hello world", "+0%", "+0Hz", "+0%", p0),
+                (1, "en-US-AndrewNeural", "Second beat", "+0%", "+0Hz", "+0%", p1),
+            ]
+            with patch.object(worker, "_tts_to_mp3", side_effect=fake_tts_to_mp3), patch.object(
+                asyncio, "sleep", side_effect=fake_sleep
+            ):
+                bounds = asyncio.run(
+                    worker._tts_batch_async(jobs, concurrency=1, request_delay_sec=2.0, voice_remap=remap)
+                )
+
+        self.assertEqual(set(bounds.keys()), {0, 1})
+        self.assertEqual(remap.get("en-US-AndrewNeural"), "en-US-BrianNeural")
+        # Beat 0 tries Andrew 4 times then succeeds on Brian; beat 1 goes straight to Brian!
+        self.assertEqual(calls, [
+            (0, "en-US-AndrewNeural"),
+            (0, "en-US-AndrewNeural"),
+            (0, "en-US-AndrewNeural"),
+            (0, "en-US-AndrewNeural"),
+            (0, "en-US-BrianNeural"),
+            (1, "en-US-BrianNeural"),
+        ])
+        # Backoff waits 5, 10, 15, 20s + 2s inter-beat pause
+        self.assertEqual(sleeps, [5.0, 10.0, 15.0, 20.0, 2.0])
+
+        # Exhausting all 8 retries must raise loudly (no silent audio)
+        async def always_fail(*_args, **_kwargs):
+            raise RuntimeError("close code 1006")
+
+        with tempfile.TemporaryDirectory(prefix="tts_fail_") as tmp:
+            p0 = Path(tmp) / "beat_000.mp3"
+            jobs = [(0, "en-US-AndrewNeural", "Always fails", "+0%", "+0Hz", "+0%", p0)]
+            with patch.object(worker, "_tts_to_mp3", side_effect=always_fail), patch.object(
+                asyncio, "sleep", side_effect=fake_sleep
+            ):
+                with self.assertRaisesRegex(RuntimeError, "edge-tts mislukt bij beat 1"):
+                    asyncio.run(worker._tts_batch_async(jobs, concurrency=1, request_delay_sec=0.0))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

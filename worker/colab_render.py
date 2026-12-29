@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -78,6 +79,8 @@ def render_project_to_mp4(
         beat_boundaries: List[List[Dict[str, Any]]] = []
         beat_trim_leads: List[float] = []
         beat_gaps: List[float] = []
+        tts_voice_remap: Dict[str, str] = {}
+        synthesized_count = 0
         for idx, beat in enumerate(beats):
             if isinstance(beat.get("sectionCard"), dict):
                 beat_boundaries.append([])
@@ -93,6 +96,9 @@ def render_project_to_mp4(
                 print(f"[Colab] Beat {idx + 1}: personagedialoog -> stemwissel {speaker_voice} + tekstwolkje.", flush=True)
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
+            if synthesized_count > 0 and worker.TTS_REQUEST_DELAY_SEC > 0:
+                time.sleep(worker.TTS_REQUEST_DELAY_SEC)
+            synthesized_count += 1
             bounds = worker.generate_beat_tts_mp3(
                 spoken_text,
                 speaker_voice,
@@ -100,6 +106,7 @@ def render_project_to_mp4(
                 mp3_p,
                 pitch="+0Hz",
                 volume="+0%",
+                voice_remap=tts_voice_remap,
             )
             beat_boundaries.append(bounds if isinstance(bounds, list) else [])
             trim_lead = worker.convert_beat_mp3_to_wav(mp3_p, wav_p, "")

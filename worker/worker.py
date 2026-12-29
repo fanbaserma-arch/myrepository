@@ -36,6 +36,10 @@ SILENCE_TRIM_FILTER = "silenceremove=start_periods=1:start_duration=0.0:start_th
 MAX_STORAGE_FILE_BYTES = 150 * 1024 * 1024
 MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
+TTS_MAX_RETRIES = 8
+TTS_FALLBACK_AFTER_ATTEMPT = 4
+TTS_REQUEST_DELAY_SEC = 2.0
+TTS_STREAM_TIMEOUT_SEC = 45.0
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
@@ -1322,6 +1326,65 @@ def _stitch_segment_wavs_and_boundaries(
     return shifted_bounds
 
 
+_EN_MALE_TTS_FALLBACKS = (
+    "en-US-AndrewNeural",
+    "en-US-BrianNeural",
+    "en-US-SteffanNeural",
+    "en-US-EricNeural",
+    "en-US-ChristopherNeural",
+    "en-US-GuyNeural",
+    "en-US-DavisNeural",
+)
+_EN_FEMALE_TTS_FALLBACKS = (
+    "en-US-AvaNeural",
+    "en-US-EmmaNeural",
+    "en-US-JennyNeural",
+)
+_NL_MALE_TTS_FALLBACKS = (
+    "nl-NL-MaartenNeural",
+    "nl-BE-ArnaudNeural",
+)
+_NL_FEMALE_TTS_FALLBACKS = (
+    "nl-NL-FennaNeural",
+    "nl-BE-DenaNeural",
+)
+
+
+def _build_tts_voice_candidates(primary_voice: str) -> List[str]:
+    """Bouwt een lijst met dezelfde taal/geslacht-stemmen als veilige fallback bij edge-tts 1006/turn.start."""
+    v = str(primary_voice or "en-US-AndrewNeural").strip() or "en-US-AndrewNeural"
+    if v.startswith("nl-"):
+        pool = _NL_MALE_TTS_FALLBACKS if v in _MALE_VOICES else _NL_FEMALE_TTS_FALLBACKS
+    elif v in _MALE_VOICES:
+        pool = _EN_MALE_TTS_FALLBACKS
+    else:
+        pool = _EN_FEMALE_TTS_FALLBACKS
+    out: List[str] = [v]
+    for cand in pool:
+        if cand not in out:
+            out.append(cand)
+    return out
+
+
+def _pick_retry_voice(
+    primary_voice: str,
+    attempt: int,
+    voice_remap: Optional[Dict[str, str]] = None,
+) -> str:
+    active = (voice_remap or {}).get(primary_voice, primary_voice)
+    if attempt < TTS_FALLBACK_AFTER_ATTEMPT:
+        return active
+    candidates = _build_tts_voice_candidates(active)
+    if len(candidates) <= 1:
+        return active
+    rot_idx = 1 + ((attempt - TTS_FALLBACK_AFTER_ATTEMPT) % (len(candidates) - 1))
+    return candidates[rot_idx]
+
+
+def _tts_retry_wait_sec(attempt: int) -> float:
+    return float(min(60, 5 * (attempt + 1)))
+
+
 async def _tts_to_mp3(
     text: str,
     voice: str,
@@ -1331,7 +1394,12 @@ async def _tts_to_mp3(
     volume: str = "+0%",
 ) -> List[Dict[str, Any]]:
     """Genereert MP3 én vangt exacte edge-tts WordBoundary woordtijden af in één stream."""
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch or "+0Hz", volume=volume or "+0%")
+    clean_text = str(text or "").strip()
+    if not clean_text:
+        raise RuntimeError("Lege tekst ontvangen voor edge-tts.")
+    if out_mp3.exists():
+        out_mp3.unlink()
+    comm = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate, pitch=pitch or "+0Hz", volume=volume or "+0%")
     boundaries: List[Dict[str, Any]] = []
     audio_chunks: List[bytes] = []
 
@@ -1351,7 +1419,9 @@ async def _tts_to_mp3(
                         "duration": max(0.06, float(chunk.get("duration") or 1200000) / 10_000_000.0),
                     })
 
-    await asyncio.wait_for(_collect(), timeout=25.0)
+    await asyncio.wait_for(_collect(), timeout=TTS_STREAM_TIMEOUT_SEC)
+    if not audio_chunks:
+        raise RuntimeError("Geen audiogegevens ontvangen van edge-tts.")
     out_mp3.write_bytes(b"".join(audio_chunks))
     return boundaries
 
@@ -1363,44 +1433,100 @@ def generate_beat_tts_mp3(
     out_mp3: Path,
     pitch: str = "+0Hz",
     volume: str = "+0%",
+    voice_remap: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
-    for attempt in range(4):
+    last_err: Optional[Exception] = None
+    for attempt in range(TTS_MAX_RETRIES):
+        cand_voice = _pick_retry_voice(voice, attempt, voice_remap)
         try:
-            bounds = asyncio.run(_tts_to_mp3(text, voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%"))
+            bounds = asyncio.run(_tts_to_mp3(text, cand_voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%"))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
+                if cand_voice != voice and voice_remap is not None:
+                    voice_remap[voice] = cand_voice
+                    print(
+                        f"[Worker] TTS stemfallback vergrendeld: {voice} -> {cand_voice} voor consistente vertelstem.",
+                        flush=True,
+                    )
                 return bounds if isinstance(bounds, list) else []
+            raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
         except Exception as exc:
-            if attempt >= 3:
-                raise RuntimeError(f"edge-tts mislukt na {attempt + 1} pogingen: {exc}") from exc
-            time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
+            last_err = exc
+            if attempt >= TTS_MAX_RETRIES - 1:
+                print(
+                    f"[Worker] TTS poging {attempt + 1}/{TTS_MAX_RETRIES} mislukt ({cand_voice}): {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                raise RuntimeError(f"edge-tts mislukt na {TTS_MAX_RETRIES} pogingen: {exc}") from exc
+            wait_sec = _tts_retry_wait_sec(attempt)
+            next_voice = _pick_retry_voice(voice, attempt + 1, voice_remap)
+            swap_note = f" (volgende poging met {next_voice})" if next_voice != cand_voice else ""
+            print(
+                f"[Worker] TTS poging {attempt + 1}/{TTS_MAX_RETRIES} mislukt ({cand_voice}): {exc} "
+                f"— wacht {int(wait_sec)}s{swap_note}...",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(wait_sec)
+    raise RuntimeError(f"edge-tts leverde een leeg audiobestand op: {last_err}")
 
 
 async def _tts_batch_async(
     items: List[Tuple[int, str, str, str, str, str, Path]],
-    concurrency: int = 4,
+    concurrency: int = 1,
+    request_delay_sec: float = TTS_REQUEST_DELAY_SEC,
+    voice_remap: Optional[Dict[str, str]] = None,
 ) -> Dict[int, List[Dict[str, Any]]]:
-    sem = asyncio.Semaphore(concurrency)
+    safe_concurrency = max(1, int(concurrency or 1))
+    sem = asyncio.Semaphore(safe_concurrency)
     total = len(items)
     done_count = 0
+    started_count = 0
     all_bounds: Dict[int, List[Dict[str, Any]]] = {}
+    remap = voice_remap if voice_remap is not None else {}
 
     async def _one(idx: int, speaker_voice: str, text: str, rate: str, pitch: str, volume: str, out_mp3: Path) -> None:
-        nonlocal done_count
+        nonlocal done_count, started_count
         async with sem:
-            for attempt in range(4):
+            if started_count > 0 and request_delay_sec > 0:
+                await asyncio.sleep(request_delay_sec)
+            started_count += 1
+            for attempt in range(TTS_MAX_RETRIES):
+                cand_voice = _pick_retry_voice(speaker_voice, attempt, remap)
                 try:
-                    bounds = await _tts_to_mp3(text, speaker_voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%")
+                    bounds = await _tts_to_mp3(text, cand_voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%")
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
+                        if cand_voice != remap.get(speaker_voice, speaker_voice):
+                            remap[speaker_voice] = cand_voice
+                            print(
+                                f"[Worker] TTS stemfallback vergrendeld bij beat {idx + 1}: "
+                                f"{speaker_voice} -> {cand_voice} voor consistente vertelstem.",
+                                flush=True,
+                            )
                         all_bounds[idx] = bounds if isinstance(bounds, list) else []
                         done_count += 1
                         if done_count % 8 == 0 or done_count == total:
                             print(f"[Worker] TTS voortgang: {done_count}/{total} beats ingesproken.", flush=True)
                         return
+                    raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
                 except Exception as exc:
-                    if attempt >= 3:
+                    if attempt >= TTS_MAX_RETRIES - 1:
+                        print(
+                            f"[Worker] TTS beat {idx + 1} poging {attempt + 1}/{TTS_MAX_RETRIES} mislukt ({cand_voice}): {exc}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                         raise RuntimeError(f"edge-tts mislukt bij beat {idx + 1}: {exc}") from exc
-                    await asyncio.sleep(1.2 * (attempt + 1))
+                    wait_sec = _tts_retry_wait_sec(attempt)
+                    next_voice = _pick_retry_voice(speaker_voice, attempt + 1, remap)
+                    swap_note = f" (volgende poging met {next_voice})" if next_voice != cand_voice else ""
+                    print(
+                        f"[Worker] TTS beat {idx + 1} poging {attempt + 1}/{TTS_MAX_RETRIES} mislukt ({cand_voice}): {exc} "
+                        f"— wacht {int(wait_sec)}s{swap_note}...",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    await asyncio.sleep(wait_sec)
             raise RuntimeError(f"edge-tts leverde leeg bestand voor beat {idx + 1}.")
 
     await asyncio.gather(*(_one(idx, sv, txt, r, p, v, path) for idx, sv, txt, r, p, v, path in items))
@@ -2226,8 +2352,13 @@ def step_voicing(video: Dict[str, Any]) -> None:
             f"[Worker] Stemvergrendeling actief: {narrator_count}/{len(beats)} vertelbeats ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz).",
             flush=True,
         )
-        # Sequentieel-stabiel (concurrency=2) voorkomt prosodie-drift en vangt WordBoundary events af
-        raw_bounds_map = asyncio.run(_tts_batch_async(tts_jobs, concurrency=2)) if tts_jobs else {}
+        # Strikt sequentieel (concurrency=1 + 2s pauze) voorkomt Microsoft IP-throttling / 1006 drops
+        tts_voice_remap: Dict[str, str] = {}
+        raw_bounds_map = (
+            asyncio.run(_tts_batch_async(tts_jobs, concurrency=1, request_delay_sec=TTS_REQUEST_DELAY_SEC, voice_remap=tts_voice_remap))
+            if tts_jobs
+            else {}
+        )
 
         bounds_map: Dict[int, List[Dict[str, Any]]] = {}
         beat_trim_leads: List[float] = []
@@ -2260,9 +2391,9 @@ def step_voicing(video: Dict[str, Any]) -> None:
                         # Veilige fallback: spreek alleen de echte laatste zin in zonder dummy-woorden
                         fb_mp3 = work / f"beat_{idx:03d}_loopfb.mp3"
                         fb_bounds_map = asyncio.run(_tts_batch_async([(
-                            idx * 1000, loop_meta["voice"], loop_meta["real_text"],
+                            idx * 1000, tts_voice_remap.get(loop_meta["voice"], loop_meta["voice"]), loop_meta["real_text"],
                             loop_meta["rate"], loop_meta["pitch"], "+0%", fb_mp3,
-                        )], concurrency=1))
+                        )], concurrency=1, request_delay_sec=TTS_REQUEST_DELAY_SEC, voice_remap=tts_voice_remap))
                         trim_lead = convert_beat_mp3_to_wav(
                             fb_mp3, wav_p, "", fade_out_sec=0.012, trail_pad_sec=0.0,
                         )
