@@ -47,6 +47,7 @@ const POSE_TRANSITION_FRAMES = 10;
 
 export const STAGE_ACCENT = '#F4E34A';
 export const STAGE_BG_COLOR = '#07080c';
+export const DEVIL_PURPLE = '#A855F7';
 
 export const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
   const x = (i * 29 + 11) % 64;
@@ -528,6 +529,12 @@ export function ensureInteractivePartner(rawFigures: BeatFigure[]): BeatFigure[]
       return [makeMain(), { who: 'b', pose: 'turn_away', at: partnerAt, emotion: 'sad' }];
     case 'door_slam':
       return [makeMain(), { who: 'b', pose: 'step_back', at: partnerAt, emotion: 'shocked' }];
+    case 'devil_scare':
+      return [makeMain(), { who: 'b', pose: 'fall_shock', at: partnerAt, emotion: 'shocked' }];
+    case 'devil_threat':
+      return [makeMain(), { who: 'b', pose: 'cower_small', at: partnerAt, emotion: 'anxious', scale: 0.82 }];
+    case 'devil_taunt':
+      return [makeMain(), { who: 'b', pose: 'scared', at: partnerAt, emotion: 'anxious' }];
     default:
       return rawFigures;
   }
@@ -645,6 +652,8 @@ export function computeStageFrame(
     hasDoorSlam ||
     isPunchPair ||
     hasShoutFx ||
+    posesSet.has('devil_scare') ||
+    posesSet.has('devil_threat') ||
     posesSet.has('fall_shock') ||
     beat?.prop === 'exclamation' ||
     beat?.prop === 'lightning' ||
@@ -740,8 +749,14 @@ export function computeStageFrame(
     cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.065 : 0.10);
   }
 
+  const devilScareImpact =
+    posesSet.has('devil_scare') && localFrame >= 6 && localFrame <= 20
+      ? Math.max(0, 1 - (localFrame - 6) / 14)
+      : posesSet.has('devil_threat') && localFrame >= 8 && localFrame <= 18
+        ? Math.max(0, 1 - (localFrame - 8) / 10) * 0.55
+        : 0;
   const shoutShake = hasShoutFx ? Math.sin(localFrame * 1.9) * (isVertical ? 3.5 : 5.5) : 0;
-  const impactMag = Math.max(punchImpact, doorSlamImpact * 0.85);
+  const impactMag = Math.max(punchImpact, doorSlamImpact * 0.85, devilScareImpact * 0.78);
   const cameraShakeX =
     impactMag > 0.05 ? Math.sin(localFrame * 2.8) * impactMag * (isVertical ? 14 : 18) : shoutShake;
   const cameraShakeY =
@@ -960,7 +975,11 @@ export function computeStageFrame(
     const rightHand: HandShape = geo.rightHand ?? defaultHands.rightHand;
     const emotion = emotionRaw;
     const rawFxKind = sanitizeFigureFx(fig.fx);
-    const accessory: CharacterAccessory = fig.accessory ?? 'plain';
+    const beatLightingEarly = sanitizeLighting(beat?.lighting);
+    const isDevilPose =
+      effectivePose === 'devil_scare' || effectivePose === 'devil_taunt' || effectivePose === 'devil_threat';
+    const accessory: CharacterAccessory =
+      fig.accessory ?? (fig.who === 'a' && (beatLightingEarly === 'horror' || isDevilPose) ? 'devil' : 'plain');
     const smoothSlide = !isFirstBeat && prevFig ? 0 : slideOffset;
     // Viewer / protagonist ('a') is ALWAYS yellow (#F4E34A); others ('b') ALWAYS white (#FFFFFF)
     const isMain = fig.who === 'a';

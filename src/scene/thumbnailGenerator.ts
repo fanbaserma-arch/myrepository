@@ -1,6 +1,6 @@
 import { drawCanvasProp, drawFigureFx, drawPictogramFigureToContext, drawRoundedRectPath, drawScenicProp, hexToRgba } from './canvasRenderer';
 import { defaultEmotionForPose, getPoseGeometry, poseShouldMirrorOnRight } from './poses';
-import { GRAIN_DOTS, STAGE_ACCENT, STAGE_BG_COLOR } from './stageLayout';
+import { DEVIL_PURPLE, GRAIN_DOTS, STAGE_ACCENT, STAGE_BG_COLOR } from './stageLayout';
 import { BeatEmotion, BeatProp, FigureGender, PoseName, VideoFormat } from './types';
 import { DATING_APPROACH_RE, GIRL_KEYWORD_RE } from './timeline';
 
@@ -31,6 +31,7 @@ export const THUMBNAIL_VARIANTS: Array<{ id: ThumbnailVariant; label: string; de
 
 export const THUMBNAIL_ACCENTS: Array<{ hex: string; label: string }> = [
   { hex: '#F4E34A', label: 'Geel (standaard)' },
+  { hex: '#A855F7', label: 'Paars (duivel / horror)' },
   { hex: '#FFFFFF', label: 'Wit (hoog contrast)' },
 ];
 
@@ -631,7 +632,7 @@ export function renderCustomThumbnail(
   const isLandscapeFlippedHeadline = !isVertical && (variant === 'poster' || variant === 'editorial') && charactersOnlyLeft;
   const isLandscapeSplitHeadline = !isVertical && (variant === 'poster' || variant === 'editorial') && isSideBySideSplit;
   const rawAccent = (options.accentColor || STAGE_ACCENT).toUpperCase();
-  const accent = rawAccent === '#FFFFFF' ? '#FFFFFF' : STAGE_ACCENT;
+  const accent = rawAccent === '#FFFFFF' ? '#FFFFFF' : (rawAccent === DEVIL_PURPLE ? DEVIL_PURPLE : STAGE_ACCENT);
   const charScaleA =
     typeof options.characterScale === 'number' && Number.isFinite(options.characterScale)
       ? Math.max(0.55, Math.min(1.75, options.characterScale))

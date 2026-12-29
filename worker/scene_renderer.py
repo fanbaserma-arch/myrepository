@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 FPS = 30
 SLIDE_IN_FRAMES = 12
 ACCENT_RGB = (244, 227, 74)       # #F4E34A
+DEVIL_PURPLE_RGB = (168, 85, 247) # #A855F7
 ACCENT_GLOW_LOW = (244, 227, 74)  # #F4E34A (strict 3-color palette)
 BG_RGB = (7, 8, 12)               # #07080c
 
@@ -69,6 +70,9 @@ ALLOWED_POSES = (
     "slump_sad",
     "brag_tall",
     "gossip_whisper",
+    "devil_scare",
+    "devil_taunt",
+    "devil_threat",
 )
 
 ALLOWED_EMOTIONS = (
@@ -170,6 +174,7 @@ ALLOWED_LIGHTINGS = (
     "halo",
     "dramatic",
     "warm_glow",
+    "horror",
 )
 
 GRAIN_DOTS = [
@@ -251,8 +256,10 @@ def default_emotion_for_pose(pose: str) -> str:
         return "happy"
     if pose == "uncross":
         return "relaxed"
-    if pose in ("litter_trash", "pull_strings", "brag_tall"):
+    if pose in ("litter_trash", "pull_strings", "brag_tall", "devil_taunt"):
         return "arrogant"
+    if pose in ("devil_scare", "devil_threat"):
+        return "angry"
     if pose == "cower_small":
         return "anxious"
     if pose == "wear_mask":
@@ -296,6 +303,9 @@ def pose_should_mirror_on_right(pose: str) -> bool:
         "slump_sad",
         "brag_tall",
         "gossip_whisper",
+        "devil_scare",
+        "devil_taunt",
+        "devil_threat",
     )
 
 
@@ -1430,6 +1440,64 @@ def _compute_base_pose_geometry(
             "forceTalking": True,
         }
 
+    if pose == "devil_scare":
+        lunge_t = _ease_out_cubic(min(1.0, beat_frame / 9.0))
+        tremor = math.sin(beat_frame * 0.92) * 3.0 * lunge_t
+        return {
+            "torsoRotate": _lerp(0.0, 17.0, lunge_t) + tremor * 0.3,
+            "torsoDx": _lerp(0.0, 22.0, lunge_t) + tremor * 0.5,
+            "torsoDy": _lerp(0.0, 6.0, lunge_t) + abs(tremor) * 0.3,
+            "headDx": _lerp(0.0, 18.0, lunge_t) + tremor * 0.6,
+            "headDy": _lerp(0.0, -10.0, lunge_t),
+            "headRotate": _lerp(0.0, 9.0, lunge_t) + tremor * 0.5,
+            "eyeOffsetX": 6.5,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -44, -11), lunge_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 42, -11), lunge_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -58, -228 + tremor, -78, -264 - tremor), lunge_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 66, -182 + tremor * 0.5, 96, -196 + tremor), lunge_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+            "forceTalking": True,
+        }
+
+    if pose == "devil_taunt":
+        laugh = math.sin(beat_frame * 0.45) * 4.2
+        sway_t = math.sin(beat_frame * 0.18) * 3.0
+        return {
+            "torsoRotate": _lerp(0.0, -6.5, action_t) + sway_t * 0.4,
+            "torsoDx": _lerp(0.0, -4.0, action_t),
+            "torsoDy": abs(laugh) * 0.6,
+            "headDx": _lerp(0.0, -2.0, action_t),
+            "headDy": laugh * 0.85,
+            "headRotate": _lerp(0.0, -5.0, action_t) + sway_t * 0.6,
+            "eyeOffsetX": 5.5,
+            "leftLeg": (-15.0, -114.0, -26.0, -11.0),
+            "rightLeg": (15.0, -114.0, 28.0, -11.0),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -52, -160, -26, -132), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 54, -166 + laugh * 0.4, 72, -158 + laugh * 0.5), action_t),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+        }
+
+    if pose == "devil_threat":
+        phase = (beat_frame % 36) / 36.0
+        jab = _ease_out_cubic(phase / 0.28) if phase < 0.28 else (1.0 - _ease_out_cubic((phase - 0.28) / 0.72) * 0.55)
+        return {
+            "torsoRotate": _lerp(4.0, 18.0, jab),
+            "torsoDx": _lerp(2.0, 18.0, jab),
+            "torsoDy": _lerp(0.0, 8.0, jab),
+            "headDx": _lerp(2.0, 12.0, jab),
+            "headDy": _lerp(0.0, 4.0, jab),
+            "headRotate": _lerp(2.0, 8.0, jab),
+            "eyeOffsetX": 7.0,
+            "leftLeg": (-15.0, -114.0, -38.0, -11.0),
+            "rightLeg": (15.0, -114.0, 42.0, -11.0),
+            "leftArm": (-22.0, -196.0, -48.0, -172.0, -62.0, -136.0),
+            "rightArm": (22.0, -196.0, _lerp(44.0, 78.0, jab), _lerp(-162.0, -174.0, jab), _lerp(66.0, 114.0, jab), _lerp(-154.0, -182.0, jab)),
+            "outlineLeftArm": False,
+            "outlineRightArm": False,
+        }
+
     sway = math.sin(beat_frame * 0.08) * 1.8
     return {
         "torsoRotate": sway,
@@ -2096,6 +2164,137 @@ def _draw_yellow_scarf_hi(
     bd.polygon(knot, fill=(*ACCENT_RGB, 255), outline=dark)
 
 
+def _draw_devil_tail_hi(
+    bd: Any,
+    xform_torso: Any,
+    sc: float,
+    local_frame: int,
+    body_rgb: Tuple[int, int, int],
+    pose: str = "idle",
+) -> None:
+    speed = 0.28 if pose in ("devil_scare", "devil_threat") else 0.14
+    amp = 14.0 if pose in ("devil_scare", "devil_threat") else 9.0
+    sway = math.sin(local_frame * speed) * amp
+    tip_x = -104.0 + sway * 0.5
+    tip_y = -182.0 + math.cos(local_frame * speed * 0.85) * 6.0
+    body_col = (*body_rgb, 255)
+
+    cp1 = (-56.0, -62.0 + sway * 0.25)
+    cp2 = (-86.0, -112.0 + sway * 0.45)
+    mid = (-94.0 + sway * 0.35, -142.0 + sway * 0.3)
+    ctrl_q = (-102.0 + sway * 0.45, -168.0)
+
+    pts_s = [xform_torso(x, y) for x, y in _sample_cubic_pts((-18.0, -118.0), cp1, cp2, mid, 16)]
+    pts_s.extend(xform_torso(x, y) for x, y in _sample_quad_pts(mid, ctrl_q, (tip_x, tip_y), 8)[1:])
+    _draw_thick_round_polyline(bd, pts_s, max(2.0, 8.5 * sc), body_col)
+
+    ang = math.atan2(tip_y - ctrl_q[1], tip_x - ctrl_q[0])
+    ca, sa = math.cos(ang), math.sin(ang)
+
+    def _tip(lx: float, ly: float) -> Tuple[float, float]:
+        return xform_torso(tip_x + lx * ca - ly * sa, tip_y + lx * sa + ly * ca)
+
+    spade = [
+        _tip(22.0, 0.0),
+        _tip(-8.0, -14.0),
+        _tip(-4.0, 0.0),
+        _tip(-8.0, 14.0),
+    ]
+    bd.polygon(spade, fill=body_col)
+
+
+def _draw_devil_trident_hi(
+    bd: Any,
+    xform_torso: Any,
+    hand_x: float,
+    hand_y: float,
+    sc: float,
+    local_frame: int,
+    body_rgb: Tuple[int, int, int],
+    pose: str = "idle",
+) -> None:
+    if pose == "devil_threat":
+        angle = 0.92 + math.sin(local_frame * 0.25) * 0.06
+    elif pose == "devil_scare":
+        angle = 0.56 + math.sin(local_frame * 0.65) * 0.08
+    elif pose == "devil_taunt":
+        angle = -0.14 + math.sin(local_frame * 0.22) * 0.1
+    else:
+        angle = 0.16 + math.sin(local_frame * 0.08) * 0.03
+
+    ca, sa = math.cos(angle), math.sin(angle)
+    body_col = (*body_rgb, 255)
+
+    def _pt(lx: float, ly: float) -> Tuple[float, float]:
+        return xform_torso(hand_x + lx * ca - ly * sa, hand_y + lx * sa + ly * ca)
+
+    # Long shaft
+    _draw_thick_round_segment(bd, _pt(0.0, 144.0), _pt(0.0, -142.0), max(2.2, 9.0 * sc), body_col)
+    # U-shaped outer fork curve
+    u_pts = [_pt(x, y) for x, y in _sample_cubic_pts((-36.0, -124.0), (-36.0, -74.0), (36.0, -74.0), (36.0, -124.0), 16)]
+    _draw_thick_round_polyline(bd, u_pts, max(2.0, 8.5 * sc), body_col)
+    _draw_thick_round_segment(bd, _pt(-36.0, -124.0), _pt(-36.0, -138.0), max(2.0, 8.5 * sc), body_col)
+    _draw_thick_round_segment(bd, _pt(36.0, -124.0), _pt(36.0, -138.0), max(2.0, 8.5 * sc), body_col)
+
+    for tx, ty, scl, tilt in ((0.0, -146.0, 1.08, 0.0), (-36.0, -138.0, 0.94, -0.06), (36.0, -138.0, 0.94, 0.06)):
+        ct, st = math.cos(tilt), math.sin(tilt)
+        tri = []
+        for vx, vy in ((0.0, -22.0), (-10.5, 4.0), (10.5, 4.0)):
+            rx_v = (vx * ct - vy * st) * scl
+            ry_v = (vx * st + vy * ct) * scl
+            tri.append(_pt(tx + rx_v, ty + ry_v))
+        bd.polygon(tri, fill=body_col)
+
+
+def _draw_devil_horns_hi(
+    bd: Any,
+    xform_head: Any,
+    body_rgb: Tuple[int, int, int],
+) -> None:
+    for side in (-1.0, 1.0):
+        outer = _sample_cubic_pts((14.0, -289.0), (22.0, -298.0), (28.0, -308.0), (28.0, -322.0), 10)
+        inner = _sample_cubic_pts((28.0, -322.0), (36.0, -308.0), (39.0, -292.0), (31.0, -274.0), 10)
+        horn_pts = [xform_head(x * side, y) for x, y in (outer + inner[1:])]
+        bd.polygon(horn_pts, fill=(*body_rgb, 255))
+
+
+def _draw_devil_face_hi(
+    bd: Any,
+    xform_head: Any,
+    emotion: str,
+    eye_off: float,
+    sc: float,
+    is_talking: bool,
+    local_frame: int,
+    pose: str = "idle",
+) -> None:
+    ox = eye_off * 0.65
+    lx = -13.0 + ox
+    rx = 13.0 + ox
+    mx = ox * 0.72
+    is_scaring = pose in ("devil_scare", "devil_threat")
+    eye_r = (6.4 if is_scaring else 5.6) * sc
+    dark = (7, 8, 12, 255)
+
+    for ex in (lx, rx):
+        px, py = xform_head(ex, -262.0)
+        bd.ellipse((px - eye_r, py - eye_r, px + eye_r, py + eye_r), fill=dark)
+
+    brow_drop = 4.0 if is_scaring else (math.sin(local_frame * 0.45) * 2.2 if pose == "devil_taunt" else 0.0)
+    _draw_thick_round_segment(bd, xform_head(lx - 10.0, -278.0 + brow_drop * 0.3), xform_head(lx + 7.0, -269.0 + brow_drop), max(1.8, 4.6 * sc), dark)
+    _draw_thick_round_segment(bd, xform_head(rx + 10.0, -278.0 + brow_drop * 0.3), xform_head(rx - 7.0, -269.0 + brow_drop), max(1.8, 4.6 * sc), dark)
+
+    if is_scaring or (is_talking and math.sin(local_frame * 0.45) > 0.15) or emotion == "angry":
+        open_amt = 7.0 if is_scaring else (4.5 + abs(math.sin(local_frame * 0.45)) * 4.0)
+        lower = _sample_quad_pts((mx - 15.0, -248.0), (mx, -234.0 + open_amt), (mx + 15.0, -244.0), 10)
+        upper = _sample_quad_pts((mx + 15.0, -244.0), (mx, -241.0), (mx - 15.0, -248.0), 10)
+        grin = [xform_head(x, y) for x, y in (lower + upper[1:])]
+        bd.polygon(grin, fill=dark)
+    else:
+        sm_pts = [xform_head(x, y) for x, y in _sample_quad_pts((mx - 14.0, -248.0), (mx - 2.0, -236.0), (mx + 14.0, -243.0), 12)]
+        _draw_thick_round_polyline(bd, sm_pts, max(1.8, 4.6 * sc), dark)
+
+
 def _render_figure_sprite(
     fig: Dict[str, Any],
     partner_bias_x: float,
@@ -2119,7 +2318,8 @@ def _render_figure_sprite(
     is_girl = fig.get("gender") == "girl"
     is_girl_back_view = is_girl and pose == "turn_away"
     is_girl_side_view = is_girl and (not is_girl_back_view) and pose in _GIRL_SIDE_VIEW_POSES
-    body_rgb = ACCENT_RGB if is_main else (255, 255, 255)
+    is_devil = accessory == "devil"
+    body_rgb = DEVIL_PURPLE_RGB if is_devil else (ACCENT_RGB if is_main else (255, 255, 255))
     body_rgba = (*body_rgb, 255)
     geo = geo_override if geo_override is not None else get_pose_geometry(pose, local_frame)
     pad_l, pad_r, pad_t, pad_b = 240.0, 240.0, 360.0, 60.0
@@ -2145,6 +2345,14 @@ def _render_figure_sprite(
         bob = math.sin(local_frame * 0.12) * 3.0 * sc
         sh_rx, sh_ry = 98.0 * sc, 64.0 * sc
         d.ellipse((cx - sh_rx * 1.15, cy - sh_ry * 1.15, cx + sh_rx * 1.15, cy + sh_ry * 1.15), fill=(*body_rgb, 26))
+        if accessory == "devil":
+            sway_d = math.sin(local_frame * 0.14) * 8.0 * sc
+            tail_pts = [
+                (cx + x * sc, cy + y * sc + bob)
+                for x, y in _sample_quad_pts((-2.0, 22.0), (-24.0, 52.0 + sway_d / sc), (-44.0, 72.0 + sway_d / sc), 10)
+            ]
+            _draw_thick_round_polyline(bd, tail_pts, max(2.0, 7.0 * sc), (*body_rgb, 255))
+            bd.polygon([(cx - 52.0 * sc, cy + 80.0 * sc + sway_d), (cx - 34.0 * sc, cy + 68.0 * sc + sway_d), (cx - 42.0 * sc, cy + 60.0 * sc + sway_d)], fill=(*body_rgb, 255))
         if is_girl:
             bd.ellipse((cx - 48.0 * sc, cy - 36.0 * sc + bob, cx + 48.0 * sc, cy + 36.0 * sc + bob), fill=(*body_rgb, 210))
         # Subtle shoulder ellipse
@@ -2168,6 +2376,12 @@ def _render_figure_sprite(
         # Head crown on top
         hr = 38.0 * sc
         bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=body_rgba)
+        if accessory == "devil":
+            for side in (-1.0, 1.0):
+                outer_oh = _sample_quad_pts((side * 16.0, -24.0), (side * 30.0, -34.0), (side * 32.0, -52.0), 8)
+                inner_oh = _sample_quad_pts((side * 32.0, -52.0), (side * 38.0, -32.0), (side * 28.0, -10.0), 8)
+                hpts = [(cx + hx_o * sc, cy + hy_o * sc + bob) for hx_o, hy_o in (outer_oh + inner_oh[1:])]
+                bd.polygon(hpts, fill=(*body_rgb, 255))
         bd.ellipse((cx - 14.0 * sc, cy - 18.0 * sc + bob, cx + 14.0 * sc, cy + 6.0 * sc + bob), fill=(*body_rgb, 45))
         body_1x = body_hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
         shadow_1x = hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
@@ -2176,9 +2390,14 @@ def _render_figure_sprite(
             combined.putalpha(combined.getchannel("A").point(lambda p: int(p * slide_opacity)))
         return combined, int(round(pad_l * scale)), int(round(pad_t * scale))
 
-    ex, ey = to_px(0, 2)
-    rx, ry = 58 * sc, 8 * sc
-    d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=(*body_rgb, 24))
+    if accessory == "devil":
+        ex, ey = to_px(8.0, 2.0)
+        rx, ry = 76.0 * sc, 10.0 * sc
+        d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=(*body_rgb, 56))
+    else:
+        ex, ey = to_px(0.0, 2.0)
+        rx, ry = 58.0 * sc, 8.0 * sc
+        d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=(*body_rgb, 24))
 
     body_hi = Image.new("RGBA", (hi_w, hi_h), (0, 0, 0, 0))
     bd = ImageDraw.Draw(body_hi)
@@ -2360,15 +2579,26 @@ def _render_figure_sprite(
             else:
                 draw_smooth_arm(front_right, False)
     else:
-        # Natuurlijke nek tussen romp en hoofd
-        draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
+        # Clean floating head for devil (matching reference pictogram), smooth neck otherwise
+        if accessory != "devil":
+            draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
         # Romp (klassieke stickman voor jongen / neutraal)
         draw_rounded_capsule(-29.0, -214.0, 58.0, 106.0, 28.0)
+        if accessory == "devil":
+            _draw_devil_tail_hi(bd, xform_torso, sc, local_frame, body_rgb, pose=pose)
         draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
         draw_smooth_arm(geo["rightArm"], False if hand_in_front else bool(geo["outlineRightArm"]))
+        if accessory == "devil":
+            gx, gy = geo["rightArm"][4], geo["rightArm"][5]
+            _draw_devil_trident_hi(bd, xform_torso, gx, gy, sc, local_frame, body_rgb, pose=pose)
+            hx_grip, hy_grip = xform_torso(gx, gy)
+            gr_grip = 10.5 * sc
+            bd.ellipse((hx_grip - gr_grip, hy_grip - gr_grip, hx_grip + gr_grip, hy_grip + gr_grip), fill=body_rgba)
     # Stickmen hebben GEEN handen: nooit aparte handvormen tekenen
     if accessory == "yellow_scarf":
         _draw_yellow_scarf_hi(bd, xform_torso, sc, local_frame)
+    elif accessory == "devil" and is_girl:
+        _draw_devil_tail_hi(bd, xform_torso, sc, local_frame, body_rgb, pose=pose)
 
     hdx, hdy = geo["headDx"], geo["headDy"]
     hrot = 0.0 if is_girl_back_view else geo["headRotate"]
@@ -2380,12 +2610,17 @@ def _render_figure_sprite(
     if is_girl and not is_girl_back_view:
         _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, is_girl_side_view, girl_facing_dir, False)
 
+    if accessory == "devil":
+        _draw_devil_horns_hi(bd, xform_head, body_rgb)
+
     hx, hy = xform_head(0.0, -262.0)
     hr = 37.0 * sc
     bd.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=body_rgba)
 
     if is_girl_back_view:
         _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, False, 1, True)
+    elif accessory == "devil" and pose != "wear_mask":
+        _draw_devil_face_hi(bd, xform_head, emotion, eye_off, sc, is_talking=is_talking, local_frame=local_frame, pose=pose)
     else:
         _draw_facial_features(
             bd,
@@ -2618,6 +2853,16 @@ class FastStageRenderer:
         dist_v = np.sqrt(dx_v * dx_v + dy_v * dy_v)
         vig_dark = np.clip((dist_v - 0.5) / 0.5, 0.0, 1.0) * 0.74
         self.vig_fp = np.round((1.0 - vig_dark) * 256.0).astype(np.uint16)[..., None]
+
+        # Heavy oppressive radial horror-film vignette cached for 'horror' beats
+        min_dim = float(min(w, h))
+        max_dim = float(max(w, h))
+        hdx_v = xx - w * 0.5
+        hdy_v = yy - h * 0.48
+        hdist = np.sqrt(hdx_v * hdx_v + hdy_v * hdy_v)
+        ht = np.clip((hdist - min_dim * 0.24) / max(1.0, max_dim * 0.72 - min_dim * 0.24), 0.0, 1.0)
+        horror_dark = np.where(ht < 0.62, (ht / 0.62) * 0.34, 0.34 + ((ht - 0.62) / 0.38) * 0.50)
+        self.horror_vig_fp = np.round((1.0 - horror_dark) * 256.0).astype(np.uint16)[..., None]
 
         tile = np.zeros((64, 64), dtype=np.float32)
         for gx, gy, light in GRAIN_DOTS:
@@ -3521,11 +3766,63 @@ class FastStageRenderer:
             cx, cy = w * 0.5, fy - 260.0
             for rr, col, alpha_v in ((w * 0.48, ACCENT_RGB, 24), (w * 0.34, (255, 255, 255), 14)):
                 dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*col, alpha_v))
+        elif clean_l == "horror":
+            flicker = 0.84 + 0.16 * math.sin(local_frame * 0.23) * math.cos(local_frame * 0.09)
+            cx = focus_xs[0] if focus_xs else w * 0.5
+            cy = fy - (420.0 if self.is_vertical else 280.0)
+            # Backlit eclipse halo looming behind the devil figure
+            for rr, col, base_a in (
+                (w * 0.48, DEVIL_PURPLE_RGB, 22),
+                (w * 0.32, DEVIL_PURPLE_RGB, 34),
+                (w * 0.18, (255, 255, 255), 18),
+            ):
+                dr.ellipse(
+                    ((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy),
+                    fill=(*col, max(0, min(255, int(round(base_a * flicker))))),
+                )
+            # Sharp eerie overhead horror beam cutting down through darkness
+            top_w = w * 0.08
+            bot_w = w * 0.34
+            for layer_i in range(3):
+                frac = 1.0 - layer_i * 0.28
+                col_b = DEVIL_PURPLE_RGB if layer_i < 2 else (255, 255, 255)
+                alpha_b = max(0, min(255, int(round((12 + layer_i * 7) * flicker))))
+                dr.polygon([
+                    ((cx - top_w * frac) * sx, 0),
+                    ((cx + top_w * frac) * sx, 0),
+                    ((cx + bot_w * frac) * sx, (fy + 20) * sy),
+                    ((cx - bot_w * frac) * sx, (fy + 20) * sy),
+                ], fill=(*col_b, alpha_b))
+            # Jagged eclipse ring behind figure A
+            er = (235.0 if self.is_vertical else 195.0) * sx
+            ring_a = max(0, min(255, int(round(56 * flicker))))
+            dr.ellipse((cx * sx - er, cy * sy - er, cx * sx + er, cy * sy + er), outline=(*DEVIL_PURPLE_RGB, ring_a), width=2)
+            # Creeping low-lying fog drifting across the ground plane
+            fog_shift = math.sin(local_frame * 0.03) * 44.0
+            for i in range(4):
+                fx_f = w * (0.18 + i * 0.22) + (fog_shift if i % 2 == 0 else -fog_shift)
+                fy_f = fy + 12.0 + (i % 2) * 18.0
+                dr.ellipse(
+                    ((fx_f - w * 0.26) * sx, (fy_f - 52.0) * sy, (fx_f + w * 0.26) * sx, (fy_f + 52.0) * sy),
+                    fill=(255, 255, 255, 20),
+                )
+            # Jagged ground crack / shadow shards radiating outward
+            crack_a = (*DEVIL_PURPLE_RGB, 48)
+            for pts_c in (
+                [(cx - 28, fy + 2), (cx - 110, fy + 12), (cx - 175, fy + 4)],
+                [(cx + 28, fy + 2), (cx + 128, fy + 15), (cx + 215, fy + 6)],
+                [(cx + 80, fy + 10), (cx + 115, fy + 42)],
+            ):
+                _draw_thick_round_polyline(dr, [(px * sx, py * sy) for px, py in pts_c], 1.5, crack_a)
+            # Subtle vintage horror film vertical scratch
+            if local_frame % 7 < 3:
+                s1 = ((local_frame * 173 + 91) % max(1, w - 40)) + 20
+                dr.line([(s1 * sx, 0), ((s1 + 3) * sx, dh)], fill=(255, 255, 255, 18), width=1)
 
         ov_full = ov.resize((w, h), Image.Resampling.BILINEAR)
         mote_ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         mdr = ImageDraw.Draw(mote_ov)
-        self._draw_ambient_motes(mdr, local_frame, ACCENT_RGB, count=12)
+        self._draw_ambient_motes(mdr, local_frame, DEVIL_PURPLE_RGB if clean_l == "horror" else ACCENT_RGB, count=20 if clean_l == "horror" else 12)
         self._alpha_paste_np(canvas_u8, ov_full, 0, 0)
         self._alpha_paste_np(canvas_u8, mote_ov, 0, 0)
 
@@ -4015,6 +4312,9 @@ class FastStageRenderer:
                 "pull_strings": ("cower_small", "anxious", 0.76),
                 "gossip_whisper": ("turn_away", "sad", None),
                 "door_slam": ("step_back", "shocked", None),
+                "devil_scare": ("fall_shock", "shocked", None),
+                "devil_threat": ("cower_small", "anxious", 0.82),
+                "devil_taunt": ("scared", "anxious", None),
             }
             if p0 in partner_map:
                 p_pose, p_emo, p_scale = partner_map[p0]
@@ -4120,6 +4420,8 @@ class FastStageRenderer:
             has_door_slam
             or is_punch_pair
             or has_shout_fx
+            or "devil_scare" in poses_set
+            or "devil_threat" in poses_set
             or "fall_shock" in poses_set
             or str(beat.get("prop") or "none") in ("exclamation", "lightning", "warning", "lightbulb", "key", "check")
         )
@@ -4165,7 +4467,11 @@ class FastStageRenderer:
                 camera_zoom = 1.09 - math.sin(beat_ratio * math.pi) * 0.075
             else:
                 camera_zoom = 1.01 + smooth_ratio * 0.095
-        impact_mag = max(punch_impact, door_slam_impact * 0.85, (0.25 if self.is_vertical else 0.42) if has_shout_fx else 0.0)
+        devil_scare_impact = (
+            max(0.0, 1.0 - (local_frame - 6) / 14.0) if ("devil_scare" in poses_set and 6 <= local_frame <= 20)
+            else (max(0.0, 1.0 - (local_frame - 8) / 10.0) * 0.55 if ("devil_threat" in poses_set and 8 <= local_frame <= 18) else 0.0)
+        )
+        impact_mag = max(punch_impact, door_slam_impact * 0.85, devil_scare_impact * 0.78, (0.25 if self.is_vertical else 0.42) if has_shout_fx else 0.0)
         if not self.is_vertical and impact_mag > 0.05 and camera_zoom < 1.04:
             camera_zoom = 1.04
         shake_x = math.sin(local_frame * 2.8) * impact_mag * (14.0 if self.is_vertical else 18.0) if impact_mag > 0.05 else 0.0
@@ -4460,6 +4766,9 @@ class FastStageRenderer:
             no_slide = is_first_beat or prev_fig is not None or is_hug_pair or is_kiss_pair or is_approach_pair or is_walk_punch_pair or pose == "climb_stairs"
             slide_off = 0.0 if no_slide else (1.0 - slide_p) * (56.0 if self.is_vertical else 84.0) * sdir
             fig_for_sprite = dict(fig)
+            is_devil_pose = pose in ("devil_scare", "devil_taunt", "devil_threat")
+            if not fig_for_sprite.get("accessory") and who_id == "a" and (lighting == "horror" or is_devil_pose):
+                fig_for_sprite["accessory"] = "devil"
             if not fig_for_sprite.get("gender") and beat_girl_ctx:
                 fig_for_sprite["gender"] = "girl" if who_id == "b" else "boy"
             explicit_fx = sanitize_figure_fx(fig.get("fx"))
@@ -4603,7 +4912,8 @@ class FastStageRenderer:
         self._draw_contrast_badge_onto(frame_u8, contrast_tone)
         self._draw_negation_cross_onto(frame_u8, frame_idx / float(FPS))
 
-        out_i16 = ((frame_u8.astype(np.uint16) * self.vig_fp) >> 8).astype(np.int16) + self.grain_i16
+        vig_mask = self.horror_vig_fp if lighting == "horror" else self.vig_fp
+        out_i16 = ((frame_u8.astype(np.uint16) * vig_mask) >> 8).astype(np.int16) + self.grain_i16
         out_u8 = np.clip(out_i16, 0, 255).astype(np.uint8)
         return out_u8.tobytes()
 

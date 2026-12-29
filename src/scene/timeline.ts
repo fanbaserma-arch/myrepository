@@ -89,6 +89,14 @@ export function normalizeBeatTitle(raw: string): string {
 
 export const GIRL_KEYWORD_RE = /\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b/i;
 export const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde\w*|love|liken|liket|liking\w*|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|him|someone|them|people)\s+(?:to\s+)?like|get\s+(?:her|him|someone)\s+to\s+like|want\s+(?:her|him|someone)\s+to\s+like|if\s+(?:she|someone|they)\s+likes?|whether\s+(?:she|someone|they)\s+likes?|signs?\s+(?:she|someone)\s+likes?|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|iemand\s+leuk|aardig\s+vind\w*|gek\s+op\s+(?:haar|jou|iemand)|haar\s+(?:krijgen|veroveren)|het\s+meisje\s+krijgen|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+(?:her|someone)(?:\s+over)?|get\s+(?:the\s+)?girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b/i;
+export const DARK_PSYCHOLOGY_RE = /\b(?:dark\s+psychology|dark\s+side|dark\s+triad|dark\s+empath|manipulat\w*|gaslight\w*|narcissis\w*|narcist\w*|psychopath\w*|psychopaat\w*|sociopath\w*|sociopaat\w*|machiavell\w*|mind\s+games?|machtsspel\w*|brainwash\w*|hersenspoel\w*|love\s+bomb\w*|silent\s+treatment|guilt\s+trip\w*|schuldgevoel\w*|coerc\w*|puppet\s+master|marionet\w*|pull(?:s|ed|ing)?\s+(?:their|the|your|his|her)\s+strings?|predator\w*|devil|duivel\w*|demon\w*|horror\w*|nightmare\w*|nachtmerrie\w*|monster\w*|sinister\w*|evil|kwaad\w*|giftig\w*|toxic|poison\w*|vergif\w*|valstrik\w*|terror\w*|donkere\s+psychologie|angstzaai\w*|fear\s+tactic\w*|psychological\s+warfare)\b/i;
+export const DEVIL_SCARE_RE = /\b(?:scare[sd]?|scaring|jump\s*scare\w*|terrif(?:y|ies|ied|ying)|frighten\w*|spook\w*|intimidat\w*|intimideer\w*|afschrik\w*|bang\s+mak\w*|maakt?\s+.*?\s*bang|schrik\s+aanjag\w*|angst\s+aanjag\w*|angstzaai\w*|doodschrik\w*)\b/i;
+export const DEVIL_THREAT_RE = /\b(?:threaten\w*|bedreig\w*|dreig(?:t|en|de)?|drietand|trident|pitchfork|hooivork|attack(?:s|ed|ing)?|strike\s+down|vernietig\w*|crush(?:es|ed|ing)?\s+(?:you|them|him|her))\b/i;
+export const DEVIL_TAUNT_RE = /\b(?:taunt\w*|mock(?:s|ed|ing)?|evil\s+laugh\w*|smirk\w*|uitlach\w*|bespot\w*|grijns\w*|duivels\w*\s+lach\w*|tempt(?:s|ed|ing)?|verleid\w*)\b/i;
+
+export function isDarkPsychologyText(text: string): boolean {
+  return DARK_PSYCHOLOGY_RE.test(text || '');
+}
 
 const TWO_PERSON_RE = /\b(zij|ze|haar|hij|hem|vrouw|vrouwen|man|mannen|meisje|meisjes|vriend|vriendin|vriendinnen|dame|dames|ander|anderen|mensen|iedereen|iemand|elkaar|samen|collega|baas|vreemden|gesprekspartner|luisteraar|rivaal|she|her|he|him|woman|women|girl|girls|lady|ladies|girlfriend|girlfriends|man|men|friend|friends|people|someone|somebody|anyone|everyone|everybody|they|them|their|others|other people|strangers|coworkers|colleagues|teammates|bullies|bully|critics|boss|partner|listener|conversation partner|rival|each other|other person)\b/i;
 
@@ -114,6 +122,9 @@ export const CONTRADICTED_POSITIVE_POSES = new Set<PoseName>([
   'gossip_whisper',
   'pull_strings',
   'litter_trash',
+  'devil_scare',
+  'devil_taunt',
+  'devil_threat',
 ]);
 
 function stripNegatedContrastClauses(sentence: string): string {
@@ -184,6 +195,9 @@ const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
   slump_sad: [SAD_LONELY_RE],
   brag_tall: [BRAG_EGO_RE],
   gossip_whisper: [GOSSIP_RE],
+  devil_scare: [DEVIL_SCARE_RE],
+  devil_threat: [DEVIL_THREAT_RE],
+  devil_taunt: [DEVIL_TAUNT_RE],
   walk_away: [
     /\b(loopt?\s+weg|wegloop|weglopen|vertrek\w*|verlaat|gaat\s+weg|neemt\s+afstand|afstand\s+nem\w*|walk\s+away|leaves?|leaving|walk\s+out|pull\s+away)\b/i,
   ],
@@ -977,6 +991,9 @@ function pickPartnerPose(
     return { poseB: 'fall_shock', emotionB: 'shocked' };
   }
   if (PUNCH_RE.test(sentence) || poseA === 'punch') return { poseB: 'fall_shock', emotionB: 'shocked' };
+  if (poseA === 'devil_scare') return { poseB: 'fall_shock', emotionB: 'shocked' };
+  if (poseA === 'devil_threat') return { poseB: 'cower_small', emotionB: 'anxious' };
+  if (poseA === 'devil_taunt') return { poseB: 'scared', emotionB: 'anxious' };
   if (MANIPULATE_RE.test(sentence) || poseA === 'pull_strings') return { poseB: 'cower_small', emotionB: 'anxious' };
   if (GOSSIP_RE.test(sentence) || poseA === 'gossip_whisper') return { poseB: 'turn_away', emotionB: 'sad' };
   if (PHONE_IGNORE_RE.test(sentence) && !SEND_MESSAGE_RE.test(sentence)) return { poseB: 'slump_sad', emotionB: 'sad' };
@@ -1110,6 +1127,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
   const isWidescreen = options?.format === '16:9';
   const neutralCycle = isWidescreen ? ACTION_16_9_NARRATION_CYCLE : NEUTRAL_NARRATION_CYCLE;
   const scriptHasGirl = GIRL_KEYWORD_RE.test(script) || DATING_APPROACH_RE.test(script);
+  const scriptIsDarkPsychology = isDarkPsychologyText(script);
 
   return segments.map((seg) => {
     if (seg.kind === 'card') {
@@ -1139,6 +1157,9 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const isLitter = LITTER_TRASH_RE.test(say);
     const isNoControl = NO_SELF_CONTROL_RE.test(say);
     const isManip = MANIPULATE_RE.test(say);
+    const isDevilScare = (scriptIsDarkPsychology || isDarkPsychologyText(say)) && DEVIL_SCARE_RE.test(say);
+    const isDevilThreat = (scriptIsDarkPsychology || isDarkPsychologyText(say)) && DEVIL_THREAT_RE.test(say);
+    const isDevilTaunt = (scriptIsDarkPsychology || isDarkPsychologyText(say)) && DEVIL_TAUNT_RE.test(say);
     const isSendMessage = SEND_MESSAGE_RE.test(say);
     const isSpillCoffee = SPILL_COFFEE_RE.test(say);
     const isPhoneIgnore = !isSendMessage && PHONE_IGNORE_RE.test(say);
@@ -1191,6 +1212,9 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (isNoControl || WALK_AND_PUNCH_RE.test(say)) poseA = 'walk_and_punch';
     else if (PUNCH_RE.test(say)) poseA = 'punch';
     else if (isDoorSlam) poseA = 'door_slam';
+    else if (isDevilScare) poseA = 'devil_scare';
+    else if (isDevilThreat) poseA = 'devil_threat';
+    else if (isDevilTaunt) poseA = 'devil_taunt';
     else if (isManip) poseA = 'pull_strings';
     else if (isGossip) poseA = 'gossip_whisper';
     else if (isSendMessage) poseA = 'scroll_phone';
@@ -1242,13 +1266,14 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       OTHER_PERSON_RETREAT_RE.test(say) ||
       OTHER_PERSON_WARM_RE.test(say) ||
       OTHER_PERSON_TALKING_RE.test(say);
-    if (bIsActingAlone && !isSpillCoffee && !isMask && !isNoControl && !PUNCH_RE.test(say) && !isDoorSlam) {
+    const isDevilAction = isDevilScare || isDevilThreat || isDevilTaunt;
+    if (bIsActingAlone && !isSpillCoffee && !isMask && !isNoControl && !PUNCH_RE.test(say) && !isDoorSlam && !isDevilAction) {
       poseA = OTHER_PERSON_TALKING_RE.test(say)
         ? 'listen'
         : OTHER_PERSON_RETREAT_RE.test(say)
           ? 'explain'
           : 'lean_in';
-    } else if (speechCue?.who === 'b' && !isMask && !isSpillCoffee && !isNoControl && !PUNCH_RE.test(say) && !isDoorSlam) {
+    } else if (speechCue?.who === 'b' && !isMask && !isSpillCoffee && !isNoControl && !PUNCH_RE.test(say) && !isDoorSlam && !isDevilAction) {
       poseA = speechCue.kind === 'thought' ? 'lean_in' : 'listen';
     }
     if (poseA === 'idle') {
@@ -1287,8 +1312,8 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (isDisgusted) emotionA = 'disgusted';
     else if (isRelaxedUncross) emotionA = 'relaxed';
     else if (isNegatedRetreat || isNegatedWalkAway || isNegatedShout) emotionA = 'confident';
-    else if (isAngryGroup || poseA === 'shout') emotionA = 'angry';
-    else if (isLitter || isBrag || isManip) emotionA = 'arrogant';
+    else if (isAngryGroup || poseA === 'shout' || isDevilScare || isDevilThreat) emotionA = 'angry';
+    else if (isLitter || isBrag || isManip || isDevilTaunt) emotionA = 'arrogant';
     else if (isMask || poseA === 'facepalm') emotionA = 'ashamed';
     else if (isOverthink) emotionA = 'overwhelmed';
     else if (isPeoplePlease) emotionA = 'anxious';
@@ -1537,6 +1562,16 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       lighting = 'spotlight';
     }
 
+    const beatIsDark = scriptIsDarkPsychology || isDarkPsychologyText(say) || isDevilScare || isDevilThreat || isDevilTaunt;
+    if (beatIsDark) {
+      lighting = 'horror';
+      for (const fobj of figures) {
+        if (fobj.who === 'a' && !fobj.accessory) {
+          fobj.accessory = 'devil';
+        }
+      }
+    }
+
     const hasCue = /\b(maar|eigenlijk|realiteit|waarheid|oplossing|geheim|actie|leiding|stilte|vuist|deur|stop|grens|but|truth|secret|lead|power|trick|argue|listen|question|calm|win)\b/i.test(say);
     const wantsTitle = isFirst || isLast || (consecutiveTitles < 2 && (hasCue || idx % 2 === 0));
     const title = wantsTitle ? extractTitleFromSentence(say, prop, emotionA) : '';
@@ -1739,7 +1774,18 @@ export function alignBeatChoreographyToSentence(
 
   let nextProp = beat.prop;
   let nextLighting = beat.lighting;
+  const isHorrorOrDevil =
+    beat.lighting === 'horror' ||
+    isDarkPsychologyText(say) ||
+    figs.some(
+      (f) =>
+        f.accessory === 'devil' ||
+        f.pose === 'devil_scare' ||
+        f.pose === 'devil_taunt' ||
+        f.pose === 'devil_threat'
+    );
   const isPositiveWarm =
+    !isHorrorOrDevil &&
     POSITIVE_WARMTH_RE.test(say) &&
     (!EXPLICIT_RETREAT_RE.test(say) || NEGATED_RETREAT_RE.test(say) || NEGATED_WALK_AWAY_RE.test(say));
 
@@ -1876,7 +1922,7 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
       if (cleanFx) {
         figOut.fx = cleanFx;
       }
-      if (f.accessory === 'yellow_scarf' || f.accessory === 'plain') {
+      if (f.accessory === 'yellow_scarf' || f.accessory === 'plain' || f.accessory === 'devil') {
         figOut.accessory = f.accessory as CharacterAccessory;
       }
       return figOut;

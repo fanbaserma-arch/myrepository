@@ -69,6 +69,11 @@ export function defaultEmotionForPose(pose: PoseName): BeatEmotion {
       return 'arrogant';
     case 'gossip_whisper':
       return 'curious';
+    case 'devil_scare':
+    case 'devil_threat':
+      return 'angry';
+    case 'devil_taunt':
+      return 'arrogant';
     case 'scared':
       return 'anxious';
     case 'smile':
@@ -136,6 +141,12 @@ export function defaultHandsForPose(pose: PoseName): { leftHand: HandShape; righ
       return { leftHand: 'fist', rightHand: 'fist' };
     case 'gossip_whisper':
       return { leftHand: 'neutral', rightHand: 'open' };
+    case 'devil_scare':
+      return { leftHand: 'open', rightHand: 'fist' };
+    case 'devil_taunt':
+      return { leftHand: 'neutral', rightHand: 'fist' };
+    case 'devil_threat':
+      return { leftHand: 'fist', rightHand: 'fist' };
     case 'smile':
       return { leftHand: 'open', rightHand: 'open' };
     case 'scared':
@@ -1130,6 +1141,67 @@ function computeBasePoseGeometry(
         forceTalking: true,
       };
     }
+    case 'devil_scare': {
+      // Sudden menacing jump-scare lunge forward with wide arms & trembling thrust
+      const lungeT = easeOut(Math.min(1, beatFrame / 9));
+      const tremor = Math.sin(beatFrame * 0.92) * 3.0 * lungeT;
+      return {
+        torsoRotate: lerp(0, 17, lungeT) + tremor * 0.3,
+        torsoDx: lerp(0, 22, lungeT) + tremor * 0.5,
+        torsoDy: lerp(0, 6, lungeT) + Math.abs(tremor) * 0.3,
+        headDx: lerp(0, 18, lungeT) + tremor * 0.6,
+        headDy: lerp(0, -10, lungeT),
+        headRotate: lerp(0, 9, lungeT) + tremor * 0.5,
+        eyeOffsetX: 6.5,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -44, -11], lungeT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 42, -11], lungeT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -58, -228 + tremor, -78, -264 - tremor], lungeT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 66, -182 + tremor * 0.5, 96, -196 + tremor], lungeT),
+        leftHand: 'open',
+        rightHand: 'fist',
+        forceTalking: true,
+      };
+    }
+    case 'devil_taunt': {
+      // Cocky leaning-back evil chuckle holding trident high & swaying menacingly
+      const laugh = Math.sin(beatFrame * 0.45) * 4.2;
+      const swayT = Math.sin(beatFrame * 0.18) * 3.0;
+      return {
+        torsoRotate: lerp(0, -6.5, actionT) + swayT * 0.4,
+        torsoDx: lerp(0, -4, actionT),
+        torsoDy: Math.abs(laugh) * 0.6,
+        headDx: lerp(0, -2, actionT),
+        headDy: laugh * 0.85,
+        headRotate: lerp(0, -5, actionT) + swayT * 0.6,
+        eyeOffsetX: 5.5,
+        leftLeg: [-15, -114, -26, -11],
+        rightLeg: [15, -114, 28, -11],
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -52, -160, -26, -132], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 54, -166 + laugh * 0.4, 72, -158 + laugh * 0.5], actionT),
+        leftHand: 'neutral',
+        rightHand: 'fist',
+      };
+    }
+    case 'devil_threat': {
+      // Aggressive intimidation jab forward thrusting the pitchfork toward the victim
+      const phase = (beatFrame % 36) / 36;
+      const jab = phase < 0.28 ? easeOut(phase / 0.28) : 1 - easeOut((phase - 0.28) / 0.72) * 0.55;
+      return {
+        torsoRotate: lerp(4, 18, jab),
+        torsoDx: lerp(2, 18, jab),
+        torsoDy: lerp(0, 8, jab),
+        headDx: lerp(2, 12, jab),
+        headDy: lerp(0, 4, jab),
+        headRotate: lerp(2, 8, jab),
+        eyeOffsetX: 7.0,
+        leftLeg: [-15, -114, -38, -11],
+        rightLeg: [15, -114, 42, -11],
+        leftArm: [-22, -196, -48, -172, -62, -136],
+        rightArm: [22, -196, lerp(44, 78, jab), lerp(-162, -174, jab), lerp(66, 114, jab), lerp(-154, -182, jab)],
+        leftHand: 'fist',
+        rightHand: 'fist',
+      };
+    }
     case 'idle':
     default: {
       const sway = Math.sin(beatFrame * 0.08) * 1.8;
@@ -1188,7 +1260,10 @@ export function poseShouldMirrorOnRight(pose: PoseName): boolean {
     pose === 'smile' ||
     pose === 'walk_fast' ||
     pose === 'sit_throne' ||
-    pose === 'wear_crown'
+    pose === 'wear_crown' ||
+    pose === 'devil_scare' ||
+    pose === 'devil_taunt' ||
+    pose === 'devil_threat'
   );
 }
 

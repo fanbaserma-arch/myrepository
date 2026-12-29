@@ -16,17 +16,17 @@ import {
 } from './thumbnailGenerator';
 
 test('catalog exposes maximized poses, symbols, lightings, thumbnail styles, and calm/suspense music moods', () => {
-  assert.equal(ALLOWED_POSES.length, 48, `expected 48 poses, got ${ALLOWED_POSES.length}`);
+  assert.equal(ALLOWED_POSES.length, 51, `expected 51 poses, got ${ALLOWED_POSES.length}`);
   assert.equal(ALLOWED_EMOTIONS.length, 15, `expected 15 emotions, got ${ALLOWED_EMOTIONS.length}`);
   assert.equal(ALLOWED_CAMERAS.length, 5, `expected 5 cameras, got ${ALLOWED_CAMERAS.length}`);
   assert.equal(ALLOWED_FIGURE_FX.length, 11, `expected 11 figure FX, got ${ALLOWED_FIGURE_FX.length}`);
   assert.equal(ALLOWED_PROPS.filter((p) => p !== 'none').length, 37, 'expected 37 visible symbols');
-  assert.equal(ALLOWED_LIGHTINGS.length, 6, `expected 6 lightings, got ${ALLOWED_LIGHTINGS.length}`);
+  assert.equal(ALLOWED_LIGHTINGS.length, 7, `expected 7 lightings, got ${ALLOWED_LIGHTINGS.length}`);
   assert.equal(THUMBNAIL_VARIANTS.length, 10, `expected 10 thumbnail styles, got ${THUMBNAIL_VARIANTS.length}`);
   assert.deepEqual(
     THUMBNAIL_ACCENTS.map((a) => a.hex.toUpperCase()),
-    ['#F4E34A', '#FFFFFF'],
-    'thumbnail accents must stay strictly yellow/white',
+    ['#F4E34A', '#A855F7', '#FFFFFF'],
+    'thumbnail accents include yellow, purple (devil/horror), and white',
   );
   assert.ok(MUSIC_MOOD_OPTIONS.filter((m) => m.id !== 'auto' && m.id !== 'none').length >= 8);
 });

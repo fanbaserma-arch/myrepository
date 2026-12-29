@@ -62,13 +62,13 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(len(g["leftArm"]), 6)
             self.assertIn(scene_renderer.sanitize_emotion(None, pose), scene_renderer.ALLOWED_EMOTIONS)
 
-        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 45)
+        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 48)
         self.assertEqual(len(scene_renderer.ALLOWED_EMOTIONS), 15)
         self.assertEqual(len(scene_renderer.ALLOWED_CAMERAS), 5)
         self.assertEqual(len(scene_renderer.ALLOWED_FIGURE_FX), 11)
         self.assertEqual(len(scene_renderer.ALLOWED_SCENIC_ACTIONS), 8)
         self.assertEqual(len(scene_renderer.ALLOWED_PROPS), 38)
-        self.assertEqual(len(scene_renderer.ALLOWED_LIGHTINGS), 6)
+        self.assertEqual(len(scene_renderer.ALLOWED_LIGHTINGS), 7)
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("punch"))
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("walk_and_punch"))
         self.assertTrue(scene_renderer.pose_should_mirror_on_right("door_slam"))
@@ -85,6 +85,7 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(scene_renderer.sanitize_prop("subscribe"), "subscribe")
         self.assertEqual(scene_renderer.sanitize_prop("bogus"), "none")
         self.assertEqual(scene_renderer.sanitize_lighting("spotlight"), "spotlight")
+        self.assertEqual(scene_renderer.sanitize_lighting("horror"), "horror")
         self.assertEqual(scene_renderer.sanitize_lighting("bogus"), "default")
 
         lines = scene_renderer.wrap_title_lines("DIT IS EEN TESTTITEL", 13)
@@ -2066,6 +2067,78 @@ class WorkerLogicTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "edge-tts mislukt bij beat 1"):
                     asyncio.run(worker._tts_batch_async(jobs, concurrency=1, request_delay_sec=0.0))
+
+    def test_horror_lighting_and_devil_accessory_sanitize_and_render(self) -> None:
+        raw = [
+            {
+                "say": "Dark psychology exposes how manipulation works.",
+                "title": "DARK PSYCHOLOGY",
+                "lighting": "horror",
+                "figures": [
+                    {"who": "a", "pose": "explain", "at": "left", "emotion": "confident", "accessory": "devil"},
+                    {"who": "b", "pose": "step_back", "at": "right", "emotion": "scared"},
+                ],
+            }
+        ]
+        cleaned = worker.sanitize_beats(raw)
+        self.assertEqual(cleaned[0]["lighting"], "horror")
+        self.assertEqual(cleaned[0]["figures"][0]["accessory"], "devil")
+
+        import importlib.util
+        if importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None:
+            normal_beat = [
+                {
+                    "say": "Speak calmly and listen carefully.",
+                    "title": "SPEAK CALMLY",
+                    "lighting": "default",
+                    "figures": [
+                        {"who": "a", "pose": "explain", "at": "left", "emotion": "confident"},
+                        {"who": "b", "pose": "step_back", "at": "right", "emotion": "scared"},
+                    ],
+                }
+            ]
+            r_horror = scene_renderer.FastStageRenderer("9:16", cleaned, [2.0])
+            r_normal = scene_renderer.FastStageRenderer("9:16", normal_beat, [2.0])
+            f_horror = r_horror.render_frame_rgb_bytes(18)
+            f_normal = r_normal.render_frame_rgb_bytes(18)
+            self.assertNotEqual(f_horror, f_normal)
+            # Also confirm auto-devil fallback when lighting=horror and accessory omitted
+            auto_beat = [
+                {
+                    "say": "Hidden manipulation.",
+                    "lighting": "horror",
+                    "figures": [{"who": "a", "pose": "idle", "at": "center", "emotion": "angry"}],
+                }
+            ]
+            r_auto = scene_renderer.FastStageRenderer("9:16", auto_beat, [2.0])
+            f_auto = r_auto.render_frame_rgb_bytes(10)
+            self.assertGreater(len(f_auto), 0)
+            # Confirm overhead camera and all 3 devilish action poses render cleanly
+            for d_pose in ("devil_scare", "devil_taunt", "devil_threat"):
+                dp_beat = [
+                    {
+                        "say": f"Devil action {d_pose}.",
+                        "lighting": "horror",
+                        "figures": [{"who": "a", "pose": d_pose, "at": "left", "accessory": "devil"}],
+                    }
+                ]
+                dp_clean = worker.sanitize_beats(dp_beat)
+                self.assertEqual(dp_clean[0]["figures"][0]["pose"], d_pose)
+                r_dp = scene_renderer.FastStageRenderer("9:16", dp_clean, [2.0])
+                f_dp = r_dp.render_frame_rgb_bytes(12)
+                self.assertGreater(len(f_dp), 0)
+
+            oh_beat = [
+                {
+                    "say": "He watches from above.",
+                    "lighting": "horror",
+                    "camera": "overhead",
+                    "figures": [{"who": "a", "pose": "idle", "at": "center", "accessory": "devil"}],
+                }
+            ]
+            r_oh = scene_renderer.FastStageRenderer("9:16", oh_beat, [2.0])
+            f_oh = r_oh.render_frame_rgb_bytes(12)
+            self.assertGreater(len(f_oh), 0)
 
 
 if __name__ == "__main__":

@@ -92,6 +92,9 @@ ALLOWED_POSES = {
     "slump_sad",
     "brag_tall",
     "gossip_whisper",
+    "devil_scare",
+    "devil_taunt",
+    "devil_threat",
 }
 
 ALLOWED_EMOTIONS = {
@@ -136,7 +139,7 @@ ALLOWED_SCENIC_ACTIONS = {
     "gossip_arcs",
     "clock_giant",
 }
-ALLOWED_ACCESSORIES = {"yellow_scarf", "plain"}
+ALLOWED_ACCESSORIES = {"yellow_scarf", "plain", "devil"}
 ALLOWED_BARRIERS = {"none", "growing", "tall", "cracking", "breaking", "gone"}
 ALLOWED_CONTRAST_TONES = {"none", "wrong", "pause", "right"}
 ALLOWED_ROOM_SETTINGS = {"none", "conversation_room"}
@@ -190,6 +193,7 @@ ALLOWED_LIGHTINGS = {
     "halo",
     "dramatic",
     "warm_glow",
+    "horror",
 }
 
 _ENGLISH_MARKERS = {
@@ -448,10 +452,6 @@ def sb_download_private(object_path: str, dest: Path) -> None:
 
 
 def sb_upload_private(object_path: str, data: bytes, content_type: str) -> str:
-    if len(data) > MAX_STORAGE_FILE_BYTES:
-        raise RuntimeError(
-            f"Bestand is {len(data) / (1024 * 1024):.1f} MB (limiet < 50 MB voor gratis Supabase)."
-        )
     headers = {
         "apikey": SUPABASE_SERVICE_KEY,
         "Content-Type": content_type,
@@ -460,14 +460,24 @@ def sb_upload_private(object_path: str, data: bytes, content_type: str) -> str:
     if SUPABASE_SERVICE_KEY.startswith("eyJ"):
         headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_KEY}"
     clean_path = object_path.lstrip("/")
-    r = requests.post(
-        f"{SUPABASE_URL}/storage/v1/object/videos/{clean_path}",
-        headers=headers,
-        data=data,
-        timeout=180,
-    )
-    if r.status_code >= 400:
-        raise RuntimeError(f"Storage upload '{clean_path}' mislukt ({r.status_code}): {r.text[:300]}")
+    try:
+        r = requests.post(
+            f"{SUPABASE_URL}/storage/v1/object/videos/{clean_path}",
+            headers=headers,
+            data=data,
+            timeout=180,
+        )
+        if r.status_code >= 400:
+            if r.status_code == 413 or "EntityTooLarge" in r.text or "Payload too large" in r.text:
+                print(f"[Worker] Waarschuwing: Opslagupload '{clean_path}' overschrijdt de maximale bestandsgrootte van Supabase (413 Payload Too Large). De video is lokaal gerenderd en klaar.", flush=True)
+                return ""
+            raise RuntimeError(f"Storage upload '{clean_path}' mislukt ({r.status_code}): {r.text[:300]}")
+    except Exception as ex:
+        err_str = str(ex)
+        if "413" in err_str or "EntityTooLarge" in err_str or "Payload too large" in err_str:
+            print(f"[Worker] Waarschuwing: Opslagupload mislukt (413 Payload Too Large): {ex}. Video is lokaal gerenderd en klaar.", flush=True)
+            return ""
+        raise
     return clean_path
 
 

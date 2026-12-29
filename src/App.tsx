@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { createStudioClient, loadSupabaseConfig, SupabaseConfig } from '@/lib/supabase';
 import {
@@ -42,6 +42,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronDown,
   ChevronRight,
   Clapperboard,
   Copy,
@@ -145,10 +146,33 @@ export default function App() {
   const [showCheckEdgeCode, setShowCheckEdgeCode] = useState(false);
   const [copiedScopes, setCopiedScopes] = useState(false);
   const [copiedRedirect, setCopiedRedirect] = useState(false);
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const navMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
+    setNavMenuOpen(false);
   }, [selectedId]);
+
+  useEffect(() => {
+    if (!navMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (navMenuRef.current && !navMenuRef.current.contains(e.target as Node)) {
+        setNavMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setNavMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [navMenuOpen]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -577,122 +601,117 @@ finally:
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-6xl mx-auto px-4 md:h-14 flex flex-col md:flex-row md:items-center md:justify-between md:gap-8">
-          <div className="h-12 md:h-auto flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSelectedChannel(null)}
-                aria-label="Terug naar kanalen"
-                title="Terug naar kanalen"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedId(null)}
-                className="flex items-center gap-2 font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-              >
-                <Clapperboard className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
-                <span>AI-seriestudio</span>
-              </button>
-            </div>
-
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => {
-                if (localGuestMode) {
-                  setLocalGuestMode(false);
-                  setSelectedId(null);
-                } else if (supabase) {
-                  supabase.auth.signOut();
-                }
-              }}
-              className="md:hidden min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              onClick={() => setSelectedChannel(null)}
+              aria-label="Terug naar kanalen"
+              title="Terug naar kanalen"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>{localGuestMode ? 'Inloggen' : 'Uitloggen'}</span>
+              <ArrowLeft className="h-4 w-4" />
             </button>
-          </div>
-
-          <nav
-            aria-label="Hoofdnavigatie"
-            className="flex items-center justify-between md:justify-center gap-1.5 sm:gap-5 md:gap-6 border-t border-slate-100 dark:border-slate-800/80 md:border-t-0 overflow-x-auto"
-          >
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                selectedId === null
-                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              className="flex items-center gap-2 font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
             >
-              Video’s
+              <Clapperboard className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
+              <span>AI-seriestudio</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setSelectedId('concepts')}
-              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                selectedId === 'concepts'
-                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Concepten
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedId('new')}
-              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                selectedId === 'new'
-                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Nieuwe video
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedId('autopilot')}
-              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                selectedId === 'autopilot'
-                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Autopilot
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedId('post')}
-              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1 ${
-                selectedId === 'post'
-                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Send className="hidden sm:block h-3.5 w-3.5 shrink-0" />
-              <span>Video posten</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedId('setup')}
-              className={`min-h-[40px] px-0.5 text-[11px] sm:text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors inline-flex items-center gap-1 ${
-                selectedId === 'setup'
-                  ? 'border-slate-900 dark:border-[#F4E34A] text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {selectedId === 'setup' ? (
-                <FolderOpen className="hidden sm:block h-4 w-4 shrink-0" />
-              ) : (
-                <Folder className="hidden sm:block h-4 w-4 shrink-0" />
-              )}
-              <span>Setup</span>
-            </button>
-          </nav>
+
+            <div className="relative shrink-0" ref={navMenuRef}>
+              {(() => {
+                const navOptions: Array<{
+                  id: string | null;
+                  label: string;
+                  hint: string;
+                  icon: typeof Film;
+                }> = [
+                  { id: null, label: 'Video’s', hint: 'Overzicht & renderstatus', icon: Film },
+                  { id: 'concepts', label: 'Concepten', hint: 'Opgeslagen scripts & drafts', icon: FileText },
+                  { id: 'new', label: 'Nieuwe video', hint: 'Script schrijven of virale Short', icon: Plus },
+                  { id: 'autopilot', label: 'Autopilot', hint: 'Analyse, genereren & plannen', icon: Rocket },
+                  { id: 'post', label: 'Video posten', hint: 'Uploaden & publiceren', icon: Send },
+                  { id: 'setup', label: 'Setup', hint: 'Koppelingen & instellingen', icon: Folder },
+                ];
+                const activeNav = navOptions.find((opt) => opt.id === selectedId);
+                const triggerLabel = activeNav?.label ?? 'Menu';
+
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setNavMenuOpen((open) => !open)}
+                      aria-haspopup="menu"
+                      aria-expanded={navMenuOpen}
+                      aria-label="Navigatiemap openen"
+                      data-testid="nav-folder-button"
+                      className={`min-h-[38px] rounded-xl border px-3 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
+                        navMenuOpen
+                          ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {navMenuOpen ? (
+                        <FolderOpen className="h-4 w-4 shrink-0" />
+                      ) : (
+                        <Folder className="h-4 w-4 shrink-0" />
+                      )}
+                      <span>{triggerLabel}</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform ${navMenuOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+
+                    {navMenuOpen && (
+                      <nav
+                        aria-label="Hoofdnavigatie"
+                        role="menu"
+                        className="fixed left-4 right-4 top-[60px] sm:absolute sm:left-0 sm:right-auto sm:top-[calc(100%+8px)] sm:w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1.5 z-50"
+                      >
+                        {navOptions.map((opt) => {
+                          const isActive = selectedId === opt.id;
+                          const Icon = isActive && opt.id === 'setup' ? FolderOpen : opt.icon;
+                          return (
+                            <button
+                              key={opt.id ?? 'videos'}
+                              type="button"
+                              role="menuitem"
+                              aria-current={isActive ? 'page' : undefined}
+                              onClick={() => {
+                                setSelectedId(opt.id);
+                                setNavMenuOpen(false);
+                              }}
+                              className={`w-full px-3 py-2.5 flex items-center gap-3 text-left transition-colors ${
+                                isActive
+                                  ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                                  : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <Icon className={`h-4 w-4 shrink-0 ${isActive ? '' : 'text-slate-500 dark:text-slate-400'}`} />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold leading-tight">{opt.label}</span>
+                                <span
+                                  className={`block text-[11px] leading-tight mt-0.5 ${
+                                    isActive ? 'text-white/80 dark:text-[#07080c]/75' : 'text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {opt.hint}
+                                </span>
+                              </span>
+                              {isActive && <Check className="h-4 w-4 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </nav>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          </div>
 
           <button
             type="button"
@@ -704,10 +723,10 @@ finally:
                 supabase.auth.signOut();
               }
             }}
-            className="hidden md:inline-flex min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 sm:px-3 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span>{localGuestMode ? 'Inloggen' : 'Uitloggen'}</span>
+            <span className="hidden sm:inline">{localGuestMode ? 'Inloggen' : 'Uitloggen'}</span>
           </button>
         </div>
       </header>

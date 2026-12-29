@@ -9,6 +9,7 @@ import { THUMBNAIL_ACCENTS } from './thumbnailGenerator';
 import {
   alignBeatChoreographyToSentence,
   buildSceneTimeline,
+  isDarkPsychologyText,
   sanitizeBeats,
   splitScriptToBeats,
   writeGrammaticalSceneHeadline,
@@ -16,12 +17,12 @@ import {
 import { repairBeatsForQualityGate } from './exportQualityGate';
 import { ALLOWED_POSES, ALLOWED_SCENIC_ACTIONS, Beat } from './types';
 
-const ALLOWED_HEX = new Set(['#F4E34A', '#FFFFFF', '#07080C', '#181818', '#262626', '#000000']);
+const ALLOWED_HEX = new Set(['#F4E34A', '#FFFFFF', '#07080C', '#181818', '#262626', '#000000', '#A855F7']);
 
 test('Strict 3-color palette enforced in TypeScript renderers and thumbnail accents', () => {
   assert.deepEqual(
     THUMBNAIL_ACCENTS.map((a) => a.hex.toUpperCase()),
-    ['#F4E34A', '#FFFFFF'],
+    ['#F4E34A', '#A855F7', '#FFFFFF'],
   );
 
   for (const rel of ['src/scene/canvasRenderer.ts', 'src/scene/thumbnailGenerator.ts']) {
@@ -33,13 +34,13 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
     const rgbMatches = [...src.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)];
     const forbiddenRgb = rgbMatches
       .map((m) => `${m[1]},${m[2]},${m[3]}`)
-      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '24,24,24', '38,38,38', '0,0,0'].includes(rgb));
+      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '24,24,24', '38,38,38', '0,0,0', '168,85,247'].includes(rgb));
     assert.deepEqual(forbiddenRgb, [], `Forbidden RGB colors in ${rel}: ${forbiddenRgb.join(', ')}`);
   }
 });
 
 test('All poses produce valid finite limb geometry and sit_think starts seated', () => {
-  assert.equal(ALLOWED_POSES.length, 48);
+  assert.equal(ALLOWED_POSES.length, 51);
   assert.ok(!(ALLOWED_POSES as readonly string[]).includes('nod'));
   assert.ok((ALLOWED_POSES as readonly string[]).includes('smile'));
   assert.ok((ALLOWED_POSES as readonly string[]).includes('scared'));
@@ -681,5 +682,38 @@ test('16:9 videos have stronger kinetic pose motion, horizontal travel, and wide
   assert.ok(beats16.some((b) => b.figures.some((f) => ['walk_toward', 'point', 'lean_in', 'explain', 'celebrate', 'hands_up'].includes(f.pose))));
 });
 
+test('Dark psychology scripts automatically enable horror lighting and devil figure A', () => {
+  assert.equal(isDarkPsychologyText('Dark psychology: how narcissists manipulate you'), true);
+  assert.equal(isDarkPsychologyText('Donkere psychologie en manipulatie'), true);
+  assert.equal(isDarkPsychologyText('How to stay calm and speak clearly in English'), false);
 
+  const darkBeats = splitScriptToBeats('Dark psychology exposes how a manipulator scares your mind. They threaten you when you pull away.');
+  assert.ok(darkBeats.length >= 2);
+  for (const b of darkBeats) {
+    assert.equal(b.lighting, 'horror');
+    assert.equal(b.figures[0]?.accessory, 'devil');
+  }
+  assert.equal(darkBeats[0]?.figures[0]?.pose, 'devil_scare');
+  assert.equal(darkBeats[0]?.figures[1]?.pose, 'fall_shock');
+  assert.equal(darkBeats[1]?.figures[0]?.pose, 'devil_threat');
 
+  const tauntBeats = splitScriptToBeats('Dark psychology: how a narcissist taunts you with a cold smirk.');
+  assert.equal(tauntBeats[0]?.figures[0]?.pose, 'devil_taunt');
+
+  const calmBeats = splitScriptToBeats('Speak calmly and listen carefully to your partner.');
+  assert.ok(calmBeats.every((b) => b.lighting !== 'horror' && b.figures[0]?.accessory !== 'devil'));
+
+  const sanitized = sanitizeBeats([
+    {
+      say: 'He smiles while hiding the trap.',
+      lighting: 'horror',
+      figures: [
+        { who: 'a', pose: 'devil_scare', at: 'left', accessory: 'devil' },
+        { who: 'b', pose: 'fall_shock', at: 'right', emotion: 'shocked' },
+      ],
+    },
+  ]);
+  assert.equal(sanitized[0]?.lighting, 'horror');
+  assert.equal(sanitized[0]?.figures[0]?.accessory, 'devil');
+  assert.equal(sanitized[0]?.figures[0]?.pose, 'devil_scare');
+});

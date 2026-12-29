@@ -2334,6 +2334,20 @@ export default function VideoEditor({
                                 <option value="girl">Meisje</option>
                                 <option value="neutral">Neutraal</option>
                               </select>
+                              <select
+                                disabled={isWorkerActive}
+                                value={fig.accessory ?? (b.lighting === 'horror' && isA ? 'devil' : 'plain')}
+                                onChange={(e) => {
+                                  const nextAcc = e.target.value as 'plain' | 'devil' | 'yellow_scarf';
+                                  updateFigure(idx, figIdx, { accessory: nextAcc === 'plain' ? 'plain' : nextAcc });
+                                }}
+                                aria-label={`Stijl poppetje ${fig.who}`}
+                                className="w-36 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs disabled:opacity-60"
+                              >
+                                <option value="plain">Standaard</option>
+                                <option value="devil">Duivel (hoorns &amp; staart)</option>
+                                <option value="yellow_scarf">Gele sjaal</option>
+                              </select>
                             </div>
                           </div>
                         );

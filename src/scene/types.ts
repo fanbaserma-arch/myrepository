@@ -47,6 +47,9 @@ export const ALLOWED_POSES = [
   'walk_fast',
   'sit_throne',
   'wear_crown',
+  'devil_scare',
+  'devil_taunt',
+  'devil_threat',
 ] as const;
 
 export const ALLOWED_EMOTIONS = [
@@ -150,6 +153,7 @@ export const ALLOWED_LIGHTINGS = [
   'halo',
   'dramatic',
   'warm_glow',
+  'horror',
 ] as const;
 
 export type PoseName = (typeof ALLOWED_POSES)[number];
@@ -160,7 +164,7 @@ export type BeatCamera = (typeof ALLOWED_CAMERAS)[number];
 export type FigureFx = (typeof ALLOWED_FIGURE_FX)[number];
 export type ScenicAction = (typeof ALLOWED_SCENIC_ACTIONS)[number];
 export type SpeechBubbleStyle = 'normal' | 'shout' | 'question' | 'check' | 'thought';
-export type CharacterAccessory = 'yellow_scarf' | 'plain';
+export type CharacterAccessory = 'yellow_scarf' | 'plain' | 'devil';
 export type FigureGender = 'neutral' | 'girl' | 'boy';
 export type BarrierState = 'none' | 'growing' | 'tall' | 'cracking' | 'breaking' | 'gone';
 export type ContrastTone = 'none' | 'wrong' | 'pause' | 'right';
@@ -408,6 +412,9 @@ export const POSE_LABELS: Record<PoseName, string> = {
   slump_sad: 'Ineengezakt / verdrietig',
   brag_tall: 'Opscheppen / hoogmoedig',
   gossip_whisper: 'Achter rug om roddelen',
+  devil_scare: 'Duivel: afschrikken',
+  devil_taunt: 'Duivel: uitlachen / spotten',
+  devil_threat: 'Duivel: bedreigen met drietand',
 };
 
 export const EMOTION_LABELS: Record<BeatEmotion, string> = {
@@ -479,6 +486,7 @@ export const LIGHTING_LABELS: Record<SceneLighting, string> = {
   halo: 'Stralende halo',
   dramatic: 'Dramatisch contrast',
   warm_glow: 'Warme sfeer',
+  horror: 'Horror / Dark Psychology',
 };
 
 export const PROP_LABELS: Record<BeatProp, string> = {
