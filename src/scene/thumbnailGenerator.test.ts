@@ -16,7 +16,7 @@ import {
 } from './thumbnailGenerator';
 
 test('catalog exposes maximized poses, symbols, lightings, thumbnail styles, and calm/suspense music moods', () => {
-  assert.equal(ALLOWED_POSES.length, 45, `expected 45 poses, got ${ALLOWED_POSES.length}`);
+  assert.equal(ALLOWED_POSES.length, 48, `expected 48 poses, got ${ALLOWED_POSES.length}`);
   assert.equal(ALLOWED_EMOTIONS.length, 15, `expected 15 emotions, got ${ALLOWED_EMOTIONS.length}`);
   assert.equal(ALLOWED_CAMERAS.length, 5, `expected 5 cameras, got ${ALLOWED_CAMERAS.length}`);
   assert.equal(ALLOWED_FIGURE_FX.length, 11, `expected 11 figure FX, got ${ALLOWED_FIGURE_FX.length}`);

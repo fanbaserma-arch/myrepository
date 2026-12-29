@@ -33,8 +33,10 @@ import {
 import youtubeAnalysisEdgeCode from '../supabase/functions/youtube-analysis/index.ts?raw';
 import checkPublishEdgeCode from '../supabase/functions/check-publish-connections/index.ts?raw';
 import AutopilotDashboard from '@/components/AutopilotDashboard';
+import ChannelPicker, { ChannelId } from '@/components/ChannelPicker';
 import LoginScreen from '@/components/LoginScreen';
 import PostVideoTab from '@/components/PostVideoTab';
+import UntoldReignView from '@/components/UntoldReignView';
 import VideoEditor from '@/components/VideoEditor';
 import {
   AlertTriangle,
@@ -105,6 +107,7 @@ function mapSupabaseSnapshotRows(rows: Record<string, unknown>[]): YoutubeShortM
 }
 
 export default function App() {
+  const [selectedChannel, setSelectedChannel] = useState<ChannelId | null>(null);
   const [config, setConfig] = useState<SupabaseConfig>(loadSupabaseConfig);
   const supabase = useMemo(() => createStudioClient(config), [config]);
 
@@ -529,6 +532,26 @@ finally:
       ? videos.find((v) => v.id === selectedId) ?? null
       : null;
 
+  if (selectedChannel === null) {
+    return (
+      <ChannelPicker
+        dark={dark}
+        onToggleDark={() => setDark((d) => !d)}
+        onSelectChannel={setSelectedChannel}
+      />
+    );
+  }
+
+  if (selectedChannel === 'Untold_Reign') {
+    return (
+      <UntoldReignView
+        dark={dark}
+        onToggleDark={() => setDark((d) => !d)}
+        onBackToChannels={() => setSelectedChannel(null)}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center text-sm text-slate-500">
@@ -556,14 +579,25 @@ finally:
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-6xl mx-auto px-4 md:h-14 flex flex-col md:flex-row md:items-center md:justify-between md:gap-8">
           <div className="h-12 md:h-auto flex items-center justify-between gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSelectedId(null)}
-              className="flex items-center gap-2 font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-            >
-              <Clapperboard className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
-              <span>AI-seriestudio</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedChannel(null)}
+                aria-label="Terug naar kanalen"
+                title="Terug naar kanalen"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                className="flex items-center gap-2 font-bold text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+              >
+                <Clapperboard className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
+                <span>AI-seriestudio</span>
+              </button>
+            </div>
 
             <button
               type="button"

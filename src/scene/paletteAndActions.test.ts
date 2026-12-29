@@ -39,11 +39,11 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
 });
 
 test('All poses produce valid finite limb geometry and sit_think starts seated', () => {
-  assert.equal(ALLOWED_POSES.length, 45);
+  assert.equal(ALLOWED_POSES.length, 48);
   assert.ok(!(ALLOWED_POSES as readonly string[]).includes('nod'));
   assert.ok((ALLOWED_POSES as readonly string[]).includes('smile'));
   assert.ok((ALLOWED_POSES as readonly string[]).includes('scared'));
-  assert.equal(ALLOWED_SCENIC_ACTIONS.length, 8);
+  assert.equal(ALLOWED_SCENIC_ACTIONS.length, 10);
 
   for (const pose of ALLOWED_POSES) {
     const g0 = getPoseGeometry(pose, 0);

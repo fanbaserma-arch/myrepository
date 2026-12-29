@@ -1,0 +1,61 @@
+name: Untold_Reign Test Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_images:
+        description: "Reuse already-generated images if present"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: untold-reign-test
+  cancel-in-progress: false
+
+jobs:
+  run-untold-reign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'worker/requirements.txt'
+
+      - name: Install FFmpeg and DejaVu fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: pip install -r worker/requirements.txt
+
+      - name: Run Untold_Reign preflight checks
+        run: python -m unittest discover -s channels/Untold_Reign -p "test_*.py" -v
+
+      - name: Run Untold_Reign test pipeline
+        env:
+          PYTHONUNBUFFERED: "1"
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          python channels/Untold_Reign/run_pipeline.py ${{ inputs.skip_images && '--skip-images' || '' }}
+
+      - name: Upload final.mp4, images, and scenes.json artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: untold-reign-package
+          if-no-files-found: warn
+          path: |
+            channels/Untold_Reign/output/final.mp4
+            channels/Untold_Reign/output/images/*.png
+            channels/Untold_Reign/output/scenes.json
+            channels/Untold_Reign/output/captions.json
+            channels/Untold_Reign/output/scene_timings.json
+            channels/Untold_Reign/story.json
