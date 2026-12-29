@@ -10,7 +10,9 @@ API contract (flux-2-klein-4b):
 - Fixed 4 distilled steps (do NOT send num_steps).
 - Optional reference image(s) sent as multipart file parts named input_image_0,
   input_image_1, ... and resized to strictly smaller than 512x512 pixels.
-- Generates consistent character references for BOTH KING and MODERN_VIEWER.
+- Generates consistent character references for KING, VILLAGER, and MODERN_VIEWER
+  so every single scene stays in the exact same minimal flat round-head style
+  (never stickmen, never realistic faces/noses/wrinkles).
 - Fails loudly on missing secrets or API errors (never creates placeholders).
 """
 
@@ -34,10 +36,11 @@ IMAGE_HEIGHT = 1344
 REF_MAX_DIM = 480  # Strictly below Cloudflare's <512x512 reference input limit
 
 STYLE_QUALITY_TAIL = (
-    "Clean flat cel-shaded vector-style cartoon illustration, uniform bold black ink outlines, "
-    "minimal crisp shading, strong warm amber rim lighting against a pure near-black sky, "
-    "simple expressive dot eyes and thick eyebrows, uncluttered strong focal silhouette, "
-    "no text, no letters, no speech bubbles, no watermark."
+    "Minimal 2D flat cel-shaded vector storybook cartoon with thick uniform black ink outlines, "
+    "solid full-bodied cartoon characters (not stick figures), simple emoji-like circular heads "
+    "with tiny black dot eyes and simple line mouths, strictly NO noses, NO ears, NO wrinkles, "
+    "NO realistic skin shading, NO anime eyes, strong warm amber rim glow against a pure near-black sky, "
+    "clean uncluttered composition, no text, no letters, no speech bubbles, no watermark."
 )
 
 
@@ -251,20 +254,28 @@ def generate_all_story_images(story_path: Path, output_dir: Path) -> List[Path]:
     bible = story.get("character_bible", {})
     king_desc = bible.get(
         "KING",
-        "round yellow head, black beard, gold crown with red gems, burgundy cloak with white fur collar",
+        "flat bright-yellow circular head, simple slanted black eyebrows, small black dot eyes, "
+        "no nose, no ears, neat solid black rounded beard, simple flat gold crown with tiny red gem dots, "
+        "deep emerald-green royal cloak with gold trim and white spotted fur collar",
+    )
+    villager_desc = bible.get(
+        "VILLAGER",
+        "flat pale-white circular head, simple black dot eyes, simple small line mouth, "
+        "no nose, no ears, no beard, no wrinkles, simple dark charcoal medieval tunic",
     )
     modern_desc = bible.get(
         "MODERN_VIEWER",
-        "round yellow head, black hoodie, sneakers",
+        "flat bright-yellow circular head, simple black dot eyes, simple curved line mouth, "
+        "no nose, no ears, dark charcoal hoodie with white drawstrings, dark pants, simple black-and-white sneakers",
     )
     style_prefix = story.get("style_prefix", "").strip()
     generated_count = 0
 
-    # 1. Generate KING reference sheet
+    # 1. Generate KING reference portrait
     king_ref_prompt = build_final_prompt(
         f"{style_prefix}. Single character reference portrait of the King: {king_desc}. "
-        "Front three-quarter view standing calmly in a dark stone medieval hall, warm torch light on both sides, "
-        "centered upper body, bold clean outlines, pitch-black background shadow.",
+        "Front three-quarter view standing calmly in a dark stone medieval hall, warm orange torch light on both sides, "
+        "centered upper body, bold uniform black ink outlines, pitch-black shadow behind.",
         style_prefix=style_prefix,
     )
     king_ref_bytes, king_new = _ensure_character_reference(
@@ -277,13 +288,37 @@ def generate_all_story_images(story_path: Path, output_dir: Path) -> List[Path]:
     if king_new:
         generated_count += 1
 
-    # 2. Generate MODERN_VIEWER reference sheet (if used in any scene)
+    # 2. Generate VILLAGER/GUARD reference portrait so side characters NEVER turn realistic
+    uses_villager = any(
+        c in ("VILLAGER", "GENERAL", "NOBLES", "GUARDS")
+        for sc in scenes
+        for c in sc.get("characters", [])
+    )
+    villager_ref_bytes: Optional[bytes] = None
+    if uses_villager:
+        villager_ref_prompt = build_final_prompt(
+            f"{style_prefix}. Single character reference portrait of a medieval citizen: {villager_desc}. "
+            "Front view standing calmly in a dark stone courtyard with soft warm amber torchlight, "
+            "centered full body, clean minimal flat vector style, pitch-black background.",
+            style_prefix=style_prefix,
+        )
+        villager_ref_bytes, villager_new = _ensure_character_reference(
+            account_id=account_id,
+            api_token=api_token,
+            output_dir=output_dir,
+            base_name="villager_reference",
+            prompt=villager_ref_prompt,
+        )
+        if villager_new:
+            generated_count += 1
+
+    # 3. Generate MODERN_VIEWER reference portrait
     uses_modern = any("MODERN_VIEWER" in sc.get("characters", []) for sc in scenes)
     modern_ref_bytes: Optional[bytes] = None
     if uses_modern:
         modern_ref_prompt = build_final_prompt(
-            f"{style_prefix}. Single character reference portrait of the modern viewer: {modern_desc}. "
-            "Front three-quarter view standing calmly in a dimly lit room with warm golden lamp glow, "
+            f"{style_prefix}. Single character reference portrait of the modern character: {modern_desc}. "
+            "Front three-quarter view standing calmly in a dimly lit dark slate room with warm golden lamp glow, "
             "centered full body, bold clean outlines, near-black background.",
             style_prefix=style_prefix,
         )
@@ -299,7 +334,7 @@ def generate_all_story_images(story_path: Path, output_dir: Path) -> List[Path]:
 
     generated_paths: List[Path] = []
 
-    # 3. Generate images for each scene with matching character reference(s)
+    # 4. Generate images for each scene with matching character reference(s)
     for scene in scenes:
         scene_id = int(scene["id"])
         target_file = output_dir / f"scene_{scene_id:02d}.png"
@@ -313,6 +348,10 @@ def generate_all_story_images(story_path: Path, output_dir: Path) -> List[Path]:
         refs: List[Tuple[str, bytes]] = []
         if "KING" in chars:
             refs.append(("king_reference.png", king_ref_bytes))
+        if villager_ref_bytes is not None and any(
+            c in ("VILLAGER", "GENERAL", "NOBLES", "GUARDS") for c in chars
+        ):
+            refs.append(("villager_reference.png", villager_ref_bytes))
         if "MODERN_VIEWER" in chars and modern_ref_bytes is not None:
             refs.append(("modern_reference.png", modern_ref_bytes))
 

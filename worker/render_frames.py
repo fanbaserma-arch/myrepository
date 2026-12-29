@@ -141,7 +141,7 @@ def _render_chunk_chrome_mp4(
     ffmpeg_cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", "30", "-i", "-",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p",
         str(out_mp4),
     ]
 

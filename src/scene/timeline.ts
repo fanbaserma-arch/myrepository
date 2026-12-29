@@ -557,7 +557,19 @@ const HEADLINE_DANGLING_TAIL = new Set([
   'is', 'are', 'was', 'were', 'be', 'been', 'being', 'am', 'do', 'does', 'did',
   'have', 'has', 'had', 'will', 'would', 'should', 'can', 'could', 'may', 'might', 'must',
   'back', 'you', 'they', 'we', 'he', 'she', 'it', 'that', 'which', 'who', 'when', 'while', 'where',
+  'after', 'before', 'until', 'during', 'through', 'against', 'every', 'each', 'some', 'many',
+  'and', 'or', 'but', 'so', 'yet', 'as', 'if', 'than', 'like',
+  'protect', 'create', 'build', 'keep', 'make', 'give', 'take', 'find', 'show', 'tell', 'stop', 'get',
   'zijn', 'waren', 'wordt', 'werd', 'kan', 'kun', 'moet', 'mag', 'wil', 'zou',
+  'tijdens', 'terwijl', 'nadat', 'voordat', 'totdat', 'elke', 'ieder', 'iedere', 'sommige',
+  'en', 'of', 'maar', 'dus', 'want', 'als', 'dan', 'zoals',
+]);
+
+const HEADLINE_WEAK_LEAD = new Set([
+  'to', 'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'van', 'op', 'aan', 'met',
+  'voor', 'naar', 'uit', 'door', 'om', 'tot', 'te', 'how', 'why', 'what', 'who', 'when', 'where',
+  'which', 'hoe', 'waarom', 'wat', 'wie', 'wanneer', 'waar', 'welke', 'and', 'or', 'but', 'en',
+  'of', 'maar',
 ]);
 
 export function isHeadlineFragment(headline: string): boolean {
@@ -569,21 +581,42 @@ export function isHeadlineFragment(headline: string): boolean {
   const lastLow = words[words.length - 1].toLowerCase().replace(/^[^a-z0-9']+|[^a-z0-9']+$/gi, '');
   if (HEADLINE_START_CONJ.has(firstLow)) return true;
   if (HEADLINE_DANGLING_TAIL.has(lastLow)) return true;
-  if (['to', 'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'into', 'van', 'op', 'aan', 'met', 'voor', 'naar', 'uit', 'door', 'om', 'tot', 'te'].includes(firstLow)) {
+  if (HEADLINE_WEAK_LEAD.has(firstLow)) {
     return true;
   }
   const hasContent = words.some((w) => !HEADLINE_WEAK_WORDS.has(w.toLowerCase()));
   return !hasContent;
 }
 
+const HEADLINE_FILLER_WORDS = new Set([
+  'most', 'many', 'some', 'every', 'always', 'usually', 'often', 'sometimes', 'maybe', 'probably',
+  'simply', 'literally', 'actually', 'basically', 'honestly', 'suddenly', 'finally', 'today',
+  'people', 'someone', 'somebody', 'person', 'thing', 'things', 'way', 'time', 'times', 'moment',
+  'reason', 'truth', 'secret', 'problem', 'fact', 'point', 'part', 'kind', 'type', 'case',
+  'make', 'makes', 'made', 'get', 'gets', 'got', 'give', 'gives', 'take', 'takes', 'keep', 'keeps',
+  'want', 'wants', 'need', 'needs', 'know', 'knows', 'think', 'thinks', 'feel', 'feels', 'seem',
+  'start', 'starts', 'begin', 'begins', 'become', 'becomes', 'happen', 'happens', 'tell', 'tells',
+  'meeste', 'mensen', 'iemand', 'dingen', 'manier', 'keer', 'moment', 'eigenlijk', 'gewoon',
+  'simpel', 'vaak', 'soms', 'altijd', 'misschien', 'waarschijnlijk', 'ineens', 'vandaag', 'reden',
+  'waarheid', 'geheim', 'probleem', 'feit', 'punt', 'soort', 'geval', 'krijgt', 'krijgen', 'maakt',
+  'maken', 'geeft', 'geven', 'neemt', 'nemen', 'blijft', 'blijven', 'denkt', 'denken', 'voelt',
+  'voelen', 'wordt', 'worden', 'gebeurt', 'gebeuren', 'vertelt', 'zegt', 'zeggen',
+]);
+
+const HEADLINE_HIGH_SIGNAL_RE =
+  /^(?:respect|trust|silence|silent|calm|power|frame|control|status|ego|fear|pride|envy|guilt|shame|anger|boundary|boundaries|leverage|habit|habits|focus|attention|presence|signal|signals|pattern|truth|lie|lies|mistake|mistakes|reaction|react|smile|eyes|voice|tone|energy|value|worth|loyalty|curious|curiosity|mirror|tension|pause|breathe|listen|watch|strangers|stranger|choice|courage|discipline|comfort|doubt|confidence|confident|insecure|weak|strong|trap|secret|flip|shift|protect|expose|hide|hides|hiding|forget|forgets|remember|break|broken|lose|losing|win|winning|vertrouwen|stilte|rust|kracht|controle|status|angst|trots|jaloezie|schuld|boos|grens|grenzen|gewoonte|gewoontes|focus|aandacht|aanwezigheid|signaal|signalen|patroon|leugen|fout|fouten|reactie|glimlach|ogen|stem|toon|energie|waarde|loyaliteit|nieuwsgierig|spiegel|spanning|pauze|luister|kijk|vreemden|keuze|moed|discipline|comfort|twijfel|zelfvertrouwen|onzeker|zwak|sterk|valkuil|omslag|bescherm|verberg|verbergt|vergeet|vergeten|onthoud|breek|verlies|winnen|onverantwoord\w*|afval|terugdeinst)$/i;
+
+const HEADLINE_PIVOT_PREFIX_RE = /^(?:but|instead|so|yet|until|then|actually|rather|however|because|maar|dus|toch|totdat|dan|juist|omdat|want|in\s+plaats)/i;
+
 function extractDynamicScriptHeadline(sentence: string): string {
   const cleanedRaw = sentence
     .replace(/^\s*(?:you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*[ab])\s*:\s*/i, '')
-    .replace(/["""'()[\]]+/g, '')
+    .replace(/["“”'()[\]]+/g, '')
     .trim();
   if (!cleanedRaw) return '';
 
-  const clauses = cleanedRaw
+  // Split into meaningful clauses while tracking whether a clause follows a contrast/payoff pivot
+  const rawClauses = cleanedRaw
     .split(/[.!?;—:\n]+/)
     .flatMap((c) => {
       const sub = c.split(/,\s*/).map((s) => s.trim()).filter(Boolean);
@@ -594,8 +627,13 @@ function extractDynamicScriptHeadline(sentence: string): string {
   let bestSpan = '';
   let bestScore = -Infinity;
 
-  for (let ci = 0; ci < clauses.length; ci++) {
-    const rawWords = clauses[ci]
+  for (let ci = 0; ci < rawClauses.length; ci++) {
+    const clauseText = rawClauses[ci];
+    const hasPivot = ci > 0 && HEADLINE_PIVOT_PREFIX_RE.test(clauseText);
+    // Favor later/payoff clauses instead of blindly locking onto the opener
+    const clauseBias = hasPivot ? 3.5 : ci === rawClauses.length - 1 && rawClauses.length > 1 ? 1.8 : 0.0;
+
+    const rawWords = clauseText
       .replace(/[^a-zA-ZÀ-ÿ0-9\s'-]/g, ' ')
       .split(/\s+/)
       .filter(Boolean);
@@ -608,33 +646,63 @@ function extractDynamicScriptHeadline(sentence: string): string {
     const words = end - start >= 2 ? rawWords.slice(start, end) : [];
     if (words.length < 2) continue;
 
-    if (words.length <= 4) {
-      const cand = words.join(' ');
-      if (!isHeadlineFragment(cand)) {
-        const contentCount = words.filter((w) => !HEADLINE_WEAK_WORDS.has(w.toLowerCase())).length;
-        const score = contentCount * 4 + 4 - ci * 0.5;
-        if (score > bestScore) {
-          bestScore = score;
-          bestSpan = cand;
+    const scoreSlice = (slice: string[]): number => {
+      const cand = slice.join(' ');
+      if (isHeadlineFragment(cand)) return -Infinity;
+      let coreCount = 0;
+      let highSignalCount = 0;
+      let fillerCount = 0;
+      let longWordBonus = 0;
+      let negationPivotBonus = 0;
+      for (const w of slice) {
+        const wl = w.toLowerCase();
+        if (HEADLINE_WEAK_WORDS.has(wl)) continue;
+        if (HEADLINE_FILLER_WORDS.has(wl)) {
+          fillerCount += 1;
+          coreCount += 0.35;
+          continue;
         }
+        coreCount += 1;
+        if (HEADLINE_HIGH_SIGNAL_RE.test(wl)) highSignalCount += 1;
+        if (wl.length >= 7) longWordBonus += 1.0;
+        if (/^(?:never|stop|don't|dont|not|no|nooit|niet|geen)$/.test(wl)) negationPivotBonus += 1.4;
       }
-      continue;
+      if (coreCount < 0.8) return -Infinity;
+      const firstLow = slice[0].toLowerCase();
+      const strongLeadBonus =
+        !HEADLINE_WEAK_WORDS.has(firstLow) && !HEADLINE_FILLER_WORDS.has(firstLow) ? 1.8 : -0.8;
+      const lenBonus = slice.length === 3 ? 2.0 : slice.length === 2 ? 1.2 : slice.length === 4 ? 1.0 : 0.0;
+      // Penalize slices dominated by generic openers ("MOST PEOPLE", "WHEN YOU", etc.)
+      const openerPenalty = ci === 0 && rawClauses.length > 1 && highSignalCount === 0 && fillerCount > 0 ? 3.0 : 0;
+      return (
+        coreCount * 4.2 +
+        highSignalCount * 4.8 +
+        longWordBonus +
+        negationPivotBonus +
+        strongLeadBonus +
+        lenBonus +
+        clauseBias -
+        fillerCount * 1.4 -
+        openerPenalty
+      );
+    };
+
+    if (words.length <= 4) {
+      const sc = scoreSlice(words);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestSpan = words.join(' ');
+      }
+      if (words.length <= 2) continue;
     }
 
-    for (let len = 4; len >= 2; len--) {
+    for (let len = Math.min(4, words.length); len >= 2; len--) {
       for (let i = 0; i <= words.length - len; i++) {
         const slice = words.slice(i, i + len);
-        const cand = slice.join(' ');
-        if (isHeadlineFragment(cand)) continue;
-        const firstLow = slice[0].toLowerCase();
-        const contentCount = slice.filter((w) => !HEADLINE_WEAK_WORDS.has(w.toLowerCase())).length;
-        if (contentCount === 0) continue;
-        const nounAdjEdgeBonus = !HEADLINE_WEAK_WORDS.has(firstLow) ? 1.2 : 0;
-        const lenBonus = len === 3 ? 1.6 : len === 4 ? 1.0 : 0.3;
-        const score = contentCount * 4 + lenBonus + nounAdjEdgeBonus - ci * 0.6;
-        if (score > bestScore) {
-          bestScore = score;
-          bestSpan = cand;
+        const sc = scoreSlice(slice);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestSpan = slice.join(' ');
         }
       }
     }

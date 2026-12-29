@@ -53,6 +53,8 @@ def write_scenes_manifest(story_path: Path, output_dir: Path, images_dir: Path) 
     manifest = {
         "channel_id": "Untold_Reign",
         "title": story.get("title"),
+        "story_type": story.get("story_type"),
+        "philosophical_lesson": story.get("philosophical_lesson"),
         "historical_basis": story.get("historical_basis"),
         "label": story.get("label"),
         "sources": story.get("sources", []),
@@ -60,6 +62,9 @@ def write_scenes_manifest(story_path: Path, output_dir: Path, images_dir: Path) 
         "character_bible": story.get("character_bible", {}),
         "king_reference_image": "images/king_reference.png"
         if (images_dir / "king_reference.png").exists()
+        else None,
+        "villager_reference_image": "images/villager_reference.png"
+        if (images_dir / "villager_reference.png").exists()
         else None,
         "modern_reference_image": "images/modern_reference.png"
         if (images_dir / "modern_reference.png").exists()

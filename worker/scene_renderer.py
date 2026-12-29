@@ -197,6 +197,11 @@ def _ease_out_quint(t: float) -> float:
     return 1.0 - (1.0 - c) ** 5
 
 
+def _ease_in_out_cubic(t: float) -> float:
+    c = _clamp01(t)
+    return 4.0 * c * c * c if c < 0.5 else 1.0 - ((-2.0 * c + 2.0) ** 3) / 2.0
+
+
 def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
 
@@ -2164,8 +2169,8 @@ def _render_figure_sprite(
         hr = 38.0 * sc
         bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=body_rgba)
         bd.ellipse((cx - 14.0 * sc, cy - 18.0 * sc + bob, cx + 14.0 * sc, cy + 6.0 * sc + bob), fill=(*body_rgb, 45))
-        body_1x = body_hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
-        shadow_1x = hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
+        body_1x = body_hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
+        shadow_1x = hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
         combined = Image.alpha_composite(shadow_1x, body_1x)
         if slide_opacity < 0.999:
             combined.putalpha(combined.getchannel("A").point(lambda p: int(p * slide_opacity)))
@@ -2423,8 +2428,8 @@ def _render_figure_sprite(
 
     _draw_figure_fx_hi(bd, fx, xform_head, sc, local_frame)
 
-    body_1x = body_hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
-    shadow_1x = hi.resize((out_w, out_h), Image.Resampling.BILINEAR)
+    body_1x = body_hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
+    shadow_1x = hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
 
     alpha_mask = body_1x.getchannel("A").filter(ImageFilter.GaussianBlur(radius=max(2, round(6.5 * scale))))
     glow_alpha = alpha_mask.point(lambda p: int(p * 0.28))
@@ -3002,7 +3007,7 @@ class FastStageRenderer:
             tx, ty = p(10, 1)
             dr.text((tx, ty), "SUBSCRIBE", fill=(7, 8, 12, 255), font=fnt_sub, anchor="mm")
 
-        sprite = hi.resize((out_size, out_size), Image.Resampling.BILINEAR)
+        sprite = hi.resize((out_size, out_size), Image.Resampling.LANCZOS)
         self._prop_base_cache[cache_key] = sprite
         return sprite
 
@@ -3132,7 +3137,7 @@ class FastStageRenderer:
             _draw_thick_round_segment(dr, ((hx1 - bx0) * ss, (hy1 - by0) * ss), tip, sw * ss, hcol)
             _draw_thick_round_segment(dr, tip, ((hx2 - bx0) * ss, (hy2 - by0) * ss), sw * ss, hcol)
 
-        ov_1x = ov.resize((bw, bh), Image.Resampling.BILINEAR)
+        ov_1x = ov.resize((bw, bh), Image.Resampling.LANCZOS)
         self._alpha_paste_np(canvas_u8, ov_1x, bx0, by0)
 
     def _draw_title_onto(self, canvas_u8: Any, beat: Dict[str, Any], local_frame: int, is_first_beat: bool = False) -> None:
@@ -3248,96 +3253,117 @@ class FastStageRenderer:
         fill_dark = (7, 8, 12, alpha_val)
         if style == "shout":
             border_col = (*ACCENT_RGB, alpha_val)
-            # Spiky comic starburst outline for shouting bubbles (strictly black/yellow/white)
+            # Refined kinetic comic burst: sleek controlled alternating spikes with subtle inner ring
             bcx, bcy = (lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0
-            rx_o, ry_o = (lx1 - lx0) / 2.0 + 18.0, (ly1 - ly0) / 2.0 + 16.0
-            rx_i, ry_i = (lx1 - lx0) / 2.0 + 2.0, (ly1 - ly0) / 2.0 + 1.0
+            base_rx, base_ry = (lx1 - lx0) / 2.0, (ly1 - ly0) / 2.0
             pts_star: List[Tuple[float, float]] = []
-            spikes = 16
+            spikes = 12
             for i in range(spikes * 2):
-                ang = (i / (spikes * 2)) * math.pi * 2.0
-                r_x = rx_o if i % 2 == 0 else rx_i
-                r_y = ry_o if i % 2 == 0 else ry_i
+                ang = (i / (spikes * 2)) * math.pi * 2.0 - math.pi * 0.5
+                mod = (1.0 if i % 4 == 0 else 0.82) if i % 2 == 0 else 1.0
+                r_x = base_rx + (20.0 * mod if i % 2 == 0 else 2.0)
+                r_y = base_ry + (17.0 * mod if i % 2 == 0 else 1.5)
                 pts_star.append((bcx + math.cos(ang) * r_x, bcy + math.sin(ang) * r_y))
-            dr.polygon(pts_star, fill=fill_dark, outline=border_col)
+            dr.polygon(pts_star, fill=fill_dark, outline=border_col, width=5)
+            dr.rounded_rectangle(
+                (lx0 + 5.0, ly0 + 5.0, lx1 - 5.0, ly1 - 5.0),
+                radius=20,
+                outline=(255, 255, 255, int(round(alpha_val * 0.16))),
+                width=2,
+            )
         elif style == "thought":
             border_col = (*ACCENT_RGB, alpha_val)
             bw_l = lx1 - lx0
             bh_l = ly1 - ly0
 
-            # 4 hoek-bollingen
             bumps: List[Tuple[float, float, float]] = [
-                (lx0 + 18.0, ly0 + 18.0, 23.0),
-                (lx1 - 18.0, ly0 + 18.0, 23.0),
-                (lx1 - 18.0, ly1 - 18.0, 22.0),
-                (lx0 + 18.0, ly1 - 18.0, 22.0),
+                (lx0 + 20.0, ly0 + 20.0, 24.0),
+                (lx1 - 20.0, ly0 + 20.0, 24.0),
+                (lx1 - 20.0, ly1 - 20.0, 22.0),
+                (lx0 + 20.0, ly1 - 20.0, 22.0),
             ]
-
-            # Bovenste wolkboogjes met lichte kromming
-            n_top = max(2, min(6, int(round((bw_l - 50.0) / 60.0))))
+            n_top = max(2, min(5, int(round((bw_l - 56.0) / 68.0))))
             for i in range(1, n_top + 1):
                 t_f = i / (n_top + 1.0)
-                bx = lx0 + 18.0 + t_f * (bw_l - 36.0)
-                arch = math.sin(t_f * math.pi) * 4.0
-                by = ly0 + 6.0 - arch
-                br = 24.0 + math.sin(t_f * math.pi) * 3.0
-                bumps.append((bx, by, br))
-
-            # Onderste wolkboogjes
-            n_bot = max(2, min(6, int(round((bw_l - 50.0) / 65.0))))
+                bx = lx0 + 20.0 + t_f * (bw_l - 40.0)
+                arch = math.sin(t_f * math.pi) * 5.0
+                bumps.append((bx, ly0 + 7.0 - arch, 25.0 + math.sin(t_f * math.pi) * 4.0))
+            n_bot = max(2, min(5, int(round((bw_l - 56.0) / 72.0))))
             for i in range(1, n_bot + 1):
                 t_f = i / (n_bot + 1.0)
-                bx = lx0 + 18.0 + t_f * (bw_l - 36.0)
-                arch = math.sin(t_f * math.pi) * 3.0
-                by = ly1 - 6.0 + arch
-                br = 22.0 + math.sin(t_f * math.pi) * 3.0
-                bumps.append((bx, by, br))
-
-            # Zijkant boogjes
-            n_side = max(1, min(4, int(round((bh_l - 50.0) / 50.0))))
+                bx = lx0 + 20.0 + t_f * (bw_l - 40.0)
+                arch = math.sin(t_f * math.pi) * 3.5
+                bumps.append((bx, ly1 - 7.0 + arch, 22.0 + math.sin(t_f * math.pi) * 3.5))
+            n_side = max(1, min(3, int(round((bh_l - 54.0) / 56.0))))
             for i in range(1, n_side + 1):
                 t_f = i / (n_side + 1.0)
-                by = ly0 + 18.0 + t_f * (bh_l - 36.0)
-                bumps.append((lx0 + 6.0, by, 22.0))
-                bumps.append((lx1 - 6.0, by, 22.0))
+                by = ly0 + 20.0 + t_f * (bh_l - 40.0)
+                bumps.append((lx0 + 7.0, by, 21.0))
+                bumps.append((lx1 - 7.0, by, 21.0))
 
-            # 1. Buitenrand van alle wolkbogen tekenen met gele lijn
+            # Crisp yellow outer rim on lobes, then seamless solid white core clearing all overlaps
             for bx, by, br in bumps:
-                dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=6)
-            # 2. Binnenkant van bogen schoon wit vullen (wist overlappende binnenlijnen)
+                dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=5)
             for bx, by, br in bumps:
                 ri = max(4.0, br - 3.5)
                 dr.ellipse((bx - ri, by - ri, bx + ri, by + ri), fill=fill_white)
-            # 3. Centrale kern egaal wit vullen
-            dr.rounded_rectangle((lx0 + 6.0, ly0 + 6.0, lx1 - 6.0, ly1 - 6.0), radius=22, fill=fill_white)
+            dr.rounded_rectangle((lx0 + 6.0, ly0 + 6.0, lx1 - 6.0, ly1 - 6.0), radius=24, fill=fill_white)
+            dr.rounded_rectangle(
+                (lx0 + 14.0, ly0 + 14.0, lx1 - 14.0, ly1 - 14.0),
+                radius=18,
+                outline=(7, 8, 12, int(round(alpha_val * 0.08))),
+                width=2,
+            )
 
-            # 4. Drie oplopende/aflopende ronde gedachtebubbeltjes naar het hoofd
-            trail_start_x = max(lx0 + 28.0, min(lx1 - 28.0, (tail_tip_x - sx0) * 0.65 + ((lx0 + lx1) * 0.5) * 0.35))
-            trail_start_y = ly1 + 10.0
+            # Elegantly graded curved 3-bead trail descending to thinker's crown
+            trail_start_x = max(lx0 + 30.0, min(lx1 - 30.0, (tail_tip_x - sx0) * 0.65 + ((lx0 + lx1) * 0.5) * 0.35))
+            trail_start_y = ly1 + 12.0
             tip_lx = tail_tip_x - sx0
-            tip_ly = max(trail_start_y + 36.0, tail_tip_y - sy0)
-            for t_dot, rad in ((0.20, 13.0), (0.54, 9.0), (0.86, 5.5)):
-                dx = trail_start_x + (tip_lx - trail_start_x) * t_dot
+            tip_ly = max(trail_start_y + 38.0, tail_tip_y - sy0)
+            for t_dot, rad in ((0.18, 12.5), (0.52, 8.5), (0.86, 5.0)):
+                arc_off = math.sin(t_dot * math.pi) * (-5.0 if tip_lx >= trail_start_x else 5.0)
+                dx = trail_start_x + (tip_lx - trail_start_x) * t_dot + arc_off
                 dy = trail_start_y + (tip_ly - trail_start_y) * t_dot
                 dr.ellipse((dx - rad, dy - rad, dx + rad, dy + rad), fill=fill_white, outline=border_col, width=4)
         else:
             is_chk = style == "check"
             bubble_fill = fill_check if is_chk else fill_white
             border_col = fill_dark if is_chk else (*ACCENT_RGB, alpha_val)
-            tail_poly = [
-                (tail_base_l - sx0, ly1 - 4),
-                (tail_tip_x - sx0, tail_tip_y - sy0),
-                (tail_base_r - sx0, ly1 - 4),
-            ]
-            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=26, fill=bubble_fill, outline=border_col, width=6)
-            dr.polygon(tail_poly, fill=bubble_fill)
-            dr.line([tail_poly[0], tail_poly[1], tail_poly[2]], fill=border_col, width=6)
-            dr.line([(tail_base_l - sx0 + 4, ly1 - 3), (tail_base_r - sx0 - 4, ly1 - 3)], fill=bubble_fill, width=8)
+            tb_l = max(lx0 + 34.0, min(lx1 - 62.0, tail_base_l - sx0))
+            tb_r = min(lx1 - 34.0, max(tb_l + 22.0, tail_base_r - sx0))
+            tip_lx = tail_tip_x - sx0
+            tip_ly = tail_tip_y - sy0
+            # Sample smooth curved quadratic Bezier tail for zero-seam sleek finish
+            tail_pts: List[Tuple[float, float]] = []
+            for s in range(7):
+                t = s / 6.0
+                mt = 1.0 - t
+                cx1, cy1 = tb_l + 8.0, ly1 + (tip_ly - ly1) * 0.55
+                tail_pts.append((
+                    mt * mt * tb_l + 2.0 * mt * t * cx1 + t * t * tip_lx,
+                    mt * mt * (ly1 - 3.0) + 2.0 * mt * t * cy1 + t * t * tip_ly,
+                ))
+            for s in range(1, 7):
+                t = s / 6.0
+                mt = 1.0 - t
+                cx2, cy2 = tb_r - 4.0, ly1 + (tip_ly - ly1) * 0.45
+                tail_pts.append((
+                    mt * mt * tip_lx + 2.0 * mt * t * cx2 + t * t * tb_r,
+                    mt * mt * tip_ly + 2.0 * mt * t * cy2 + t * t * (ly1 - 3.0),
+                ))
+            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=30, fill=bubble_fill, outline=border_col, width=5)
+            dr.polygon(tail_pts, fill=bubble_fill)
+            dr.line(tail_pts, fill=border_col, width=5, joint="curve")
+            dr.line([(tb_l + 3.0, ly1 - 3.0), (tb_r - 3.0, ly1 - 3.0)], fill=bubble_fill, width=8)
+            dr.line(
+                [(lx0 + 34.0, ly0 + 7.0), (lx1 - 34.0, ly0 + 7.0)],
+                fill=(255, 255, 255, int(round(alpha_val * 0.36))) if is_chk else (7, 8, 12, int(round(alpha_val * 0.08))),
+                width=2,
+            )
 
         text_cx = (lx0 + lx1) / 2.0
         text_cy = (ly0 + ly1) / 2.0
         if style == "check" and raw_text in ("✓", "✔", "check", "ok", "OK"):
-            # Bold black check mark inside yellow bubble
             s_chk = min(lx1 - lx0, ly1 - ly0) * 0.28
             dr.line(
                 [(text_cx - s_chk * 0.9, text_cy + s_chk * 0.05), (text_cx - s_chk * 0.2, text_cy + s_chk * 0.72), (text_cx + s_chk * 0.95, text_cy - s_chk * 0.65)],
@@ -3358,7 +3384,7 @@ class FastStageRenderer:
         if abs(pop_scale - 1.0) > 0.01:
             nw = max(4, int(round(sw * pop_scale)))
             nh = max(4, int(round(sh * pop_scale)))
-            ov = ov.resize((nw, nh), Image.Resampling.BILINEAR)
+            ov = ov.resize((nw, nh), Image.Resampling.LANCZOS)
             sx0 += (sw - nw) // 2
             sy0 += (sh - nh) // 2
 
@@ -3406,7 +3432,7 @@ class FastStageRenderer:
                     4.0 * sc,
                     col,
                 )
-            sprite = hi.resize((size, size), Image.Resampling.BILINEAR)
+            sprite = hi.resize((size, size), Image.Resampling.LANCZOS)
             self._alpha_paste_np(canvas_u8, sprite, int(round(x - size / 2.0)), int(round(y - size / 2.0)))
 
     def _draw_ambient_motes(self, dr: Any, local_frame: int, color_rgb: Tuple[int, int, int], count: int = 12) -> None:
@@ -3425,10 +3451,24 @@ class FastStageRenderer:
         from PIL import Image, ImageDraw
 
         clean_l = sanitize_lighting(lighting)
-        if clean_l == "default":
-            return
         w, h = self.width, self.height
         fy = self.floor_y
+        if clean_l == "default":
+            dw, dh = w // 2, h // 2
+            sx, sy = 0.5, 0.5
+            ov = Image.new("RGBA", (dw, dh), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(ov)
+            cx = focus_xs[0] if focus_xs else w * 0.5
+            cy = fy - (360.0 if self.is_vertical else 240.0)
+            for rr, col, alpha_v in ((w * 0.44, ACCENT_RGB, 14), (w * 0.28, (255, 255, 255), 8)):
+                dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*col, alpha_v))
+            ov_full = ov.resize((w, h), Image.Resampling.BILINEAR)
+            mote_ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            mdr = ImageDraw.Draw(mote_ov)
+            self._draw_ambient_motes(mdr, local_frame, ACCENT_RGB, count=10)
+            self._alpha_paste_np(canvas_u8, ov_full, 0, 0)
+            self._alpha_paste_np(canvas_u8, mote_ov, 0, 0)
+            return
         dw, dh = w // 2, h // 2
         sx, sy = 0.5, 0.5
         ov = Image.new("RGBA", (dw, dh), (0, 0, 0, 0))
@@ -4083,36 +4123,48 @@ class FastStageRenderer:
             or "fall_shock" in poses_set
             or str(beat.get("prop") or "none") in ("exclamation", "lightning", "warning", "lightbulb", "key", "check")
         )
+        smooth_ratio = _ease_in_out_cubic(beat_ratio)
+        cam_pattern = beat_idx % 6
         if camera == "close_up_eyes":
-            camera_zoom = 2.45 + beat_ratio * 0.30
+            camera_zoom = 2.48 + _ease_in_out_cubic(min(1.0, local_frame / 28.0)) * 0.36
         elif camera == "wide":
-            camera_zoom = 0.80 + beat_ratio * (0.04 if self.is_vertical else 0.09)
+            camera_zoom = 0.80 + smooth_ratio * (0.075 if self.is_vertical else 0.11)
         elif camera == "low_angle":
-            camera_zoom = (1.12 if self.is_vertical else 1.14) + beat_ratio * (0.05 if self.is_vertical else 0.09)
+            camera_zoom = (1.13 if self.is_vertical else 1.15) + smooth_ratio * (0.075 if self.is_vertical else 0.10)
         elif camera == "overhead":
-            camera_zoom = 1.0 + beat_ratio * (0.04 if self.is_vertical else 0.09)
+            camera_zoom = 1.0 + smooth_ratio * (0.065 if self.is_vertical else 0.10)
         elif not self.is_vertical:
             if is_reveal_or_key:
-                punch_start = 10 if has_door_slam else (28 if is_walk_punch_pair else 2)
-                punch_in_t = _ease_out_cubic(max(0.0, min(1.0, (local_frame - punch_start) / 7.0)))
-                hold_decay = _clamp01((local_frame - punch_start - 24) / 26.0) if local_frame > punch_start + 24 else 0.0
-                camera_zoom = 1.0 + punch_in_t * 0.25 - hold_decay * 0.07
+                punch_start = 10 if has_door_slam else (26 if is_walk_punch_pair else 0)
+                punch_in_t = _ease_in_out_cubic(max(0.0, min(1.0, (local_frame - punch_start) / 10.0)))
+                hold_decay = _ease_in_out_cubic(_clamp01((local_frame - punch_start - 26) / 30.0)) if local_frame > punch_start + 26 else 0.0
+                camera_zoom = 1.0 + punch_in_t * 0.26 - hold_decay * 0.07
             else:
-                zoom_mode = beat_idx % 3
-                if zoom_mode == 0:
-                    camera_zoom = 1.0 + beat_ratio * 0.13
-                elif zoom_mode == 1:
-                    camera_zoom = 1.11 - beat_ratio * 0.11
+                if cam_pattern == 0:
+                    camera_zoom = 1.0 + smooth_ratio * 0.165
+                elif cam_pattern == 1:
+                    camera_zoom = 1.15 - smooth_ratio * 0.14
+                elif cam_pattern == 2:
+                    camera_zoom = 1.02 + math.sin(beat_ratio * math.pi) * 0.125
+                elif cam_pattern == 3:
+                    camera_zoom = 0.96 + smooth_ratio * 0.15
+                elif cam_pattern == 4:
+                    camera_zoom = 1.13 - math.sin(beat_ratio * math.pi) * 0.095
                 else:
-                    camera_zoom = 1.02 + math.sin(beat_ratio * math.pi) * 0.09
+                    camera_zoom = 1.0 + smooth_ratio * 0.13 + math.sin(beat_ratio * math.pi) * 0.03
         else:
-            zoom_mode = beat_idx % 3
-            if zoom_mode == 0:
-                camera_zoom = 1.0 + beat_ratio * 0.045
-            elif zoom_mode == 1:
-                camera_zoom = 1.045 - beat_ratio * 0.035
+            if cam_pattern == 0:
+                camera_zoom = 1.0 + smooth_ratio * 0.085
+            elif cam_pattern == 1:
+                camera_zoom = 1.10 - smooth_ratio * 0.09
+            elif cam_pattern == 2:
+                camera_zoom = 1.02 + math.sin(beat_ratio * math.pi) * 0.085
+            elif cam_pattern == 3:
+                camera_zoom = 0.97 + smooth_ratio * 0.105
+            elif cam_pattern == 4:
+                camera_zoom = 1.09 - math.sin(beat_ratio * math.pi) * 0.075
             else:
-                camera_zoom = 1.028 + math.sin(beat_ratio * math.pi) * 0.022
+                camera_zoom = 1.01 + smooth_ratio * 0.095
         impact_mag = max(punch_impact, door_slam_impact * 0.85, (0.25 if self.is_vertical else 0.42) if has_shout_fx else 0.0)
         if not self.is_vertical and impact_mag > 0.05 and camera_zoom < 1.04:
             camera_zoom = 1.04
@@ -4485,6 +4537,15 @@ class FastStageRenderer:
             )
 
         if active_bubbles and camera != "close_up_eyes":
+            # Keep thematic prop symbol visible as a smaller flanking icon when speech bubble is active
+            flank_prop = sanitize_prop(beat.get("prop"))
+            if flank_prop != "none" and fig_positions:
+                sp_first = fp_by_who.get(active_bubbles[0]["who"]) or fig_positions[0]
+                flank_x = min(self.width - 135.0, self.width * 0.84) if sp_first["x"] < self.width * 0.5 else max(135.0, self.width * 0.16)
+                flank_y = (715.0 if self.is_vertical else 355.0) + math.sin(local_frame * 0.11) * 6.0
+                f_sprite = self._get_prop_sprite(flank_prop, (1.16 if self.is_vertical else 1.00))
+                fsw, fsh = f_sprite.size
+                self._alpha_paste_np(frame_u8, f_sprite, int(round(flank_x - fsw / 2.0)), int(round(flank_y - fsh / 2.0)))
             for b_i, b_obj in enumerate(active_bubbles):
                 sp_fp = fp_by_who.get(b_obj["who"]) or (fig_positions[0] if fig_positions else None)
                 if sp_fp is not None:
@@ -4520,7 +4581,7 @@ class FastStageRenderer:
                         fig_positions[0] if len(fig_positions) == 1 else None,
                     )
                 if active_fp is not None:
-                    pan_t = 1.0 if is_first_beat else _ease_out_cubic(min(1.0, local_frame / 18.0))
+                    pan_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 28.0))
                     target_fx = self.width * 0.5 + (float(active_fp["x"]) - self.width * 0.5) * 0.45
                     focus_x = self.width * 0.5 + (target_fx - self.width * 0.5) * pan_t
                 if eff_zoom > 1.04:
@@ -4530,8 +4591,11 @@ class FastStageRenderer:
             cx0 = max(0.0, min(self.width - cw, cx0))
             cy0 = max(0.0, min(self.height - ch, cy0))
             pil_f = Image.fromarray(frame_u8, mode="RGB")
-            cropped = pil_f.crop((int(round(cx0)), int(round(cy0)), int(round(cx0 + cw)), int(round(cy0 + ch))))
-            frame_u8 = np.asarray(cropped.resize((self.width, self.height), Image.Resampling.BILINEAR), dtype=np.uint8).copy()
+            # Sub-pixel BICUBIC float crop box for razor-sharp smooth zooms with zero stepping
+            frame_u8 = np.asarray(
+                pil_f.resize((self.width, self.height), Image.Resampling.BICUBIC, box=(cx0, cy0, cx0 + cw, cy0 + ch)),
+                dtype=np.uint8,
+            ).copy()
 
         # Draw headline in screen-space so dramatic zooms never clip it
         if not silent_mode:
@@ -4740,7 +4804,7 @@ def render_chunk_pillow_mp4(
     ffmpeg_cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-framerate", str(FPS), "-i", "-",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-g", str(FPS), "-bf", "0", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-g", str(FPS), "-bf", "0", "-pix_fmt", "yuv420p",
         str(out_mp4),
     ]
     ff_proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

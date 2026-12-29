@@ -18,31 +18,29 @@ import render_video  # noqa: E402
 import run_pipeline  # noqa: E402
 
 REQUIRED_STYLE = (
-    "2D cel-shaded storybook cartoon, thick black outlines, muted dark palette, "
-    "deep red and gold accents, warm torch light, near-black sky, detailed medieval setting, "
+    "Minimal 2D flat cel-shaded vector storybook cartoon, thick uniform black ink outlines, "
+    "simple geometric emoji-like round heads, tiny black dot eyes, no nose, no ears, "
+    "no realistic faces, no wrinkles, dark slate-charcoal and muted amber-gold palette, "
+    "warm torchlight glow, pitch-black night sky with simple outlined dark clouds, "
     "no text, no watermark"
 )
-REQUIRED_KING = (
-    "round yellow head, black beard, gold crown with red gems, "
-    "burgundy cloak with white fur collar"
-)
+REQUIRED_KING_CORE = "flat bright-yellow circular head"
 
 
 class UntoldReignPipelineTests(unittest.TestCase):
-    def test_story_json_meets_structure_and_prompt_rules(self) -> None:
+    def test_story_json_is_fictional_philosophical_fable_with_target_structure(self) -> None:
         story = json.loads((ROOT / "story.json").read_text(encoding="utf-8"))
+        self.assertEqual(story["story_type"], "fictional_fable")
+        self.assertTrue(str(story.get("philosophical_lesson") or "").strip())
+        self.assertEqual(story["style_prefix"], REQUIRED_STYLE)
+
         scenes = story["scenes"]
-        self.assertGreaterEqual(len(scenes), 14)
-        self.assertLessEqual(len(scenes), 18)
+        self.assertGreaterEqual(len(scenes), 16)
+        self.assertLessEqual(len(scenes), 22)
 
         total_dur = sum(float(s["duration"]) for s in scenes)
-        self.assertGreaterEqual(total_dur, 60.0)
-        self.assertLessEqual(total_dur, 70.0)
-
-        self.assertEqual(story["style_prefix"], REQUIRED_STYLE)
-        self.assertTrue(len(story["sources"]) >= 2)
-        for url in story["sources"]:
-            self.assertTrue(url.startswith("https://"), f"Source must be HTTPS: {url}")
+        self.assertGreaterEqual(total_dur, 65.0)
+        self.assertLessEqual(total_dur, 95.0)
 
         for sc in scenes:
             self.assertGreaterEqual(float(sc["duration"]), 3.0)
@@ -50,7 +48,10 @@ class UntoldReignPipelineTests(unittest.TestCase):
             self.assertTrue(sc["narration"].strip())
             self.assertTrue(sc["image_prompt"].startswith(REQUIRED_STYLE))
             if "KING" in sc.get("characters", []):
-                self.assertIn(REQUIRED_KING, sc["image_prompt"])
+                self.assertIn(REQUIRED_KING_CORE, sc["image_prompt"])
+
+        # Ensure dialogue whisper beat exists
+        self.assertTrue(any(bool(sc.get("whisper")) for sc in scenes))
 
     def test_word_boundary_alignment_is_monotonic_and_non_overlapping(self) -> None:
         tokens = ["One", "two", "three", "four", "five"]
@@ -72,16 +73,29 @@ class UntoldReignPipelineTests(unittest.TestCase):
             if i > 0:
                 self.assertGreaterEqual(w["start"], aligned[i - 1]["end"])
 
-    def test_ass_caption_style_and_escaping(self) -> None:
-        ass = generate_audio.build_ass_single_word_captions([
-            {"word": "King\\{Test}", "start": 0.1, "end": 0.5, "scene_id": 1},
-        ])
+    def test_ass_caption_matches_unspoken_standard_multi_word_yellow_style(self) -> None:
+        words = [
+            {"word": "A", "start": 0.0, "end": 0.15, "scene_id": 1},
+            {"word": "king", "start": 0.15, "end": 0.45, "scene_id": 1},
+            {"word": "wanted", "start": 0.45, "end": 0.78, "scene_id": 1},
+            {"word": "to", "start": 0.78, "end": 0.92, "scene_id": 1},
+            {"word": "win.", "start": 0.92, "end": 1.30, "scene_id": 1},
+        ]
+        ass = generate_audio.build_ass_subtitles(words)
+        # Unspoken_Standard style: Bold DejaVu Sans 62px, white primary, #F4E34A yellow secondary, 5.5px black outline, safe zone
         self.assertIn(
-            "Style: UntoldReignWords,DejaVu Sans,44,&H00FFFFFF&,&H00FFFFFF&,&H00000000&",
+            "Style: Default,DejaVu Sans,62,&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,5.5,0,2,72,132,540,1",
             ass,
         )
-        self.assertIn(",5,80,80,0,1", ass)
-        self.assertIn("Dialogue: 0,0:00:00.10,0:00:00.50,UntoldReignWords,,0,0,0,,KingTest", ass)
+        # Multi-word chunk with active word highlighted yellow #F4E34A (&H004AE3F4&)
+        self.assertIn(r"{\c&H004AE3F4&\3c&H00000000&}A {\c&H00FFFFFF&\3c&H00000000&}king", ass)
+        self.assertIn(r"{\c&H004AE3F4&\3c&H00000000&}king", ass)
+        self.assertEqual(ass.count("Dialogue: 0,"), 5)
+
+    def test_caption_chunking_balances_3_to_5_words(self) -> None:
+        words = [{"word": f"w{i}", "start": i * 0.2, "end": i * 0.2 + 0.18} for i in range(8)]
+        chunks = generate_audio.group_caption_chunks(words, max_words=5)
+        self.assertEqual([len(c) for c in chunks], [4, 4])
 
     def test_transition_plan_preserves_exact_voiceover_timeline(self) -> None:
         story = json.loads((ROOT / "story.json").read_text(encoding="utf-8"))
@@ -109,13 +123,16 @@ class UntoldReignPipelineTests(unittest.TestCase):
             imgs = out / "images"
             imgs.mkdir()
             (imgs / "king_reference.png").write_bytes(b"king")
+            (imgs / "villager_reference.png").write_bytes(b"villager")
             (imgs / "modern_reference.png").write_bytes(b"modern")
             manifest_path = run_pipeline.write_scenes_manifest(ROOT / "story.json", out, imgs)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(manifest["channel_id"], "Untold_Reign")
+            self.assertEqual(manifest["story_type"], "fictional_fable")
             self.assertEqual(manifest["king_reference_image"], "images/king_reference.png")
+            self.assertEqual(manifest["villager_reference_image"], "images/villager_reference.png")
             self.assertEqual(manifest["modern_reference_image"], "images/modern_reference.png")
-            self.assertEqual(len(manifest["scenes"]), 16)
+            self.assertEqual(len(manifest["scenes"]), 20)
 
     def test_image_generator_multipart_and_resize_when_deps_present(self) -> None:
         try:
@@ -135,7 +152,7 @@ class UntoldReignPipelineTests(unittest.TestCase):
             "test prompt",
             768,
             1344,
-            [("king_reference.png", resized), ("modern_reference.png", resized)],
+            [("king_reference.png", resized), ("villager_reference.png", resized)],
         )
         names = [k for k, _ in files]
         self.assertEqual(names, ["prompt", "width", "height", "input_image_0", "input_image_1"])

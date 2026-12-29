@@ -673,46 +673,71 @@ export function computeStageFrame(
     beat?.prop === 'broken_heart' ||
     Boolean(beat?.speechBubbles?.some((sb) => sb.style === 'thought'));
 
-  // Virtual camera choreography:
-  // - New person or idea enters -> ease out to wide shot (0.86 -> 0.94)
-  // - Key word / reveal -> quick punch-in to 1.20 over 0.3s (9 frames) then settle softly
-  // - Tense / personal line -> slow push-in (1.00 -> 1.08)
-  // - Otherwise -> gentle cinematic drift (1.00 -> 1.05)
-  let cameraZoom = 1.0 + easeInOutCubic(beatRatio) * (isVertical ? 0.045 : 0.09);
+  // Smooth virtual camera choreography:
+  // - Calm S-curve easing (easeInOutCubic) eliminates jarring velocity snaps between beats
+  // - New person or idea enters -> smooth wide establish gliding in gently
+  // - Key word / reveal -> fluid S-curve push-in (no harsh frame-0 slam) with soft hold settle
+  // - Tense / personal line -> slow breathing push-in
+  // - Otherwise -> gentle organic drift (calm, fluid, never hurried)
+  const smoothRatio = easeInOutCubic(beatRatio);
+  const camPattern = activeBeatIndex % 6;
+  let cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.085 : 0.165);
   if (isNewPersonOrIdea) {
-    const settleT = easeInOutCubic(Math.min(1, localFrame / (isVertical ? 28 : 22)));
+    const settleT = easeInOutCubic(Math.min(1, localFrame / (isVertical ? 34 : 28)));
     cameraZoom = isVertical
-      ? 0.87 + settleT * 0.09 + beatRatio * 0.025
-      : 0.84 + settleT * 0.14 + beatRatio * 0.03;
+      ? 0.88 + settleT * 0.11 + smoothRatio * 0.035
+      : 0.85 + settleT * 0.15 + smoothRatio * 0.04;
   } else if (isRevealOrKeyWord) {
-    const punchStart = hasDoorSlam ? 10 : isWalkPunchPair ? 28 : isVertical ? 4 : 2;
-    const punchFrames = isVertical ? 9 : 7;
-    const punchInT = easeOutCubic(Math.max(0, Math.min(1, (localFrame - punchStart) / punchFrames)));
-    const holdDecay = localFrame > punchStart + 24 ? easeInOutCubic(Math.min(1, (localFrame - punchStart - 24) / 26)) : 0;
+    const punchStart = hasDoorSlam ? 10 : isWalkPunchPair ? 26 : isVertical ? 2 : 0;
+    const punchFrames = isVertical ? 11 : 10;
+    const punchInT = easeInOutCubic(Math.max(0, Math.min(1, (localFrame - punchStart) / punchFrames)));
+    const holdDecay =
+      localFrame > punchStart + 26
+        ? easeInOutCubic(Math.min(1, (localFrame - punchStart - 26) / 30))
+        : 0;
     cameraZoom = isVertical
       ? 1.0 + punchInT * 0.2 - holdDecay * 0.06
-      : 1.0 + punchInT * 0.25 - holdDecay * 0.07;
+      : 1.0 + punchInT * 0.26 - holdDecay * 0.07;
   } else if (isTenseOrPersonal) {
-    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * (isVertical ? 0.08 : 0.13);
+    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.095 : 0.15);
   } else if (!isVertical) {
-    const mode16x9 = activeBeatIndex % 3;
-    if (mode16x9 === 0) {
-      cameraZoom = 1.0 + easeInOutCubic(beatRatio) * 0.13;
-    } else if (mode16x9 === 1) {
-      cameraZoom = 1.11 - easeInOutCubic(beatRatio) * 0.11;
+    if (camPattern === 0) {
+      cameraZoom = 1.0 + smoothRatio * 0.165;
+    } else if (camPattern === 1) {
+      cameraZoom = 1.15 - smoothRatio * 0.14;
+    } else if (camPattern === 2) {
+      cameraZoom = 1.02 + Math.sin(beatRatio * Math.PI) * 0.125;
+    } else if (camPattern === 3) {
+      cameraZoom = 0.96 + smoothRatio * 0.15;
+    } else if (camPattern === 4) {
+      cameraZoom = 1.13 - Math.sin(beatRatio * Math.PI) * 0.095;
     } else {
-      cameraZoom = 1.02 + Math.sin(beatRatio * Math.PI) * 0.09;
+      cameraZoom = 1.0 + smoothRatio * 0.13 + Math.sin(beatRatio * Math.PI) * 0.03;
+    }
+  } else {
+    if (camPattern === 0) {
+      cameraZoom = 1.0 + smoothRatio * 0.085;
+    } else if (camPattern === 1) {
+      cameraZoom = 1.10 - smoothRatio * 0.09;
+    } else if (camPattern === 2) {
+      cameraZoom = 1.02 + Math.sin(beatRatio * Math.PI) * 0.085;
+    } else if (camPattern === 3) {
+      cameraZoom = 0.97 + smoothRatio * 0.105;
+    } else if (camPattern === 4) {
+      cameraZoom = 1.09 - Math.sin(beatRatio * Math.PI) * 0.075;
+    } else {
+      cameraZoom = 1.01 + smoothRatio * 0.095;
     }
   }
 
   if (camera === 'close_up_eyes') {
-    cameraZoom = 2.45 + easeOutCubic(Math.min(1, localFrame / 20)) * 0.35;
+    cameraZoom = 2.48 + easeInOutCubic(Math.min(1, localFrame / 28)) * 0.36;
   } else if (camera === 'wide') {
-    cameraZoom = (isVertical ? 0.78 : 0.78) + easeInOutCubic(beatRatio) * (isVertical ? 0.05 : 0.09);
+    cameraZoom = 0.78 + smoothRatio * (isVertical ? 0.075 : 0.11);
   } else if (camera === 'low_angle') {
-    cameraZoom = (isVertical ? 1.1 : 1.12) + easeInOutCubic(beatRatio) * (isVertical ? 0.05 : 0.09);
+    cameraZoom = (isVertical ? 1.11 : 1.14) + smoothRatio * (isVertical ? 0.075 : 0.10);
   } else if (camera === 'overhead') {
-    cameraZoom = 1.0 + easeInOutCubic(beatRatio) * (isVertical ? 0.04 : 0.09);
+    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.065 : 0.10);
   }
 
   const shoutShake = hasShoutFx ? Math.sin(localFrame * 1.9) * (isVertical ? 3.5 : 5.5) : 0;
@@ -1027,7 +1052,7 @@ export function computeStageFrame(
       ? getSlotX(prevBeatForCam.figures[0].at, width, isVertical)
       : width * 0.5;
     const startPanX = width * 0.5 + (prevCamX - width * 0.5) * (!isVertical ? 0.32 : 0.2);
-    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 22));
+    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 30));
     const rawFocusX = startPanX + (desiredPanX - startPanX) * panT;
 
     // Gentle upward vertical pan during push-in/punch-in to keep faces hero-centered above captions
@@ -1308,7 +1333,7 @@ export function computeStageFrame(
       }
     }
 
-    const baseScale = isVertical ? 1.58 : 1.35;
+    const baseScale = isVertical ? 1.68 : 1.42;
     prop = {
       kind: cleanProp,
       x: px,

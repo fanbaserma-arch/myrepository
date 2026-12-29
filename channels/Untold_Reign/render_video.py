@@ -6,9 +6,9 @@ Resolution: 1080x1920 (9:16), 30 fps
 - Hard cuts when location stays the same; 0.4 s cross-dissolve on place changes.
   Outgoing clip is extended by 0.4 s before a dissolve so total timeline and
   WordBoundary captions stay tightly synced to voiceover.wav.
-- Centered white bold 44 px single-word captions with dark outline from captions.ass.
+- Multi-word bold 62 px captions (3-5 words, active word yellow #F4E34A, black outline) from captions.ass.
 - Music: first MP3 in channels/Untold_Reign/assets/music/ if present, else render without and log it.
-- Mastering: voice -16 LUFS, music -23 LUFS with light sidechain ducking and 1 s fade-in/out,
+- Mastering: warm storyteller EQ, voice -16 LUFS, music -23 LUFS with light sidechain ducking and 1 s fade-in/out,
   final mix -14 LUFS, true peak -1 dB.
 """
 
@@ -252,6 +252,9 @@ def assemble_and_mix_video(
         "-i", str(vo_wav),
         "-af",
         "aresample=44100,aformat=channel_layouts=stereo,"
+        "highpass=f=70,"
+        "equalizer=f=135:width_type=o:width=1.2:g=2.5,"
+        "equalizer=f=3200:width_type=o:width=1.5:g=1.2,"
         "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,"
         "loudnorm=I=-16:TP=-1.5:LRA=9",
         "-c:a", "pcm_s16le", str(vo_norm),

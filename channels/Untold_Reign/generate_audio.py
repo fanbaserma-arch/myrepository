@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
 Untold_Reign - Voice-over & Caption Timestamp Generator
-Voice: edge-tts en-US-AndrewNeural
-Rate: -6%, Pitch: +0Hz, Volume: +0%
-8 retries (5, 10, 20, 30, 45, 60, 60 s waits) bij netwerkfouten, 2 s pauze tussen scènes.
+Default voice: edge-tts en-US-AndrewNeural (rate=-6%, pitch=-4Hz, volume=+0%)
+Supports per-scene expressive overrides: voice, rate, pitch, volume, pause_after, whisper.
+8 retries (wait min(60, 5 * (attempt + 1)) s) on network errors, 2 s delay between scenes.
+Fails loudly on any error (no silent or fallback audio).
 
-Ondertitels:
-- Uit WordBoundary events (sample-nauwkeurig).
-- Eén woord tegelijk.
-- Wit (&H00FFFFFF&), vet, 44 px.
-- Donkere rand (3.0 px outline, &H00000000&).
-- Horizontaal gecentreerd op 50% hoogte (geen geel highlight, geen kaders).
+Ondertitels — exact dezelfde stijl als Unspoken_Standard:
+- 3–5 woorden tegelijk in beeld (gegroepeerd op leestekens en pauzes > 0.34 s).
+- Actief gesproken woord geel (#F4E34A = &H004AE3F4&).
+- Overige woorden wit (#FFFFFF = &H00FFFFFF&).
+- Bold DejaVu Sans, 62 px, dikke zwarte rand (5.5 px, &H00000000&), geen achtergrondkader.
+- YouTube Shorts / Reels safe zone (Alignment=2, MarginL=72, MarginR=132, MarginV=540).
 """
 
 from __future__ import annotations
@@ -26,11 +27,13 @@ from typing import Any, Dict, List, Optional
 
 VOICE = "en-US-AndrewNeural"
 RATE = "-6%"
-PITCH = "+0Hz"
+PITCH = "-4Hz"
 VOLUME = "+0%"
 MAX_RETRIES = 8
-RETRY_WAIT_SECONDS = (5, 10, 20, 30, 45, 60, 60)
 SCENE_REQUEST_DELAY_SEC = 2.0
+DEFAULT_PAUSE_AFTER_SEC = 0.24
+
+_ASS_PUNCT_BREAK_RE = re.compile(r"""[.!?,;:—…]["”’')]*$""")
 
 
 async def _synthesize_scene_tts(
@@ -69,22 +72,31 @@ async def _synthesize_scene_tts(
     return boundaries
 
 
-def synthesize_scene_with_retry(text: str, out_mp3: Path) -> List[Dict[str, Any]]:
+def synthesize_scene_with_retry(
+    text: str,
+    out_mp3: Path,
+    voice: str = VOICE,
+    rate: str = RATE,
+    pitch: str = PITCH,
+    volume: str = VOLUME,
+) -> List[Dict[str, Any]]:
     last_err: Optional[Exception] = None
     for attempt in range(MAX_RETRIES):
         try:
             if out_mp3.exists():
                 out_mp3.unlink()
-            bounds = asyncio.run(_synthesize_scene_tts(text, out_mp3))
+            bounds = asyncio.run(
+                _synthesize_scene_tts(text, out_mp3, voice=voice, rate=rate, pitch=pitch, volume=volume)
+            )
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
                 return bounds
             raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
         except Exception as exc:
             last_err = exc
             if attempt < MAX_RETRIES - 1:
-                wait_sec = RETRY_WAIT_SECONDS[min(attempt, len(RETRY_WAIT_SECONDS) - 1)]
+                wait_sec = min(60, 5 * (attempt + 1))
                 print(
-                    f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt: {exc} "
+                    f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt ({voice}): {exc} "
                     f"— wacht {wait_sec}s vóór volgende poging...",
                     file=sys.stderr,
                     flush=True,
@@ -92,7 +104,7 @@ def synthesize_scene_with_retry(text: str, out_mp3: Path) -> List[Dict[str, Any]
                 time.sleep(wait_sec)
             else:
                 print(
-                    f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt: {exc}",
+                    f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt ({voice}): {exc}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -100,17 +112,19 @@ def synthesize_scene_with_retry(text: str, out_mp3: Path) -> List[Dict[str, Any]
     raise RuntimeError(f"edge-tts mislukt na {MAX_RETRIES} pogingen voor tekst '{text[:50]}...': {last_err}")
 
 
-def _decode_pcm_mono_s16le(audio_path: Path, sample_rate: int = 44100):
+def _decode_pcm_mono_s16le(audio_path: Path, sample_rate: int = 44100, whisper: bool = False):
     import array
-    proc = subprocess.run(
-        [
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-i", str(audio_path),
-            "-ar", str(sample_rate), "-ac", "1", "-f", "s16le", "-",
-        ],
-        capture_output=True,
-        timeout=25,
-    )
+
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(audio_path)]
+    if whisper:
+        # Subtle hushed/intimate filter for whispered dialogue lines (no loudness loss beyond dramatic drop)
+        cmd.extend([
+            "-af",
+            "highpass=f=240,lowpass=f=5200,equalizer=f=3200:width_type=o:width=1.4:g=3.5,volume=0.72",
+        ])
+    cmd.extend(["-ar", str(sample_rate), "-ac", "1", "-f", "s16le", "-"])
+
+    proc = subprocess.run(cmd, capture_output=True, timeout=25)
     if proc.returncode != 0 or len(proc.stdout) < 2:
         return None
     raw = proc.stdout
@@ -121,7 +135,7 @@ def _decode_pcm_mono_s16le(audio_path: Path, sample_rate: int = 44100):
 
 def measure_leading_silence_sec(mp3_path: Path, threshold_db: float = -48.0) -> float:
     try:
-        samples = _decode_pcm_mono_s16le(mp3_path, 44100)
+        samples = _decode_pcm_mono_s16le(mp3_path, 44100, whisper=False)
         if not samples:
             return 0.0
         thresh = max(1, int(32767.0 * (10.0 ** (threshold_db / 20.0))))
@@ -141,13 +155,60 @@ def format_ass_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def build_ass_single_word_captions(words: List[Dict[str, Any]], res_x: int = 1080, res_y: int = 1920) -> str:
+def group_caption_chunks(
+    words: List[Dict[str, Any]],
+    max_words: int = 5,
+    pause_threshold_sec: float = 0.34,
+) -> List[List[Dict[str, Any]]]:
+    """Groepeert getimede woorden in gebalanceerde blokjes van 3–5 woorden (identiek aan Unspoken_Standard)."""
+    clean = [w for w in (words or []) if isinstance(w, dict) and str(w.get("word") or "").strip()]
+    if not clean:
+        return []
+
+    segments: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    for w in clean:
+        if cur:
+            prev = cur[-1]
+            gap = float(w["start"]) - float(prev["end"])
+            if gap > pause_threshold_sec or _ASS_PUNCT_BREAK_RE.search(str(prev["word"]).strip()):
+                segments.append(cur)
+                cur = []
+        cur.append(w)
+    if cur:
+        segments.append(cur)
+
+    cap = max(3, min(5, int(max_words)))
+    chunks: List[List[Dict[str, Any]]] = []
+    for seg in segments:
+        n = len(seg)
+        if n <= cap:
+            chunks.append(seg)
+            continue
+        chunk_count = (n + cap - 1) // cap
+        base_size = n // chunk_count
+        remainder = n % chunk_count
+        offset = 0
+        for c in range(chunk_count):
+            size = base_size + (1 if c < remainder else 0)
+            chunks.append(seg[offset : offset + size])
+            offset += size
+    return chunks
+
+
+def build_ass_subtitles(words: List[Dict[str, Any]], res_x: int = 1080, res_y: int = 1920) -> str:
     """
-    Genereert ASS ondertitels:
-    - Één woord per event (geen karaoke, geen geel highlight).
-    - Wit (&H00FFFFFF&), vet, 44 px, 3.0 px donkere rand + subtiele 1.0 px schaduw.
-    - Horizontaal gecentreerd op exact 50% hoogte (Alignment 5 = middle center).
+    Genereert ASS ondertitels in exact dezelfde stijl als Unspoken_Standard:
+    - 3–5 woorden tegelijk in beeld.
+    - Actief gesproken woord geel (#F4E34A = &H004AE3F4&), overige wit (&H00FFFFFF&).
+    - Bold DejaVu Sans, 62 px, 5.5 px zwarte rand, YouTube Shorts / Reels safe zone.
     """
+    font_size = 62
+    outline_w = 5.5
+    margin_l = 72
+    margin_r = 132
+    margin_v = 540
+
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {res_x}
@@ -157,12 +218,17 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: UntoldReignWords,DejaVu Sans,44,&H00FFFFFF&,&H00FFFFFF&,&H00000000&,&H80000000,-1,0,0,0,100,100,0,0,1,3.0,1.0,5,80,80,0,1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,{outline_w},0,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    lines: List[str] = []
+    if not words:
+        return header
+
+    # Normaliseer woordtijden strikt monotoon zonder cumulatieve drift
+    norm: List[Dict[str, Any]] = []
+    prev_start = -0.002
     for w in words:
         tok = (
             str(w.get("word") or "")
@@ -173,12 +239,47 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         )
         if not tok:
             continue
-        st = max(0.0, float(w.get("start") or 0.0))
-        en = max(st + 0.08, float(w.get("end") or (st + 0.20)))
-        lines.append(
-            f"Dialogue: 0,{format_ass_time(st)},{format_ass_time(en)},UntoldReignWords,,0,0,0,,{tok}"
-        )
+        raw_st = max(0.0, float(w.get("start") or 0.0))
+        st = max(prev_start + 0.002, raw_st)
+        en = max(st + 0.01, float(w.get("end") or (st + 0.12)))
+        norm.append({"word": tok, "start": st, "end": en})
+        prev_start = st
 
+    if not norm:
+        return header
+
+    chunks = group_caption_chunks(norm, max_words=5)
+    lines: List[str] = []
+    prev_end_cs = 0
+    for c_idx, chunk in enumerate(chunks):
+        next_chunk_first = chunks[c_idx + 1][0] if c_idx + 1 < len(chunks) else None
+        chunk_last = chunk[-1]
+        if next_chunk_first is not None:
+            chunk_end = (
+                next_chunk_first["start"]
+                if next_chunk_first["start"] <= chunk_last["end"] + 0.34
+                else min(next_chunk_first["start"], chunk_last["end"] + 0.14)
+            )
+        else:
+            chunk_end = chunk_last["end"] + 0.14
+
+        for w_idx, active_w in enumerate(chunk):
+            st_raw = active_w["start"]
+            en_raw = chunk[w_idx + 1]["start"] if w_idx + 1 < len(chunk) else chunk_end
+            st_cs = max(prev_end_cs, int(round(st_raw * 100)))
+            en_cs = max(st_cs + 1, int(round(en_raw * 100)))
+            prev_end_cs = en_cs
+
+            parts: List[str] = []
+            for j, item in enumerate(chunk):
+                color_tag = (
+                    r"\c&H004AE3F4&\3c&H00000000&" if j == w_idx else r"\c&H00FFFFFF&\3c&H00000000&"
+                )
+                parts.append(f"{{{color_tag}}}{item['word']}")
+            line_text = " ".join(parts)
+            lines.append(
+                f"Dialogue: 0,{format_ass_time(st_cs / 100.0)},{format_ass_time(en_cs / 100.0)},Default,,0,0,0,,{line_text}"
+            )
     return header + "\n".join(lines) + "\n"
 
 
@@ -222,7 +323,6 @@ def align_words_to_boundaries(
             "scene_id": scene_id,
         })
 
-    # Clamp any rounding-induced overlap between consecutive words
     for i in range(len(aligned) - 1):
         if aligned[i]["end"] > aligned[i + 1]["start"]:
             aligned[i]["end"] = round(max(aligned[i]["start"] + 0.05, aligned[i + 1]["start"]), 3)
@@ -250,10 +350,13 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
     temp_audio_dir = output_dir / "temp_audio"
     temp_audio_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"[Untold_Reign Voice] Starten van inspreken met {VOICE} (rate={RATE}, pitch={PITCH}, volume={VOLUME})...", flush=True)
+    print(
+        f"[Untold_Reign Voice] Starten van inspreken (default {VOICE}, rate={RATE}, pitch={PITCH}, volume={VOLUME})...",
+        flush=True,
+    )
 
     synthesized_count = 0
-    for idx, sc in enumerate(scenes):
+    for sc in scenes:
         scene_id = int(sc["id"])
         narration = str(sc.get("narration") or "").strip()
         if not narration:
@@ -262,13 +365,31 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
         if synthesized_count > 0:
             time.sleep(SCENE_REQUEST_DELAY_SEC)
 
-        mp3_path = temp_audio_dir / f"scene_{scene_id:02d}.mp3"
-        print(f"[Untold_Reign Voice] Scène {scene_id}/{len(scenes)}: \"{narration}\"", flush=True)
+        sc_voice = str(sc.get("voice") or VOICE).strip()
+        sc_rate = str(sc.get("rate") or RATE).strip()
+        sc_pitch = str(sc.get("pitch") or PITCH).strip()
+        sc_volume = str(sc.get("volume") or VOLUME).strip()
+        sc_whisper = bool(sc.get("whisper", False))
+        pause_after = max(0.08, min(1.2, float(sc.get("pause_after", DEFAULT_PAUSE_AFTER_SEC))))
 
-        boundaries = synthesize_scene_with_retry(narration, mp3_path)
+        mp3_path = temp_audio_dir / f"scene_{scene_id:02d}.mp3"
+        print(
+            f"[Untold_Reign Voice] Scène {scene_id}/{len(scenes)} ({sc_voice}, rate={sc_rate}, "
+            f"pitch={sc_pitch}, whisper={sc_whisper}): \"{narration}\"",
+            flush=True,
+        )
+
+        boundaries = synthesize_scene_with_retry(
+            narration,
+            mp3_path,
+            voice=sc_voice,
+            rate=sc_rate,
+            pitch=sc_pitch,
+            volume=sc_volume,
+        )
         synthesized_count += 1
         trim_lead_sec = measure_leading_silence_sec(mp3_path)
-        samples = _decode_pcm_mono_s16le(mp3_path, sample_rate)
+        samples = _decode_pcm_mono_s16le(mp3_path, sample_rate, whisper=sc_whisper)
         if not samples:
             raise RuntimeError(f"Kon PCM audio niet decoderen voor scène {scene_id}")
 
@@ -278,7 +399,11 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
 
         scene_start_sec = len(combined_pcm) / float(sample_rate)
 
-        raw_tokens = [t.strip() for t in re.sub(r"\s+", " ", narration).split(" ") if t.strip()]
+        raw_tokens = [
+            t.strip()
+            for t in re.sub(r"\s+", " ", narration).split(" ")
+            if t.strip() and t.strip() not in ("—", "–", "-")
+        ]
         scene_words = align_words_to_boundaries(
             raw_tokens=raw_tokens,
             boundaries=boundaries,
@@ -290,8 +415,8 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
         all_words.extend(scene_words)
 
         combined_pcm.extend(trimmed_samples)
-        # Korte natuurlijke pauze van 0.12s tussen scènes
-        pause_samples = array.array("h", [0] * int(0.12 * sample_rate))
+        # Dramatische pauze na elke scène (afgestemd op het verhaalritme)
+        pause_samples = array.array("h", [0] * int(round(pause_after * sample_rate)))
         combined_pcm.extend(pause_samples)
 
         scene_end_sec = len(combined_pcm) / float(sample_rate)
@@ -302,7 +427,6 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
             "duration": round(scene_end_sec - scene_start_sec, 3),
         })
 
-    # Sla de samengevoegde voiceover.wav op
     vo_wav = output_dir / "voiceover.wav"
     with wave.open(str(vo_wav), "wb") as wf:
         wf.setnchannels(1)
@@ -313,12 +437,11 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
     total_voice_duration = len(combined_pcm) / float(sample_rate)
     print(f"[Untold_Reign Voice] Voice-over gereed: {vo_wav} (duur: {total_voice_duration:.2f} s)", flush=True)
 
-    # Schrijf captions.json en captions.ass
     captions_json = output_dir / "captions.json"
     captions_json.write_text(json.dumps(all_words, indent=2, ensure_ascii=False), encoding="utf-8")
 
     captions_ass = output_dir / "captions.ass"
-    ass_content = build_ass_single_word_captions(all_words)
+    ass_content = build_ass_subtitles(all_words)
     captions_ass.write_text(ass_content, encoding="utf-8")
 
     timings_json = output_dir / "scene_timings.json"

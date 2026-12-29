@@ -2672,9 +2672,10 @@ def mix_final_video(
             *inputs,
             "-filter_complex", filter_complex,
             "-map", "0:v:0", "-map", "[aout]",
-            "-vf", f"ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
+            "-vf", f"unsharp=5:5:0.35:3:3:0.0,ass='{ass_filter_path}'",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-tune", "animation",
+            "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])
     else:
@@ -2683,9 +2684,10 @@ def mix_final_video(
             "-i", str(ren_mp4),
             "-i", str(vo_norm),
             "-map", "0:v:0", "-map", "1:a:0",
-            "-vf", f"ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
+            "-vf", f"unsharp=5:5:0.35:3:3:0.0,ass='{ass_filter_path}'",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-tune", "animation",
+            "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])
 

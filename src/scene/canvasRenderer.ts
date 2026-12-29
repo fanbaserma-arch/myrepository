@@ -2053,7 +2053,20 @@ function drawLightingLayer(
   localFrame: number,
   focusXs: number[],
 ): void {
-  if (lighting === 'default') return;
+  if (lighting === 'default') {
+    ctx.save();
+    const cx = focusXs[0] ?? width * 0.5;
+    const cy = floorY - (height > width ? 360 : 240);
+    const soft = ctx.createRadialGradient(cx, cy, 40, cx, cy, width * 0.52);
+    soft.addColorStop(0, 'rgba(244, 227, 74, 0.08)');
+    soft.addColorStop(0.5, 'rgba(255, 255, 255, 0.03)');
+    soft.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    ctx.fillStyle = soft;
+    ctx.fillRect(0, 0, width, height);
+    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 10);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   if (lighting === 'spotlight') {
     const cx = focusXs[0] ?? width * 0.5;
@@ -3729,6 +3742,8 @@ export function renderStageToCanvas(
   const { bgCanvas, overlayCanvas } = getStaticCanvasLayers(width, height, floorY);
 
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = STAGE_BG_COLOR;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bgCanvas, 0, 0);
@@ -3865,6 +3880,21 @@ export function renderStageToCanvas(
   }
 
   if (data.bubbles.length > 0) {
+    // Keep thematic prop symbol visible as a clean flanking accent instead of hiding it completely
+    if (data.prop && data.camera !== 'close_up_eyes') {
+      const firstBubble = data.bubbles[0];
+      const bCenter = firstBubble.left + firstBubble.width * 0.5;
+      const flankX = bCenter < width * 0.5 ? Math.min(width - 135, width * 0.84) : Math.max(135, width * 0.16);
+      const flankY = data.isVertical ? 715 : 355;
+      drawCanvasProp(ctx, {
+        ...data.prop,
+        x: flankX,
+        y: flankY + Math.sin(data.localFrame * 0.11) * 6,
+        scale: data.prop.scale * 0.72,
+        opacity: Math.min(0.88, data.prop.opacity * 0.92),
+      });
+    }
+
     for (const b of data.bubbles) {
       const cx = b.left + b.width / 2;
       const cy = b.top + b.height / 2;
@@ -3877,25 +3907,46 @@ export function renderStageToCanvas(
       const isShout = b.style === 'shout';
       const isCheck = b.style === 'check';
       const isThought = b.style === 'thought';
-      // Strictly yellow, white, and black speech & thought bubbles
-      ctx.fillStyle = isShout ? STAGE_BG_COLOR : isCheck ? STAGE_ACCENT : '#FFFFFF';
-      ctx.strokeStyle = isShout ? STAGE_ACCENT : isCheck ? STAGE_BG_COLOR : STAGE_ACCENT;
-      ctx.lineWidth = isShout ? 7 : 6;
+      // Strictly yellow (#F4E34A), white (#FFFFFF), and black (#07080c) luxury speech & thought bubbles
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
       if (isShout) {
-        const spikes = 14;
-        ctx.beginPath();
-        for (let i = 0; i < spikes * 2; i++) {
-          const ang = (i * Math.PI) / spikes;
-          const rx = (b.width * 0.5 + (i % 2 === 0 ? 18 : -4));
-          const ry = (b.height * 0.5 + (i % 2 === 0 ? 16 : -4));
-          const px = cx + Math.cos(ang) * rx;
-          const py = cy + Math.sin(ang) * ry;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
+        // Refined kinetic comic burst: sleek controlled alternating spikes with subtle inner glow
+        const spikes = 12;
+        const drawBurst = (padOut: number, padIn: number) => {
+          ctx.beginPath();
+          for (let i = 0; i < spikes * 2; i++) {
+            const ang = (i * Math.PI) / spikes - Math.PI * 0.5;
+            const mod = i % 2 === 0 ? (i % 4 === 0 ? 1.0 : 0.82) : 1.0;
+            const rx = b.width * 0.5 + (i % 2 === 0 ? padOut * mod : padIn);
+            const ry = b.height * 0.5 + (i % 2 === 0 ? padOut * 0.86 * mod : padIn * 0.85);
+            const px = cx + Math.cos(ang) * rx;
+            const py = cy + Math.sin(ang) * ry;
+            if (i === 0) ctx.moveTo(px, py);
+            else {
+              const prevAng = ((i - 1) * Math.PI) / spikes - Math.PI * 0.5;
+              const midAng = (prevAng + ang) * 0.5;
+              const mrX = b.width * 0.5 + (padIn - 5);
+              const mrY = b.height * 0.5 + (padIn - 5) * 0.85;
+              ctx.quadraticCurveTo(cx + Math.cos(midAng) * mrX, cy + Math.sin(midAng) * mrY, px, py);
+            }
+          }
+          ctx.closePath();
+        };
+        ctx.shadowColor = 'rgba(244, 227, 74, 0.28)';
+        ctx.shadowBlur = 18;
+        drawBurst(22, 2);
+        ctx.fillStyle = STAGE_BG_COLOR;
         ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.lineWidth = 5.5;
+        ctx.stroke();
+        // Subtle crisp white inner ring for depth
+        drawRoundedRectPath(ctx, b.left + 5, b.top + 5, Math.max(18, b.width - 10), Math.max(18, b.height - 10), 22);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       } else if (isThought) {
         const x0 = b.left;
@@ -3905,79 +3956,87 @@ export function renderStageToCanvas(
         const x1 = x0 + w;
         const y1 = y0 + h;
 
-        // Dynamic perimeter lobes covering all 4 corners and contoured sides
         const bumps: Array<[number, number, number]> = [
-          [x0 + 18, y0 + 18, 23],
-          [x1 - 18, y0 + 18, 23],
-          [x1 - 18, y1 - 18, 22],
-          [x0 + 18, y1 - 18, 22],
+          [x0 + 20, y0 + 20, 24],
+          [x1 - 20, y0 + 20, 24],
+          [x1 - 20, y1 - 20, 22],
+          [x0 + 20, y1 - 20, 22],
         ];
-
-        const nTop = Math.max(2, Math.min(6, Math.round((w - 50) / 60)));
+        const nTop = Math.max(2, Math.min(5, Math.round((w - 56) / 68)));
         for (let i = 1; i <= nTop; i++) {
           const t = i / (nTop + 1);
-          const bx = x0 + 18 + t * (w - 36);
-          const arch = Math.sin(t * Math.PI) * 4;
-          const by = y0 + 6 - arch;
-          const br = 24 + Math.sin(t * Math.PI) * 3;
-          bumps.push([bx, by, br]);
+          const bx = x0 + 20 + t * (w - 40);
+          const arch = Math.sin(t * Math.PI) * 5;
+          bumps.push([bx, y0 + 7 - arch, 25 + Math.sin(t * Math.PI) * 4]);
         }
-
-        const nBot = Math.max(2, Math.min(6, Math.round((w - 50) / 65)));
+        const nBot = Math.max(2, Math.min(5, Math.round((w - 56) / 72)));
         for (let i = 1; i <= nBot; i++) {
           const t = i / (nBot + 1);
-          const bx = x0 + 18 + t * (w - 36);
-          const arch = Math.sin(t * Math.PI) * 3;
-          const by = y1 - 6 + arch;
-          const br = 22 + Math.sin(t * Math.PI) * 3;
-          bumps.push([bx, by, br]);
+          const bx = x0 + 20 + t * (w - 40);
+          const arch = Math.sin(t * Math.PI) * 3.5;
+          bumps.push([bx, y1 - 7 + arch, 22 + Math.sin(t * Math.PI) * 3.5]);
         }
-
-        const nSide = Math.max(1, Math.min(4, Math.round((h - 50) / 50)));
+        const nSide = Math.max(1, Math.min(3, Math.round((h - 54) / 56)));
         for (let i = 1; i <= nSide; i++) {
           const t = i / (nSide + 1);
-          const by = y0 + 18 + t * (h - 36);
-          bumps.push([x0 + 6, by, 22]);
-          bumps.push([x1 - 6, by, 22]);
+          const by = y0 + 20 + t * (h - 40);
+          bumps.push([x0 + 7, by, 21]);
+          bumps.push([x1 - 7, by, 21]);
         }
 
-        // 1. Draw outer stroke of all cloud lobes in STAGE_ACCENT (#F4E34A) with white fill
-        ctx.lineWidth = 6;
-        ctx.strokeStyle = STAGE_ACCENT;
+        // Soft ambient drop aura behind sculpted cloud
+        ctx.save();
+        ctx.shadowColor = 'rgba(7, 8, 12, 0.55)';
+        ctx.shadowBlur = 22;
+        ctx.shadowOffsetY = 8;
         ctx.fillStyle = '#FFFFFF';
         for (const [bx, by, br] of bumps) {
           ctx.beginPath();
           ctx.arc(bx, by, br, 0, Math.PI * 2);
           ctx.fill();
+        }
+        ctx.restore();
+
+        // Crisp yellow outer rim on lobes
+        ctx.lineWidth = 8.5;
+        ctx.strokeStyle = STAGE_ACCENT;
+        for (const [bx, by, br] of bumps) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
           ctx.stroke();
         }
-
-        // 2. Clear interior intersections so cloud center is pure solid white without internal lines
+        // Seamless solid white interior fill clearing all lobe overlaps
         ctx.fillStyle = '#FFFFFF';
         for (const [bx, by, br] of bumps) {
           ctx.beginPath();
-          ctx.arc(bx, by, Math.max(4, br - 3.5), 0, Math.PI * 2);
+          ctx.arc(bx, by, br - 0.5, 0, Math.PI * 2);
           ctx.fill();
         }
-        drawRoundedRectPath(ctx, x0 + 6, y0 + 6, Math.max(20, w - 12), Math.max(20, h - 12), 22);
+        drawRoundedRectPath(ctx, x0 + 6, y0 + 6, Math.max(20, w - 12), Math.max(20, h - 12), 24);
         ctx.fill();
 
-        // 3. Three gracefully graded thought bubbles descending to thinker's crown
-        const trailStartX = Math.max(x0 + 28, Math.min(x1 - 28, b.tailTipX * 0.65 + cx * 0.35));
-        const trailStartY = y1 + 10;
-        const trailEndX = b.tailTipX;
-        const trailEndY = Math.max(trailStartY + 36, b.tailTipY);
+        // Subtle inner rim accent giving the thought cloud a polished floating feel
+        drawRoundedRectPath(ctx, x0 + 14, y0 + 14, Math.max(16, w - 28), Math.max(16, h - 28), 18);
+        ctx.strokeStyle = 'rgba(7, 8, 12, 0.08)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
 
+        // Elegantly graded curved 3-bead trail descending to thinker's crown
+        const trailStartX = Math.max(x0 + 30, Math.min(x1 - 30, b.tailTipX * 0.65 + cx * 0.35));
+        const trailStartY = y1 + 12;
+        const trailEndX = b.tailTipX;
+        const trailEndY = Math.max(trailStartY + 38, b.tailTipY);
         ctx.save();
-        ctx.lineWidth = 4.5;
+        ctx.lineWidth = 4;
         ctx.strokeStyle = STAGE_ACCENT;
         ctx.fillStyle = '#FFFFFF';
         for (const [tDot, rad] of [
-          [0.20, 13.0],
-          [0.54, 9.0],
-          [0.86, 5.5],
+          [0.18, 12.5],
+          [0.52, 8.5],
+          [0.86, 5.0],
         ] as Array<[number, number]>) {
-          const dx = trailStartX + (trailEndX - trailStartX) * tDot;
+          const arcOff = Math.sin(tDot * Math.PI) * (trailEndX >= trailStartX ? -5 : 5);
+          const dx = trailStartX + (trailEndX - trailStartX) * tDot + arcOff;
           const dy = trailStartY + (trailEndY - trailStartY) * tDot;
           ctx.beginPath();
           ctx.arc(dx, dy, rad, 0, Math.PI * 2);
@@ -3986,33 +4045,62 @@ export function renderStageToCanvas(
         }
         ctx.restore();
       } else {
-        drawRoundedRectPath(ctx, b.left, b.top, b.width, b.height, 26);
-        ctx.fill();
-        ctx.stroke();
+        // Seamless single-path speech / check bubble with smooth curved Bezier tail (zero patch seam!)
+        const x0 = b.left;
+        const y0 = b.top;
+        const x1 = b.left + b.width;
+        const y1 = b.top + b.height;
+        const rad = Math.min(32, b.height * 0.42, b.width * 0.36);
+        const tbL = Math.max(x0 + rad + 4, Math.min(x1 - rad - 30, b.tailBaseLeft));
+        const tbR = Math.min(x1 - rad - 4, Math.max(tbL + 22, b.tailBaseRight));
+        const tipX = b.tailTipX;
+        const tipY = b.tailTipY;
+
         ctx.beginPath();
-        ctx.moveTo(b.tailBaseLeft, b.top + b.height - 4);
-        ctx.lineTo(b.tailTipX, b.tailTipY);
-        ctx.lineTo(b.tailBaseRight, b.top + b.height - 4);
+        ctx.moveTo(x0 + rad, y0);
+        ctx.lineTo(x1 - rad, y0);
+        ctx.quadraticCurveTo(x1, y0, x1, y0 + rad);
+        ctx.lineTo(x1, y1 - rad);
+        ctx.quadraticCurveTo(x1, y1, x1 - rad, y1);
+        ctx.lineTo(tbR, y1);
+        ctx.quadraticCurveTo(tbR - 4, y1 + (tipY - y1) * 0.45, tipX, tipY);
+        ctx.quadraticCurveTo(tbL + 8, y1 + (tipY - y1) * 0.55, tbL, y1);
+        ctx.lineTo(x0 + rad, y1);
+        ctx.quadraticCurveTo(x0, y1, x0, y1 - rad);
+        ctx.lineTo(x0, y0 + rad);
+        ctx.quadraticCurveTo(x0, y0, x0 + rad, y0);
         ctx.closePath();
+
+        ctx.save();
+        ctx.shadowColor = isCheck ? 'rgba(244, 227, 74, 0.32)' : 'rgba(7, 8, 12, 0.58)';
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 7;
+        ctx.fillStyle = isCheck ? STAGE_ACCENT : '#FFFFFF';
         ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = isCheck ? STAGE_BG_COLOR : STAGE_ACCENT;
+        ctx.lineWidth = 5;
         ctx.stroke();
-        ctx.strokeStyle = isCheck ? STAGE_ACCENT : '#FFFFFF';
-        ctx.lineWidth = 8;
+
+        // Crisp subtle top inner highlight line for refined tactile polish
         ctx.beginPath();
-        ctx.moveTo(b.tailBaseLeft + 4, b.top + b.height - 3);
-        ctx.lineTo(b.tailBaseRight - 4, b.top + b.height - 3);
+        ctx.moveTo(x0 + rad + 4, y0 + 7);
+        ctx.lineTo(x1 - rad - 4, y0 + 7);
+        ctx.strokeStyle = isCheck ? 'rgba(255, 255, 255, 0.38)' : 'rgba(7, 8, 12, 0.08)';
+        ctx.lineWidth = 2;
         ctx.stroke();
       }
 
-      if (isCheck && (b.lines.length === 1 && (b.lines[0] === '✓' || b.lines[0].toLowerCase() === 'ok'))) {
+      if (isCheck && b.lines.length === 1 && (b.lines[0] === '✓' || b.lines[0].toLowerCase() === 'ok')) {
         ctx.strokeStyle = STAGE_BG_COLOR;
-        ctx.lineWidth = 11;
+        ctx.lineWidth = 10;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 26, cy + 2);
-        ctx.lineTo(cx - 6, cy + 22);
-        ctx.lineTo(cx + 28, cy - 20);
+        ctx.moveTo(cx - 24, cy + 2);
+        ctx.lineTo(cx - 5, cy + 20);
+        ctx.lineTo(cx + 26, cy - 18);
         ctx.stroke();
       } else {
         ctx.fillStyle = isShout ? '#FFFFFF' : STAGE_BG_COLOR;
