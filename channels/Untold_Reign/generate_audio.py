@@ -3,7 +3,7 @@
 Untold_Reign - Voice-over & Caption Timestamp Generator
 Voice: edge-tts en-US-AndrewNeural
 Rate: -6%, Pitch: +0Hz, Volume: +0%
-3 retries bij netwerkfouten.
+8 retries (5, 10, 20, 30, 45, 60, 60 s waits) bij netwerkfouten, 2 s pauze tussen scènes.
 
 Ondertitels:
 - Uit WordBoundary events (sample-nauwkeurig).
@@ -28,7 +28,9 @@ VOICE = "en-US-AndrewNeural"
 RATE = "-6%"
 PITCH = "+0Hz"
 VOLUME = "+0%"
-MAX_RETRIES = 3
+MAX_RETRIES = 8
+RETRY_WAIT_SECONDS = (5, 10, 20, 30, 45, 60, 60)
+SCENE_REQUEST_DELAY_SEC = 2.0
 
 
 async def _synthesize_scene_tts(
@@ -71,13 +73,29 @@ def synthesize_scene_with_retry(text: str, out_mp3: Path) -> List[Dict[str, Any]
     last_err: Optional[Exception] = None
     for attempt in range(MAX_RETRIES):
         try:
+            if out_mp3.exists():
+                out_mp3.unlink()
             bounds = asyncio.run(_synthesize_scene_tts(text, out_mp3))
             if out_mp3.exists() and out_mp3.stat().st_size > 0:
                 return bounds
+            raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
         except Exception as exc:
             last_err = exc
-            print(f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt: {exc}", file=sys.stderr)
-            time.sleep(1.5 * (attempt + 1))
+            if attempt < MAX_RETRIES - 1:
+                wait_sec = RETRY_WAIT_SECONDS[min(attempt, len(RETRY_WAIT_SECONDS) - 1)]
+                print(
+                    f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt: {exc} "
+                    f"— wacht {wait_sec}s vóór volgende poging...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(wait_sec)
+            else:
+                print(
+                    f"[Untold_Reign Voice] Poging {attempt + 1}/{MAX_RETRIES} mislukt: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
 
     raise RuntimeError(f"edge-tts mislukt na {MAX_RETRIES} pogingen voor tekst '{text[:50]}...': {last_err}")
 
@@ -234,16 +252,21 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
 
     print(f"[Untold_Reign Voice] Starten van inspreken met {VOICE} (rate={RATE}, pitch={PITCH}, volume={VOLUME})...", flush=True)
 
+    synthesized_count = 0
     for idx, sc in enumerate(scenes):
         scene_id = int(sc["id"])
         narration = str(sc.get("narration") or "").strip()
         if not narration:
             continue
 
+        if synthesized_count > 0:
+            time.sleep(SCENE_REQUEST_DELAY_SEC)
+
         mp3_path = temp_audio_dir / f"scene_{scene_id:02d}.mp3"
         print(f"[Untold_Reign Voice] Scène {scene_id}/{len(scenes)}: \"{narration}\"", flush=True)
 
         boundaries = synthesize_scene_with_retry(narration, mp3_path)
+        synthesized_count += 1
         trim_lead_sec = measure_leading_silence_sec(mp3_path)
         samples = _decode_pcm_mono_s16le(mp3_path, sample_rate)
         if not samples:
