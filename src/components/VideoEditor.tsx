@@ -135,6 +135,19 @@ function speechSignature(beats: Beat[], tempo: VideoTempo, voice: string): strin
   });
 }
 
+function beatsVisualSignature(beats: Beat[]): string {
+  const safeBeats = Array.isArray(beats) ? beats : [];
+  return JSON.stringify(sanitizeBeats(safeBeats));
+}
+
+function joinSpokenScript(beats: Beat[]): string {
+  return beats
+    .filter((b) => !b?.sectionCard)
+    .map((b) => String(b?.say ?? '').trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
 export default function VideoEditor({
   supabase,
   userId,
@@ -179,13 +192,17 @@ export default function VideoEditor({
   const prevVideoIdRef = useRef<string | null | undefined>(undefined);
 
   function applyPartnerGenderToBeatsList(list: Beat[], secondaryGender: 'girl' | 'boy'): Beat[] {
-    return list.map((b) => ({
-      ...b,
-      figures: b.figures.map((f) => ({
-        ...f,
-        gender: f.who === 'b' ? secondaryGender : 'boy',
-      })),
-    }));
+    return list.map((b) =>
+      b.manualOverride
+        ? b
+        : {
+            ...b,
+            figures: b.figures.map((f) => ({
+              ...f,
+              gender: f.who === 'b' ? secondaryGender : 'boy',
+            })),
+          },
+    );
   }
 
   function applyHpcPackage(pkg: HpcStoryboardPackage, infoMessage?: string) {
@@ -541,7 +558,9 @@ export default function VideoEditor({
   }
 
   function updateBeat(idx: number, patch: Partial<Beat>, markManual = false) {
-    const visualKeys: Array<keyof Beat> = [
+    const manualKeys: Array<keyof Beat> = [
+      'say',
+      'title',
       'prop',
       'lighting',
       'camera',
@@ -549,24 +568,31 @@ export default function VideoEditor({
       'arrow',
       'speechBubbles',
       'scenicAction',
+      'roomSetting',
       'barrier',
       'contrastTone',
       'figures',
+      'sectionCard',
+      'loopEnding',
     ];
-    const touchesVisual = markManual || visualKeys.some((k) => k in patch);
+    const touchesManual = markManual || manualKeys.some((k) => k in patch);
     setBeats((prev) =>
       prev.map((b, i) => {
         if (i !== idx) return b;
         const merged: Beat = { ...b, ...patch };
         if (typeof patch.title === 'string') {
-          merged.title = normalizeBeatTitle(patch.title);
+          merged.title = patch.title.toUpperCase();
         }
-        if (touchesVisual && !b.sectionCard) {
+        if (touchesManual && !b.sectionCard) {
           merged.manualOverride = true;
         }
         return merged;
       }),
     );
+    if ('say' in patch) {
+      const nextBeats = beats.map((b, i) => (i === idx ? { ...b, ...patch } : b));
+      setScript(joinSpokenScript(nextBeats));
+    }
   }
 
   function updateFigure(beatIdx: number, figIdx: number, patch: Partial<BeatFigure>) {
@@ -795,7 +821,9 @@ export default function VideoEditor({
   }
 
   function removeBeat(idx: number) {
-    setBeats((prev) => prev.filter((_, i) => i !== idx));
+    const next = beats.filter((_, i) => i !== idx);
+    setBeats(next);
+    setScript(joinSpokenScript(next));
   }
 
   function arrowValue(arrow?: BeatArrow): string {
@@ -820,10 +848,11 @@ export default function VideoEditor({
         ...working[0],
         say: cand.hook,
         title: cand.beatTitle,
+        manualOverride: true,
       };
       const sanitized = sanitizeBeats(working, splitOpts);
       setBeats(sanitized);
-      setScript(sanitized.map((b) => b?.say ?? '').join(' '));
+      setScript(joinSpokenScript(sanitized));
       setMessage(`Hook gewisseld naar: “${cand.hook}” (${cand.score}/20).`);
     }
   }
@@ -848,9 +877,20 @@ export default function VideoEditor({
     let workingBeats = beats;
     if (workingBeats.length === 0 && script.trim()) {
       workingBeats = splitScriptToBeats(script, splitOpts);
-      setBeats(workingBeats);
     }
-    const cleanBeats = sanitizeBeats(workingBeats, splitOpts);
+    const savedBeatsRaw = video && Array.isArray(video.beats) ? video.beats : [];
+    const lockedWorkingBeats = video
+      ? workingBeats.map((b, i) => {
+          if (b.sectionCard || b.manualOverride) return b;
+          const orig = savedBeatsRaw[i];
+          if (!orig || JSON.stringify(b) !== JSON.stringify(orig)) {
+            return { ...b, manualOverride: true };
+          }
+          return b;
+        })
+      : workingBeats;
+    const cleanBeats = sanitizeBeats(lockedWorkingBeats, splitOpts);
+    setBeats(cleanBeats);
     const cleanTitle = title.trim() || 'Untitled Explainer';
     const computedTimeline = buildSceneTimeline(cleanBeats, tempo);
     const resolvedTarget = autoLength
@@ -881,9 +921,17 @@ export default function VideoEditor({
       researchCitation: researchCitation ?? undefined,
     });
 
+    const savedVisualsMatch = video
+      ? beatsVisualSignature(savedBeatsRaw) === beatsVisualSignature(effectiveBeats)
+      : false;
+
     const existingRp = (video?.render_progress as RenderProgress | undefined) ?? {};
+    const keptRp: RenderProgress =
+      nextStatus === 'queued' || !savedSpeechMatches || !savedVisualsMatch
+        ? { ...existingRp, chunks: undefined }
+        : { ...existingRp };
     const nextRenderProgress: RenderProgress = {
-      ...(nextStatus === 'queued' ? {} : existingRp),
+      ...(nextStatus === 'queued' ? {} : keptRp),
       ...(hookCandidates.length > 0 ? { hook_candidates: hookCandidates } : {}),
       ...(researchCitation ? { research_citation: researchCitation } : {}),
       flagged_no_research: currentQc.flaggedNoSource,
@@ -964,7 +1012,15 @@ export default function VideoEditor({
         updatePayload.whisper_words = [];
         updatePayload.render_progress = nextRenderProgress;
         updatePayload.rendered_video_path = null;
+        updatePayload.final_video_path = null;
+        updatePayload.file_size_bytes = null;
         updatePayload.last_completed_step = 'draft';
+      } else if (!savedVisualsMatch) {
+        updatePayload.render_progress = nextRenderProgress;
+        updatePayload.rendered_video_path = null;
+        updatePayload.final_video_path = null;
+        updatePayload.file_size_bytes = null;
+        updatePayload.last_completed_step = video.voiceover_path ? 'voicing' : 'draft';
       }
     }
 
@@ -1055,17 +1111,30 @@ export default function VideoEditor({
     setError(null);
     setMessage(null);
     try {
-      const cleanBeats = sanitizeBeats(beats, splitOpts);
+      const savedBeatsRetry = Array.isArray(video.beats) ? video.beats : [];
+      const lockedRetryBeats = beats.map((b, i) => {
+        if (b.sectionCard || b.manualOverride) return b;
+        const orig = savedBeatsRetry[i];
+        if (!orig || JSON.stringify(b) !== JSON.stringify(orig)) {
+          return { ...b, manualOverride: true };
+        }
+        return b;
+      });
+      const cleanBeats = sanitizeBeats(lockedRetryBeats, splitOpts);
+      setBeats(cleanBeats);
       const speechValid = savedSpeechMatches && Boolean(video.voiceover_path);
+      const visualsValid = beatsVisualSignature(savedBeatsRetry) === beatsVisualSignature(cleanBeats);
       const resumeStep =
-        speechValid && video.last_completed_step && video.last_completed_step !== 'draft'
+        speechValid && visualsValid && video.last_completed_step && video.last_completed_step !== 'draft'
           ? video.last_completed_step
-          : 'queued';
+          : speechValid
+            ? 'voicing'
+            : 'queued';
 
       const existingRpRetry = (video.render_progress as RenderProgress | undefined) ?? {};
       const patch: Record<string, unknown> = {
         title: title.trim() || 'Nieuwe uitlegvideo',
-        script: script.trim(),
+        script: script.trim() || joinSpokenScript(cleanBeats),
         format,
         target_seconds: clampedTarget,
         tempo,
@@ -1074,6 +1143,7 @@ export default function VideoEditor({
         beats: cleanBeats,
         render_progress: {
           ...existingRpRetry,
+          ...(!speechValid || !visualsValid ? { chunks: undefined } : {}),
           default_character_a: 'boy',
           default_character_b: partnerGender,
         },
@@ -1088,6 +1158,12 @@ export default function VideoEditor({
         patch.whisper_words = [];
         patch.render_progress = {};
         patch.rendered_video_path = null;
+        patch.final_video_path = null;
+        patch.file_size_bytes = null;
+      } else if (!visualsValid) {
+        patch.rendered_video_path = null;
+        patch.final_video_path = null;
+        patch.file_size_bytes = null;
       }
 
       const { error: upErr } = await supabase
