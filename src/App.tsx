@@ -570,6 +570,9 @@ finally:
     return (
       <UntoldReignView
         dark={dark}
+        supabase={supabase}
+        session={session}
+        supabaseUrl={config.url}
         onToggleDark={() => setDark((d) => !d)}
         onBackToChannels={() => setSelectedChannel(null)}
       />

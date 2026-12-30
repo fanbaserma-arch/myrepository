@@ -672,10 +672,10 @@ test('16:9 videos have stronger kinetic pose motion, horizontal travel, and wide
 
   assert.ok(Math.abs(w0End.figures[0].x - w0Start.figures[0].x) >= 50, '16:9 walk_toward travels across the wide stage');
   assert.ok(Math.abs(v0End.figures[0].x - v0Start.figures[0].x) < 1, '9:16 walk_toward remains centered vertically');
-  assert.ok((w0End.cameraZoom - w0Start.cameraZoom) > (v0End.cameraZoom - v0Start.cameraZoom) * 1.8, '16:9 standard beat camera sweep is noticeably stronger');
+  assert.ok((w0End.cameraZoom - w0Start.cameraZoom) >= 0.04 && (w0End.cameraZoom - w0Start.cameraZoom) <= 0.09, `16:9 camera glide should be calm and steady, got ${w0End.cameraZoom - w0Start.cameraZoom}`);
 
-  const w2Punch = computeStageFrame('16:9', tl, tl.items[2].startFrame + 10);
-  assert.ok(w2Punch.cameraZoom >= 1.23, `Expected deeper 16:9 punch-in (>=1.23), got ${w2Punch.cameraZoom}`);
+  const w2Punch = computeStageFrame('16:9', tl, tl.items[2].startFrame + 14);
+  assert.ok(w2Punch.cameraZoom >= 1.11 && w2Punch.cameraZoom <= 1.16, `Expected controlled 16:9 reveal push-in (~1.13), got ${w2Punch.cameraZoom}`);
 
   const script = 'Look at this pattern today. Then notice how people react. Finally shift your response.';
   const beats16 = splitScriptToBeats(script, { format: '16:9' });

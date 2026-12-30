@@ -1696,6 +1696,7 @@ async def _tts_batch_async(
     concurrency: int = 1,
     request_delay_sec: float = TTS_REQUEST_DELAY_SEC,
     voice_remap: Optional[Dict[str, str]] = None,
+    lock_strict_voice: bool = False,
 ) -> Dict[int, List[Dict[str, Any]]]:
     safe_concurrency = max(1, int(concurrency or 1))
     sem = asyncio.Semaphore(safe_concurrency)
@@ -1712,11 +1713,15 @@ async def _tts_batch_async(
                 await asyncio.sleep(request_delay_sec)
             started_count += 1
             for attempt in range(TTS_MAX_RETRIES):
-                cand_voice = _pick_retry_voice(speaker_voice, attempt, remap)
+                cand_voice = (
+                    speaker_voice
+                    if lock_strict_voice
+                    else _pick_retry_voice(speaker_voice, attempt, remap)
+                )
                 try:
                     bounds = await _tts_to_mp3(text, cand_voice, rate, out_mp3, pitch=pitch or "+0Hz", volume=volume or "+0%")
                     if out_mp3.exists() and out_mp3.stat().st_size > 0:
-                        if cand_voice != remap.get(speaker_voice, speaker_voice):
+                        if not lock_strict_voice and cand_voice != remap.get(speaker_voice, speaker_voice):
                             remap[speaker_voice] = cand_voice
                             print(
                                 f"[Worker] TTS stemfallback vergrendeld bij beat {idx + 1}: "
@@ -1738,7 +1743,11 @@ async def _tts_batch_async(
                         )
                         raise RuntimeError(f"edge-tts mislukt bij beat {idx + 1}: {exc}") from exc
                     wait_sec = _tts_retry_wait_sec(attempt)
-                    next_voice = _pick_retry_voice(speaker_voice, attempt + 1, remap)
+                    next_voice = (
+                        speaker_voice
+                        if lock_strict_voice
+                        else _pick_retry_voice(speaker_voice, attempt + 1, remap)
+                    )
                     swap_note = f" (volgende poging met {next_voice})" if next_voice != cand_voice else ""
                     print(
                         f"[Worker] TTS beat {idx + 1} poging {attempt + 1}/{TTS_MAX_RETRIES} mislukt ({cand_voice}): {exc} "
@@ -1885,12 +1894,13 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str, is_devil: bool = 
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
-    font_size = 62 if is_vert else 30
-    outline_w = 5.5 if is_vert else 3.0
+    # 16:9: helder zichtbaar zonder te overheersen (48px op 1080p); 9:16: 62px binnen Shorts safe zone
+    font_size = 62 if is_vert else 48
+    outline_w = 5.5 if is_vert else 4.2
     # Binnen YouTube Shorts safe zone: links 72px, rechts 132px vrijhouden voor knoppen, onderkant 540px boven titel/UI
-    margin_l = 72 if is_vert else 180
-    margin_r = 132 if is_vert else 180
-    margin_v = 540 if is_vert else 46
+    margin_l = 72 if is_vert else 140
+    margin_r = 132 if is_vert else 140
+    margin_v = 540 if is_vert else 56
 
     # 3–5 woorden tegelijk in beeld: actief gesproken woord paars (#A855F7 = &H00F755A8&) bij duivel/horror, anders geel (#F4E34A = &H004AE3F4&); ongezegde woorden wit (#FFFFFF = &H00FFFFFF&), zwarte rand (#00000000)
     active_ass = "&H00F755A8&" if is_devil else "&H004AE3F4&"
@@ -2540,13 +2550,27 @@ def step_voicing(video: Dict[str, Any]) -> None:
         )
         loop_meta: Optional[Dict[str, Any]] = None
 
+        allow_dialogue_switch = os.environ.get("ALLOW_DIALOGUE_VOICE_SWITCH", "0").strip() == "1"
         tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
         beat_segments_map: Dict[int, List[Dict[str, Any]]] = {}
         narrator_count = 0
         for idx, b in enumerate(beats):
             if isinstance(b.get("sectionCard"), dict):
                 continue
-            segs = split_beat_tts_segments(b, voice)
+            if allow_dialogue_switch:
+                segs = split_beat_tts_segments(b, voice)
+            else:
+                raw_say = str(b.get("say") or "").strip()
+                clean_say = _prepare_expressive_tts_text(raw_say, "neutral") if raw_say else ""
+                segs = [{
+                    "text": clean_say,
+                    "voice": voice,
+                    "pitch": "+0Hz",
+                    "is_char": False,
+                    "who": "narrator",
+                }] if clean_say else []
+            if not segs:
+                continue
             beat_segments_map[idx] = segs
             is_loop_target = loop_active and idx == last_spoken_idx and len(segs) == 1
             if len(segs) == 1:
@@ -2591,13 +2615,21 @@ def step_voicing(video: Dict[str, Any]) -> None:
                         work / f"beat_{idx:03d}_s{s_i:02d}.mp3",
                     ))
         print(
-            f"[Worker] Stemvergrendeling actief: {narrator_count}/{len(beats)} vertelbeats ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz).",
+            f"[Worker] Strikte stemvergrendeling actief: {narrator_count}/{len(beats)} beats met één vaste stem ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz).",
             flush=True,
         )
-        # Strikt sequentieel (concurrency=1 + 2s pauze) voorkomt Microsoft IP-throttling / 1006 drops
+        # Strikt sequentieel (concurrency=1 + 2s pauze) en lock_strict_voice voorkomt stemwisselingen halverwege
         tts_voice_remap: Dict[str, str] = {}
         raw_bounds_map = (
-            asyncio.run(_tts_batch_async(tts_jobs, concurrency=1, request_delay_sec=TTS_REQUEST_DELAY_SEC, voice_remap=tts_voice_remap))
+            asyncio.run(
+                _tts_batch_async(
+                    tts_jobs,
+                    concurrency=1,
+                    request_delay_sec=TTS_REQUEST_DELAY_SEC,
+                    voice_remap=tts_voice_remap,
+                    lock_strict_voice=not allow_dialogue_switch,
+                )
+            )
             if tts_jobs
             else {}
         )

@@ -43,7 +43,7 @@ import {
 const GIRL_CONTEXT_RE = /\b(meisje|meisjes|vrouw|vrouwen|dame|dames|vriendin|vriendinnen|girl|girls|woman|women|lady|ladies|girlfriend|girlfriends|she|her)\b/i;
 const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|dating|crush|flirt\w*|verliefd\w*|in\s+love|liefde|love|liken|likes?\s+(?:you|her|him|someone|a\s+girl|me|each\s+other)|make\s+(?:her|someone|them|people)\s+like|get\s+someone\s+to\s+like|want\s+(?:her|someone)\s+to\s+like|if\s+(?:she|someone|they)\s+likes?|whether\s+(?:she|someone|they)\s+likes?|signs?\s+(?:she|someone)\s+likes?|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|attract\w*|aantrekk\w*|romant\w*|relatie|relationship|win\s+her|get\s+the\s+girl|hartjes|knuffel\w*|omhelz\w*|hugs?|hugging|kiss\w*|kus\w*|zoen\w*)\b/i;
 
-const POSE_TRANSITION_FRAMES = 10;
+const POSE_TRANSITION_FRAMES = 14;
 
 export const STAGE_ACCENT = '#F4E34A';
 export const STAGE_BG_COLOR = '#07080c';
@@ -682,85 +682,64 @@ export function computeStageFrame(
     beat?.prop === 'broken_heart' ||
     Boolean(beat?.speechBubbles?.some((sb) => sb.style === 'thought'));
 
-  // Smooth virtual camera choreography:
-  // - Calm S-curve easing (easeInOutCubic) eliminates jarring velocity snaps between beats
-  // - New person or idea enters -> smooth wide establish gliding in gently
-  // - Key word / reveal -> fluid S-curve push-in (no harsh frame-0 slam) with soft hold settle
-  // - Tense / personal line -> slow breathing push-in
-  // - Otherwise -> gentle organic drift (calm, fluid, never hurried)
+  // Steady, confident virtual camera choreography:
+  // - Anchored framing that never wanders or yo-yos between beats
+  // - New person enters -> gentle wide establish gliding smoothly back to 1.00
+  // - Key reveal / punch -> clean, controlled S-curve push-in with soft hold
+  // - Standard beat -> calm, subtle forward glide keeping viewer grounded
   const smoothRatio = easeInOutCubic(beatRatio);
-  const camPattern = activeBeatIndex % 6;
-  let cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.085 : 0.165);
+  let cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.065 : 0.055);
   if (isNewPersonOrIdea) {
-    const settleT = easeInOutCubic(Math.min(1, localFrame / (isVertical ? 34 : 28)));
+    const settleT = easeInOutCubic(Math.min(1, localFrame / (isVertical ? 36 : 34)));
     cameraZoom = isVertical
-      ? 0.88 + settleT * 0.11 + smoothRatio * 0.035
-      : 0.85 + settleT * 0.15 + smoothRatio * 0.04;
+      ? 0.89 + settleT * 0.11 + smoothRatio * 0.02
+      : 0.90 + settleT * 0.10 + smoothRatio * 0.025;
   } else if (isRevealOrKeyWord) {
     const punchStart = hasDoorSlam ? 10 : isWalkPunchPair ? 26 : isVertical ? 2 : 0;
-    const punchFrames = isVertical ? 11 : 10;
+    const punchFrames = isVertical ? 12 : 14;
     const punchInT = easeInOutCubic(Math.max(0, Math.min(1, (localFrame - punchStart) / punchFrames)));
     const holdDecay =
-      localFrame > punchStart + 26
-        ? easeInOutCubic(Math.min(1, (localFrame - punchStart - 26) / 30))
+      localFrame > punchStart + 28
+        ? easeInOutCubic(Math.min(1, (localFrame - punchStart - 28) / 34))
         : 0;
     cameraZoom = isVertical
-      ? 1.0 + punchInT * 0.2 - holdDecay * 0.06
-      : 1.0 + punchInT * 0.26 - holdDecay * 0.07;
+      ? 1.0 + punchInT * 0.2 - holdDecay * 0.05
+      : 1.0 + punchInT * 0.13 - holdDecay * 0.03;
   } else if (isTenseOrPersonal) {
-    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.095 : 0.15);
+    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.07 : 0.065);
+  } else if (activeBeatIndex === 0) {
+    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.075 : 0.065);
   } else if (!isVertical) {
-    if (camPattern === 0) {
-      cameraZoom = 1.0 + smoothRatio * 0.165;
-    } else if (camPattern === 1) {
-      cameraZoom = 1.15 - smoothRatio * 0.14;
-    } else if (camPattern === 2) {
-      cameraZoom = 1.02 + Math.sin(beatRatio * Math.PI) * 0.125;
-    } else if (camPattern === 3) {
-      cameraZoom = 0.96 + smoothRatio * 0.15;
-    } else if (camPattern === 4) {
-      cameraZoom = 1.13 - Math.sin(beatRatio * Math.PI) * 0.095;
-    } else {
-      cameraZoom = 1.0 + smoothRatio * 0.13 + Math.sin(beatRatio * Math.PI) * 0.03;
-    }
+    // Gentle, predictable forward glide on 16:9 (subtle variation, never snapping out/in)
+    const subtleAmp = activeBeatIndex % 2 === 0 ? 0.065 : 0.048;
+    cameraZoom = 1.0 + smoothRatio * subtleAmp;
   } else {
-    if (camPattern === 0) {
-      cameraZoom = 1.0 + smoothRatio * 0.085;
-    } else if (camPattern === 1) {
-      cameraZoom = 1.10 - smoothRatio * 0.09;
-    } else if (camPattern === 2) {
-      cameraZoom = 1.02 + Math.sin(beatRatio * Math.PI) * 0.085;
-    } else if (camPattern === 3) {
-      cameraZoom = 0.97 + smoothRatio * 0.105;
-    } else if (camPattern === 4) {
-      cameraZoom = 1.09 - Math.sin(beatRatio * Math.PI) * 0.075;
-    } else {
-      cameraZoom = 1.01 + smoothRatio * 0.095;
-    }
+    const subtleAmp = activeBeatIndex % 2 === 0 ? 0.075 : 0.055;
+    cameraZoom = 1.0 + smoothRatio * subtleAmp;
   }
 
   if (camera === 'close_up_eyes') {
-    cameraZoom = 2.48 + easeInOutCubic(Math.min(1, localFrame / 28)) * 0.36;
+    cameraZoom = 2.15 + easeInOutCubic(Math.min(1, localFrame / 32)) * 0.22;
   } else if (camera === 'wide') {
-    cameraZoom = 0.78 + smoothRatio * (isVertical ? 0.075 : 0.11);
+    cameraZoom = 0.86 + smoothRatio * (isVertical ? 0.05 : 0.055);
   } else if (camera === 'low_angle') {
-    cameraZoom = (isVertical ? 1.11 : 1.14) + smoothRatio * (isVertical ? 0.075 : 0.10);
+    cameraZoom = (isVertical ? 1.08 : 1.07) + smoothRatio * (isVertical ? 0.045 : 0.04);
   } else if (camera === 'overhead') {
-    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.065 : 0.10);
+    cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.045 : 0.045);
   }
 
   const devilScareImpact =
     posesSet.has('devil_scare') && localFrame >= 6 && localFrame <= 20
       ? Math.max(0, 1 - (localFrame - 6) / 14)
       : posesSet.has('devil_threat') && localFrame >= 8 && localFrame <= 18
-        ? Math.max(0, 1 - (localFrame - 8) / 10) * 0.55
+        ? Math.max(0, 1 - (localFrame - 8) / 10) * 0.45
         : 0;
-  const shoutShake = hasShoutFx ? Math.sin(localFrame * 1.9) * (isVertical ? 3.5 : 5.5) : 0;
-  const impactMag = Math.max(punchImpact, doorSlamImpact * 0.85, devilScareImpact * 0.78);
+  // Remove continuous jittery shoutShake; keep only crisp physical impact shakes
+  const impactMag = Math.max(punchImpact, doorSlamImpact * 0.72, devilScareImpact * 0.65);
   const cameraShakeX =
-    impactMag > 0.05 ? Math.sin(localFrame * 2.8) * impactMag * (isVertical ? 14 : 18) : shoutShake;
+    impactMag > 0.08 ? Math.sin(localFrame * 2.6) * impactMag * (isVertical ? 10 : 12) : 0;
   const cameraShakeY =
-    impactMag > 0.05 ? Math.cos(localFrame * 3.1) * impactMag * (isVertical ? 9 : 11) : shoutShake * 0.45;
+    impactMag > 0.08 ? Math.cos(localFrame * 2.9) * impactMag * (isVertical ? 6 : 7) : 0;
 
   const figures: ComputedFigure[] = rawFigures.map((fig, idx) => {
     let fx = getSlotX(fig.at, width, isVertical);
@@ -962,8 +941,8 @@ export function computeStageFrame(
     const slideOffset =
       isFirstBeat || isHugPair || isKissPair || isApproachPair || isWalkPunchPair || fig.pose === 'climb_stairs'
         ? 0
-        : (1 - slideProgress) * (isVertical ? 38 : 74) * slideDir;
-    const actionEnergy = isVertical ? 1 : 1.45;
+        : (1 - slideProgress) * (isVertical ? 28 : 48) * slideDir;
+    const actionEnergy = isVertical ? 1 : 1.18;
     const rawGeo = getPoseGeometry(effectivePose, localFrame, actionEnergy);
     let geo = rawGeo;
     if (!isFirstBeat && prevFig && prevBeatItem && localFrame < POSE_TRANSITION_FRAMES) {
@@ -1065,19 +1044,17 @@ export function computeStageFrame(
       return figures.length === 1 ? figures[0] : null;
     })();
     const desiredPanX = activeSpeaker
-      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (!isVertical ? 0.45 : isPair ? 0.34 : 0.25)
+      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (!isVertical ? 0.12 : isPair ? 0.14 : 0.10)
       : width * 0.5;
     const prevCamX = prevBeatForCam?.figures?.length === 1
       ? getSlotX(prevBeatForCam.figures[0].at, width, isVertical)
       : width * 0.5;
-    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * (!isVertical ? 0.32 : 0.2);
-    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 30));
+    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * (!isVertical ? 0.08 : 0.08);
+    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 42));
     const rawFocusX = startPanX + (desiredPanX - startPanX) * panT;
 
-    // Gentle upward vertical pan during push-in/punch-in to keep faces hero-centered above captions
-    const zoomBiasY = cameraZoom > 1.04
-      ? -Math.min(isVertical ? 88 : 54, (cameraZoom - 1.0) * (isVertical ? 320 : 190))
-      : 0;
+    // Smooth continuous upward pan bias as zoom increases (zero abrupt threshold jump)
+    const zoomBiasY = -Math.min(isVertical ? 48 : 30, Math.max(0, cameraZoom - 1.0) * (isVertical ? 220 : 145));
     const rawFocusY = height * 0.5 + zoomBiasY;
 
     // Safe viewport clamping: ensure head top, feet, and sides stay visible at current cameraZoom
@@ -1396,55 +1373,55 @@ export function computeStageFrame(
       const lines = wrapBubbleLines(sb.text, maxChars, isClash ? 2 : 3);
       if (lines.length === 0) return;
 
-      const floatY = Math.sin(localFrame * (style === 'shout' ? 0.45 : 0.14) + bi * 1.7) * (style === 'shout' ? 4 : 3);
+      const floatY = Math.sin(localFrame * 0.09 + bi * 1.4) * 2.2;
       const fontSize = style === 'check' || style === 'question'
-        ? (isVertical ? 54 : 44)
+        ? (isVertical ? 52 : 42)
         : isClash
-          ? (isVertical ? 36 : 30)
-          : (isVertical ? 40 : 32);
-      const lineHeight = Math.round(fontSize * 1.22);
+          ? (isVertical ? 34 : 28)
+          : (isVertical ? 38 : 31);
+      const lineHeight = Math.round(fontSize * 1.28);
       const padX =
         style === 'thought'
-          ? (isVertical ? 42 : 36)
+          ? (isVertical ? 40 : 34)
           : isClash
-            ? (isVertical ? 26 : 22)
-            : (isVertical ? 34 : 28);
+            ? (isVertical ? 28 : 24)
+            : (isVertical ? 36 : 32);
       const padY =
         style === 'thought'
           ? (isVertical ? 26 : 22)
           : isClash
-            ? (isVertical ? 18 : 14)
-            : (isVertical ? 22 : 18);
+            ? (isVertical ? 18 : 16)
+            : (isVertical ? 24 : 20);
       const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
       const bw = Math.min(
-        isClash ? Math.round(width * 0.44) : Math.round(width * 0.7),
-        Math.max(style === 'check' || style === 'question' ? 140 : (style === 'thought' ? 210 : 190), Math.round(longest * fontSize * 0.58 + padX * 2)),
+        isClash ? Math.round(width * 0.42) : Math.round(width * (isVertical ? 0.72 : 0.56)),
+        Math.max(style === 'check' || style === 'question' ? 132 : (style === 'thought' ? 200 : 184), Math.round(longest * fontSize * 0.58 + padX * 2)),
       );
       const bh = lineHeight * lines.length + padY * 2;
       const headTopY =
         camera === 'overhead'
           ? (isVertical ? 1050 : 590) - 96 * speakerFp.scale
           : speakerFp.y - 299 * speakerFp.scale;
-      const tailH = style === 'thought' ? 52 : 28;
-      // Stagger colliding bubbles slightly vertically for crisp visual tension
-      const staggerY = isClash ? (bi === 0 ? -36 : 22) : 0;
-      const bottom = headTopY - tailH - (isVertical ? 22 : 18) + floatY + staggerY;
-      const top = Math.max(titleCenterY + titleLineHeight + 12, bottom - bh);
+      const tailH = style === 'thought' ? 48 : 26;
+      // Clean vertical stagger for clashing bubbles with generous headline clearance
+      const staggerY = isClash ? (bi === 0 ? -24 : 14) : 0;
+      const bottom = headTopY - tailH - (isVertical ? 22 : 20) + floatY + staggerY;
+      const top = Math.max(titleCenterY + titleLineHeight + 24, bottom - bh);
       let cx = speakerFp.x;
       if (isClash) {
-        cx = bi === 0 ? Math.min(speakerFp.x + 28, width * 0.28) : Math.max(speakerFp.x - 28, width * 0.72);
+        cx = bi === 0 ? Math.min(speakerFp.x + 18, width * 0.30) : Math.max(speakerFp.x - 18, width * 0.70);
       } else if (speakerFp.fig.at === 'left') {
-        cx += 65;
+        cx += 26;
       } else if (speakerFp.fig.at === 'right') {
-        cx -= 65;
+        cx -= 26;
       }
-      const marginX = 36;
+      const marginX = isVertical ? 48 : 72;
       const left = Math.max(marginX, Math.min(width - marginX - bw, cx - bw / 2));
       const right = left + bw;
-      const tailTipX = Math.max(left + 32, Math.min(right - 32, speakerFp.x));
+      const tailTipX = Math.max(left + 44, Math.min(right - 44, speakerFp.x));
       const tailTipY = Math.max(
-        top + bh + (style === 'thought' ? 32 : 12),
-        headTopY - (style === 'thought' ? (isVertical ? 12 : 10) : (isVertical ? 8 : 6)) + floatY,
+        top + bh + (style === 'thought' ? 30 : 12),
+        headTopY - (style === 'thought' ? (isVertical ? 12 : 10) : (isVertical ? 10 : 8)) + floatY,
       );
       bubbles.push({
         who: sb.who,
@@ -1458,8 +1435,8 @@ export function computeStageFrame(
         height: bh,
         tailTipX,
         tailTipY,
-        tailBaseLeft: Math.max(left + 22, tailTipX - 18),
-        tailBaseRight: Math.min(right - 22, tailTipX + 18),
+        tailBaseLeft: Math.max(left + 32, tailTipX - 15),
+        tailBaseRight: Math.min(right - 32, tailTipX + 15),
         scale: pop.scale,
         opacity: isFirstBeat ? 1 : pop.opacity,
       });

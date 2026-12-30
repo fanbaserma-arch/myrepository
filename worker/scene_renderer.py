@@ -509,36 +509,36 @@ def wrap_bubble_lines(text: str, max_chars: int = 24, max_lines: int = 3) -> Lis
 
 def get_pose_geometry(pose_input: str, beat_frame: int, action_energy: float = 1.0) -> Dict[str, Any]:
     pose = sanitize_pose(pose_input)
-    breath = math.sin(beat_frame * 0.11) * 2.0
-    head_breath = math.sin(beat_frame * 0.11 - 0.5) * 1.3
-    speed_scale = min(1.6, action_energy) if action_energy > 1.05 else 1.0
-    action_t = _ease_out_cubic((beat_frame - (1.0 if action_energy > 1.05 else 2.0)) / (13.0 / speed_scale))
+    breath = math.sin(beat_frame * 0.085) * 1.8
+    head_breath = math.sin(beat_frame * 0.085 - 0.5) * 1.1
+    speed_scale = min(1.25, action_energy) if action_energy > 1.05 else 1.0
+    action_t = _ease_out_cubic((beat_frame - (1.0 if action_energy > 1.05 else 2.0)) / (15.0 / speed_scale))
     raw = _compute_base_pose_geometry(pose, beat_frame, breath, head_breath, action_t)
     if action_energy <= 1.05:
         return raw
-    boost = min(0.85, action_energy - 1.0)
-    wave_a = math.sin(beat_frame * 0.24) * 10.0 * boost
-    wave_b = math.cos(beat_frame * 0.21) * 9.0 * boost
-    arm_wave_scale = 0.35 if pose in ("punch", "walk_and_punch", "hug", "kiss", "door_slam", "sit_think") else 1.0
+    boost = min(0.6, action_energy - 1.0)
+    wave_a = math.sin(beat_frame * 0.11) * 4.5 * boost
+    wave_b = math.cos(beat_frame * 0.095) * 3.8 * boost
+    arm_wave_scale = 0.25 if pose in ("punch", "walk_and_punch", "hug", "kiss", "door_slam", "sit_think") else 1.0
     la = raw["leftArm"]
     ra = raw["rightArm"]
     out = dict(raw)
-    out["torsoRotate"] = float(raw.get("torsoRotate") or 0.0) + math.sin(beat_frame * 0.19) * 3.8 * boost
-    out["torsoDy"] = float(raw.get("torsoDy") or 0.0) - abs(math.sin(beat_frame * 0.22)) * 4.5 * boost
-    out["headRotate"] = float(raw.get("headRotate") or 0.0) + math.cos(beat_frame * 0.18) * 3.2 * boost
+    out["torsoRotate"] = float(raw.get("torsoRotate") or 0.0) + math.sin(beat_frame * 0.09) * 1.8 * boost
+    out["torsoDy"] = float(raw.get("torsoDy") or 0.0) + math.sin(beat_frame * 0.10) * 2.0 * boost
+    out["headRotate"] = float(raw.get("headRotate") or 0.0) + math.cos(beat_frame * 0.085) * 1.4 * boost
     out["leftArm"] = (
         la[0], la[1],
-        la[2] - wave_b * 0.35 * arm_wave_scale,
-        la[3] + wave_a * 0.4 * arm_wave_scale,
-        la[4] - wave_b * 0.7 * arm_wave_scale,
-        la[5] + wave_a * 0.85 * arm_wave_scale,
+        la[2] - wave_b * 0.30 * arm_wave_scale,
+        la[3] + wave_a * 0.35 * arm_wave_scale,
+        la[4] - wave_b * 0.55 * arm_wave_scale,
+        la[5] + wave_a * 0.65 * arm_wave_scale,
     )
     out["rightArm"] = (
         ra[0], ra[1],
-        ra[2] + wave_a * 0.35 * arm_wave_scale,
-        ra[3] + wave_b * 0.4 * arm_wave_scale,
-        ra[4] + wave_a * 0.75 * arm_wave_scale,
-        ra[5] + wave_b * 0.9 * arm_wave_scale,
+        ra[2] + wave_a * 0.30 * arm_wave_scale,
+        ra[3] + wave_b * 0.35 * arm_wave_scale,
+        ra[4] + wave_a * 0.60 * arm_wave_scale,
+        ra[5] + wave_b * 0.70 * arm_wave_scale,
     )
     return out
 
@@ -3446,18 +3446,18 @@ class FastStageRenderer:
         if not lines:
             return
         pop_scale, pop_op = (1.0, 1.0) if is_first_beat else _title_overshoot_scale(local_frame)
-        float_y = math.sin(local_frame * 0.14 + slot_index * 1.4) * 3.0
+        float_y = math.sin(local_frame * 0.09 + slot_index * 1.4) * 2.2
 
-        fs = (42 if style in ("question", "check") else 38) if self.is_vertical else 32
+        fs = (42 if style in ("question", "check") else 38) if self.is_vertical else (42 if style in ("question", "check") else 31)
         font = self._get_font(fs)
         tmp_img = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
         tmp_dr = ImageDraw.Draw(tmp_img)
         max_tw = max((tmp_dr.textbbox((0, 0), ln, font=font)[2] - tmp_dr.textbbox((0, 0), ln, font=font)[0]) for ln in lines)
-        line_h = int(round(fs * 1.24))
-        pad_x = 42 if (self.is_vertical and style == "thought") else (36 if style == "thought" else (34 if self.is_vertical else 28))
-        pad_y = 26 if (self.is_vertical and style == "thought") else (22 if style == "thought" else (22 if self.is_vertical else 18))
-        min_bw = 128 if style in ("question", "check") and len(raw_text) <= 2 else (210 if style == "thought" else 190)
-        bw = min(int(self.width * 0.64), max(min_bw, int(max_tw + pad_x * 2)))
+        line_h = int(round(fs * 1.28))
+        pad_x = 40 if (self.is_vertical and style == "thought") else (34 if style == "thought" else (36 if self.is_vertical else 32))
+        pad_y = 26 if (self.is_vertical and style == "thought") else (22 if style == "thought" else (24 if self.is_vertical else 20))
+        min_bw = 128 if style in ("question", "check") and len(raw_text) <= 2 else (200 if style == "thought" else 184)
+        bw = min(int(self.width * (0.72 if self.is_vertical else 0.56)), max(min_bw, int(max_tw + pad_x * 2)))
         bh = int(line_h * len(lines) + pad_y * 2)
 
         head_top_y = (
@@ -3465,24 +3465,29 @@ class FastStageRenderer:
             if camera == "overhead"
             else speaker_fp["y"] - 299.0 * speaker_fp["scale"]
         )
-        tail_h = 52.0 if style == "thought" else 28.0
-        stagger_y = -24.0 if slot_index == 1 else 0.0
-        box_bottom = head_top_y - tail_h - (22.0 if self.is_vertical else 18.0) + float_y + stagger_y
-        box_top = box_bottom - bh
+        tail_h = 48.0 if style == "thought" else 26.0
+        stagger_y = -20.0 if slot_index == 1 else 0.0
+        title_clearance = (410.0 if self.is_vertical else 255.0)
+        box_bottom = head_top_y - tail_h - (22.0 if self.is_vertical else 20.0) + float_y + stagger_y
+        box_top = max(title_clearance, box_bottom - bh)
+        box_bottom = box_top + bh
 
         cx = speaker_fp["x"]
         if speaker_fp["fig"].get("at") == "left":
-            cx += 38.0
+            cx += 26.0
         elif speaker_fp["fig"].get("at") == "right":
-            cx -= 38.0
-        margin_x = 46.0
+            cx -= 26.0
+        margin_x = 48.0 if self.is_vertical else 72.0
         box_left = max(margin_x, min(self.width - margin_x - bw, cx - bw / 2.0))
         box_right = box_left + bw
 
-        tail_tip_x = max(box_left + 32.0, min(box_right - 32.0, speaker_fp["x"]))
-        tail_tip_y = head_top_y - ((12.0 if self.is_vertical else 10.0) if style == "thought" else (8.0 if self.is_vertical else 6.0)) + float_y + stagger_y
-        tail_base_l = max(box_left + 20.0, tail_tip_x - 18.0)
-        tail_base_r = min(box_right - 20.0, tail_tip_x + 18.0)
+        tail_tip_x = max(box_left + 44.0, min(box_right - 44.0, speaker_fp["x"]))
+        tail_tip_y = max(
+            box_bottom + (30.0 if style == "thought" else 12.0),
+            head_top_y - ((12.0 if self.is_vertical else 10.0) if style == "thought" else (10.0 if self.is_vertical else 8.0)) + float_y,
+        )
+        tail_base_l = max(box_left + 32.0, tail_tip_x - 15.0)
+        tail_base_r = min(box_right - 32.0, tail_tip_x + 15.0)
 
         pad = 28
         sx0 = max(0, int(math.floor(box_left)) - pad)
@@ -3501,93 +3506,83 @@ class FastStageRenderer:
         fill_check = (*accent_rgb, alpha_val)
         fill_dark = (7, 8, 12, alpha_val)
         if style == "shout":
+            # Clean modern emphasis bubble: sleek rounded card with subtle inner hairline & crisp curved tail
             border_col = (*accent_rgb, alpha_val)
-            # Refined kinetic comic burst: sleek controlled alternating spikes with subtle inner ring
-            bcx, bcy = (lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0
-            base_rx, base_ry = (lx1 - lx0) / 2.0, (ly1 - ly0) / 2.0
-            pts_star: List[Tuple[float, float]] = []
-            spikes = 12
-            for i in range(spikes * 2):
-                ang = (i / (spikes * 2)) * math.pi * 2.0 - math.pi * 0.5
-                mod = (1.0 if i % 4 == 0 else 0.82) if i % 2 == 0 else 1.0
-                r_x = base_rx + (20.0 * mod if i % 2 == 0 else 2.0)
-                r_y = base_ry + (17.0 * mod if i % 2 == 0 else 1.5)
-                pts_star.append((bcx + math.cos(ang) * r_x, bcy + math.sin(ang) * r_y))
-            dr.polygon(pts_star, fill=fill_dark, outline=border_col, width=5)
+            tb_l = max(lx0 + 36.0, min(lx1 - 64.0, tail_base_l - sx0))
+            tb_r = min(lx1 - 36.0, max(tb_l + 20.0, tail_base_r - sx0))
+            tip_lx = tail_tip_x - sx0
+            tip_ly = tail_tip_y - sy0
+            tail_pts: List[Tuple[float, float]] = []
+            for s in range(7):
+                t = s / 6.0
+                mt = 1.0 - t
+                cx1, cy1 = tb_l + 5.0, ly1 + (tip_ly - ly1) * 0.52
+                tail_pts.append((
+                    mt * mt * tb_l + 2.0 * mt * t * cx1 + t * t * tip_lx,
+                    mt * mt * (ly1 - 3.0) + 2.0 * mt * t * cy1 + t * t * tip_ly,
+                ))
+            for s in range(1, 7):
+                t = s / 6.0
+                mt = 1.0 - t
+                cx2, cy2 = tb_r - 3.0, ly1 + (tip_ly - ly1) * 0.45
+                tail_pts.append((
+                    mt * mt * tip_lx + 2.0 * mt * t * cx2 + t * t * tb_r,
+                    mt * mt * tip_ly + 2.0 * mt * t * cy2 + t * t * (ly1 - 3.0),
+                ))
+            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=26, fill=fill_dark, outline=border_col, width=5)
+            dr.polygon(tail_pts, fill=fill_dark)
+            dr.line(tail_pts, fill=border_col, width=5, joint="curve")
+            dr.line([(tb_l + 3.0, ly1 - 3.0), (tb_r - 3.0, ly1 - 3.0)], fill=fill_dark, width=8)
             dr.rounded_rectangle(
-                (lx0 + 5.0, ly0 + 5.0, lx1 - 5.0, ly1 - 5.0),
+                (lx0 + 7.0, ly0 + 7.0, lx1 - 7.0, ly1 - 7.0),
                 radius=20,
-                outline=(255, 255, 255, int(round(alpha_val * 0.16))),
+                outline=(*accent_rgb, int(round(alpha_val * 0.30))),
                 width=2,
             )
         elif style == "thought":
+            # Neat symmetric modern thought cloud: clean capsule + uniform subtle scallops + tidy 3-dot trail
             border_col = (*accent_rgb, alpha_val)
             bw_l = lx1 - lx0
             bh_l = ly1 - ly0
+            r_corner = min(34.0, bh_l * 0.48)
+            top_bumps = max(2, min(4, int(round((bw_l - 60.0) / 88.0))))
+            lobes: List[Tuple[float, float, float]] = []
+            for i in range(1, top_bumps + 1):
+                t_f = i / (top_bumps + 1.0)
+                bx = lx0 + r_corner * 0.6 + t_f * (bw_l - r_corner * 1.2)
+                lobes.append((bx, ly0 + 4.0, 18.0))
+                lobes.append((bx, ly1 - 4.0, 17.0))
 
-            bumps: List[Tuple[float, float, float]] = [
-                (lx0 + 20.0, ly0 + 20.0, 24.0),
-                (lx1 - 20.0, ly0 + 20.0, 24.0),
-                (lx1 - 20.0, ly1 - 20.0, 22.0),
-                (lx0 + 20.0, ly1 - 20.0, 22.0),
-            ]
-            n_top = max(2, min(5, int(round((bw_l - 56.0) / 68.0))))
-            for i in range(1, n_top + 1):
-                t_f = i / (n_top + 1.0)
-                bx = lx0 + 20.0 + t_f * (bw_l - 40.0)
-                arch = math.sin(t_f * math.pi) * 5.0
-                bumps.append((bx, ly0 + 7.0 - arch, 25.0 + math.sin(t_f * math.pi) * 4.0))
-            n_bot = max(2, min(5, int(round((bw_l - 56.0) / 72.0))))
-            for i in range(1, n_bot + 1):
-                t_f = i / (n_bot + 1.0)
-                bx = lx0 + 20.0 + t_f * (bw_l - 40.0)
-                arch = math.sin(t_f * math.pi) * 3.5
-                bumps.append((bx, ly1 - 7.0 + arch, 22.0 + math.sin(t_f * math.pi) * 3.5))
-            n_side = max(1, min(3, int(round((bh_l - 54.0) / 56.0))))
-            for i in range(1, n_side + 1):
-                t_f = i / (n_side + 1.0)
-                by = ly0 + 20.0 + t_f * (bh_l - 40.0)
-                bumps.append((lx0 + 7.0, by, 21.0))
-                bumps.append((lx1 - 7.0, by, 21.0))
-
-            # Crisp yellow outer rim on lobes, then seamless solid white core clearing all overlaps
-            for bx, by, br in bumps:
-                dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=5)
-            for bx, by, br in bumps:
-                ri = max(4.0, br - 3.5)
+            for bx, by, br in lobes:
+                dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=4)
+            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=r_corner, fill=fill_white, outline=border_col, width=4)
+            for bx, by, br in lobes:
+                ri = max(4.0, br - 3.2)
                 dr.ellipse((bx - ri, by - ri, bx + ri, by + ri), fill=fill_white)
-            dr.rounded_rectangle((lx0 + 6.0, ly0 + 6.0, lx1 - 6.0, ly1 - 6.0), radius=24, fill=fill_white)
-            dr.rounded_rectangle(
-                (lx0 + 14.0, ly0 + 14.0, lx1 - 14.0, ly1 - 14.0),
-                radius=18,
-                outline=(7, 8, 12, int(round(alpha_val * 0.08))),
-                width=2,
-            )
+            dr.rounded_rectangle((lx0 + 3.0, ly0 + 3.0, lx1 - 3.0, ly1 - 3.0), radius=max(12.0, r_corner - 3.0), fill=fill_white)
 
-            # Elegantly graded curved 3-bead trail descending to thinker's crown
-            trail_start_x = max(lx0 + 30.0, min(lx1 - 30.0, (tail_tip_x - sx0) * 0.65 + ((lx0 + lx1) * 0.5) * 0.35))
-            trail_start_y = ly1 + 12.0
+            trail_start_x = max(lx0 + 34.0, min(lx1 - 34.0, (tail_tip_x - sx0) * 0.55 + ((lx0 + lx1) * 0.5) * 0.45))
+            trail_start_y = ly1 + 14.0
             tip_lx = tail_tip_x - sx0
-            tip_ly = max(trail_start_y + 38.0, tail_tip_y - sy0)
-            for t_dot, rad in ((0.18, 12.5), (0.52, 8.5), (0.86, 5.0)):
-                arc_off = math.sin(t_dot * math.pi) * (-5.0 if tip_lx >= trail_start_x else 5.0)
-                dx = trail_start_x + (tip_lx - trail_start_x) * t_dot + arc_off
+            tip_ly = max(trail_start_y + 34.0, tail_tip_y - sy0)
+            for t_dot, rad in ((0.14, 10.5), (0.50, 7.2), (0.86, 4.4)):
+                dx = trail_start_x + (tip_lx - trail_start_x) * t_dot
                 dy = trail_start_y + (tip_ly - trail_start_y) * t_dot
                 dr.ellipse((dx - rad, dy - rad, dx + rad, dy + rad), fill=fill_white, outline=border_col, width=4)
         else:
             is_chk = style == "check"
             bubble_fill = fill_check if is_chk else fill_white
             border_col = fill_dark if is_chk else (*accent_rgb, alpha_val)
-            tb_l = max(lx0 + 34.0, min(lx1 - 62.0, tail_base_l - sx0))
-            tb_r = min(lx1 - 34.0, max(tb_l + 22.0, tail_base_r - sx0))
+            tb_l = max(lx0 + 36.0, min(lx1 - 64.0, tail_base_l - sx0))
+            tb_r = min(lx1 - 36.0, max(tb_l + 20.0, tail_base_r - sx0))
             tip_lx = tail_tip_x - sx0
             tip_ly = tail_tip_y - sy0
             # Sample smooth curved quadratic Bezier tail for zero-seam sleek finish
-            tail_pts: List[Tuple[float, float]] = []
+            tail_pts = []
             for s in range(7):
                 t = s / 6.0
                 mt = 1.0 - t
-                cx1, cy1 = tb_l + 8.0, ly1 + (tip_ly - ly1) * 0.55
+                cx1, cy1 = tb_l + 6.0, ly1 + (tip_ly - ly1) * 0.55
                 tail_pts.append((
                     mt * mt * tb_l + 2.0 * mt * t * cx1 + t * t * tip_lx,
                     mt * mt * (ly1 - 3.0) + 2.0 * mt * t * cy1 + t * t * tip_ly,
@@ -4440,56 +4435,39 @@ class FastStageRenderer:
             or str(beat.get("prop") or "none") in ("exclamation", "lightning", "warning", "lightbulb", "key", "check")
         )
         smooth_ratio = _ease_in_out_cubic(beat_ratio)
-        cam_pattern = beat_idx % 6
         if camera == "close_up_eyes":
-            camera_zoom = 2.48 + _ease_in_out_cubic(min(1.0, local_frame / 28.0)) * 0.36
+            camera_zoom = 2.15 + _ease_in_out_cubic(min(1.0, local_frame / 32.0)) * 0.22
         elif camera == "wide":
-            camera_zoom = 0.80 + smooth_ratio * (0.075 if self.is_vertical else 0.11)
+            camera_zoom = 0.86 + smooth_ratio * (0.05 if self.is_vertical else 0.055)
         elif camera == "low_angle":
-            camera_zoom = (1.13 if self.is_vertical else 1.15) + smooth_ratio * (0.075 if self.is_vertical else 0.10)
+            camera_zoom = (1.08 if self.is_vertical else 1.07) + smooth_ratio * (0.045 if self.is_vertical else 0.04)
         elif camera == "overhead":
-            camera_zoom = 1.0 + smooth_ratio * (0.065 if self.is_vertical else 0.10)
+            camera_zoom = 1.0 + smooth_ratio * 0.045
         elif not self.is_vertical:
             if is_reveal_or_key:
                 punch_start = 10 if has_door_slam else (26 if is_walk_punch_pair else 0)
-                punch_in_t = _ease_in_out_cubic(max(0.0, min(1.0, (local_frame - punch_start) / 10.0)))
-                hold_decay = _ease_in_out_cubic(_clamp01((local_frame - punch_start - 26) / 30.0)) if local_frame > punch_start + 26 else 0.0
-                camera_zoom = 1.0 + punch_in_t * 0.26 - hold_decay * 0.07
+                punch_in_t = _ease_in_out_cubic(max(0.0, min(1.0, (local_frame - punch_start) / 14.0)))
+                hold_decay = _ease_in_out_cubic(_clamp01((local_frame - punch_start - 28) / 34.0)) if local_frame > punch_start + 28 else 0.0
+                camera_zoom = 1.0 + punch_in_t * 0.13 - hold_decay * 0.03
+            elif is_first_beat:
+                camera_zoom = 1.0 + smooth_ratio * 0.065
             else:
-                if cam_pattern == 0:
-                    camera_zoom = 1.0 + smooth_ratio * 0.165
-                elif cam_pattern == 1:
-                    camera_zoom = 1.15 - smooth_ratio * 0.14
-                elif cam_pattern == 2:
-                    camera_zoom = 1.02 + math.sin(beat_ratio * math.pi) * 0.125
-                elif cam_pattern == 3:
-                    camera_zoom = 0.96 + smooth_ratio * 0.15
-                elif cam_pattern == 4:
-                    camera_zoom = 1.13 - math.sin(beat_ratio * math.pi) * 0.095
-                else:
-                    camera_zoom = 1.0 + smooth_ratio * 0.13 + math.sin(beat_ratio * math.pi) * 0.03
+                subtle_amp = 0.065 if (beat_idx % 2 == 0) else 0.048
+                camera_zoom = 1.0 + smooth_ratio * subtle_amp
         else:
-            if cam_pattern == 0:
-                camera_zoom = 1.0 + smooth_ratio * 0.085
-            elif cam_pattern == 1:
-                camera_zoom = 1.10 - smooth_ratio * 0.09
-            elif cam_pattern == 2:
-                camera_zoom = 1.02 + math.sin(beat_ratio * math.pi) * 0.085
-            elif cam_pattern == 3:
-                camera_zoom = 0.97 + smooth_ratio * 0.105
-            elif cam_pattern == 4:
-                camera_zoom = 1.09 - math.sin(beat_ratio * math.pi) * 0.075
+            if is_first_beat:
+                camera_zoom = 1.0 + smooth_ratio * 0.075
             else:
-                camera_zoom = 1.01 + smooth_ratio * 0.095
+                subtle_amp = 0.075 if (beat_idx % 2 == 0) else 0.055
+                camera_zoom = 1.0 + smooth_ratio * subtle_amp
         devil_scare_impact = (
             max(0.0, 1.0 - (local_frame - 6) / 14.0) if ("devil_scare" in poses_set and 6 <= local_frame <= 20)
-            else (max(0.0, 1.0 - (local_frame - 8) / 10.0) * 0.55 if ("devil_threat" in poses_set and 8 <= local_frame <= 18) else 0.0)
+            else (max(0.0, 1.0 - (local_frame - 8) / 10.0) * 0.45 if ("devil_threat" in poses_set and 8 <= local_frame <= 18) else 0.0)
         )
-        impact_mag = max(punch_impact, door_slam_impact * 0.85, devil_scare_impact * 0.78, (0.25 if self.is_vertical else 0.42) if has_shout_fx else 0.0)
-        if not self.is_vertical and impact_mag > 0.05 and camera_zoom < 1.04:
-            camera_zoom = 1.04
-        shake_x = math.sin(local_frame * 2.8) * impact_mag * (14.0 if self.is_vertical else 18.0) if impact_mag > 0.05 else 0.0
-        shake_y = math.cos(local_frame * 3.1) * impact_mag * (9.0 if self.is_vertical else 11.0) if impact_mag > 0.05 else 0.0
+        # Keep only crisp physical impact shakes; eliminate jittery continuous shout shake
+        impact_mag = max(punch_impact, door_slam_impact * 0.72, devil_scare_impact * 0.65)
+        shake_x = math.sin(local_frame * 2.6) * impact_mag * (10.0 if self.is_vertical else 12.0) if impact_mag > 0.08 else 0.0
+        shake_y = math.cos(local_frame * 2.9) * impact_mag * (6.0 if self.is_vertical else 7.0) if impact_mag > 0.08 else 0.0
 
         fig_positions: List[Dict[str, Any]] = []
         for idx, fig in enumerate(figs):
@@ -4764,7 +4742,7 @@ class FastStageRenderer:
         prev_item = self.items[beat_idx - 1] if beat_idx > 0 else None
         prev_beat = prev_item["beat"] if prev_item else None
         prev_dur = max(1, prev_item["end_frame"] - prev_item["start_frame"]) if prev_item else 1
-        action_energy = 1.0 if self.is_vertical else 1.45
+        action_energy = 1.0 if self.is_vertical else 1.18
         for fp in fig_positions:
             fig = fp["fig"]
             who_id = "b" if fig.get("who") == "b" else "a"
@@ -4773,18 +4751,18 @@ class FastStageRenderer:
             raw_geo = get_pose_geometry(pose, local_frame, action_energy)
             geo = raw_geo
             prev_fig = None
-            if not is_first_beat and prev_beat and local_frame < 10:
+            if not is_first_beat and prev_beat and local_frame < 14:
                 prev_fig = next((pf for pf in (prev_beat.get("figures") or []) if ("b" if pf.get("who") == "b" else "a") == who_id), None)
                 if prev_fig is not None:
                     prev_geo = get_pose_geometry(sanitize_pose(prev_fig.get("pose")), prev_dur, action_energy)
-                    geo = _lerp_pose_geo(prev_geo, raw_geo, local_frame / 10.0)
+                    geo = _lerp_pose_geo(prev_geo, raw_geo, local_frame / 14.0)
             is_dlg_speaker = who_id in speaking_who_set
             is_thinking = (who_id in thinking_who_set) and not is_dlg_speaker
             # Spreek-mond en geluidsgolven horen strikt bij het daadwerkelijk sprekende personage (nooit bij denken)
             is_talking = False if is_thinking else (is_dlg_speaker if has_explicit_speech else bool(geo.get("forceTalking")))
             sdir = -1.0 if fp["is_left_side"] else 1.0
             no_slide = is_first_beat or prev_fig is not None or is_hug_pair or is_kiss_pair or is_approach_pair or is_walk_punch_pair or pose == "climb_stairs"
-            slide_off = 0.0 if no_slide else (1.0 - slide_p) * (56.0 if self.is_vertical else 84.0) * sdir
+            slide_off = 0.0 if no_slide else (1.0 - slide_p) * (28.0 if self.is_vertical else 48.0) * sdir
             fig_for_sprite = dict(fig)
             is_devil_pose = pose in ("devil_scare", "devil_taunt", "devil_threat")
             if who_id == "a" and is_devil_scene:
@@ -4916,11 +4894,10 @@ class FastStageRenderer:
                         fig_positions[0] if len(fig_positions) == 1 else None,
                     )
                 if active_fp is not None:
-                    pan_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 28.0))
-                    target_fx = self.width * 0.5 + (float(active_fp["x"]) - self.width * 0.5) * 0.45
+                    pan_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 42.0))
+                    target_fx = self.width * 0.5 + (float(active_fp["x"]) - self.width * 0.5) * 0.12
                     focus_x = self.width * 0.5 + (target_fx - self.width * 0.5) * pan_t
-                if eff_zoom > 1.04:
-                    focus_y = self.height * 0.5 - min(52.0, (eff_zoom - 1.0) * 185.0)
+                focus_y = self.height * 0.5 - min(30.0, max(0.0, eff_zoom - 1.0) * 145.0)
             cx0 = focus_x - cw * 0.5 - shake_x
             cy0 = focus_y - ch * 0.5 - shake_y
             cx0 = max(0.0, min(self.width - cw, cx0))

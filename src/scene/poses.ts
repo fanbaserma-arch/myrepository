@@ -247,39 +247,39 @@ const NEUTRAL_RIGHT_ARM: [number, number, number, number, number, number] = [22,
  */
 export function getPoseGeometry(poseInput: PoseName, beatFrame: number, actionEnergy = 1): PoseGeometry {
   const pose = sanitizePose(poseInput);
-  const breath = Math.sin(beatFrame * 0.11) * 2.0;
-  const headBreath = Math.sin(beatFrame * 0.11 - 0.5) * 1.3;
-  const speedScale = actionEnergy > 1.05 ? Math.min(1.6, actionEnergy) : 1;
-  const actionT = easeOut((beatFrame - (actionEnergy > 1.05 ? 1 : 2)) / (13 / speedScale));
+  const breath = Math.sin(beatFrame * 0.085) * 1.8;
+  const headBreath = Math.sin(beatFrame * 0.085 - 0.5) * 1.1;
+  const speedScale = actionEnergy > 1.05 ? Math.min(1.25, actionEnergy) : 1;
+  const actionT = easeOut((beatFrame - (actionEnergy > 1.05 ? 1 : 2)) / (15 / speedScale));
   const raw = computeBasePoseGeometry(pose, beatFrame, breath, headBreath, actionT);
   if (actionEnergy <= 1.05) {
     return raw;
   }
-  const boost = Math.min(0.85, actionEnergy - 1);
-  const waveA = Math.sin(beatFrame * 0.24) * 10 * boost;
-  const waveB = Math.cos(beatFrame * 0.21) * 9 * boost;
+  const boost = Math.min(0.6, actionEnergy - 1);
+  const waveA = Math.sin(beatFrame * 0.11) * 4.5 * boost;
+  const waveB = Math.cos(beatFrame * 0.095) * 3.8 * boost;
   const isLockedContact = pose === 'punch' || pose === 'walk_and_punch' || pose === 'hug' || pose === 'kiss' || pose === 'door_slam' || pose === 'sit_think';
-  const armWaveScale = isLockedContact ? 0.35 : 1;
+  const armWaveScale = isLockedContact ? 0.25 : 1;
   return {
     ...raw,
-    torsoRotate: (raw.torsoRotate ?? 0) + Math.sin(beatFrame * 0.19) * 3.8 * boost,
-    torsoDy: (raw.torsoDy ?? 0) - Math.abs(Math.sin(beatFrame * 0.22)) * 4.5 * boost,
-    headRotate: (raw.headRotate ?? 0) + Math.cos(beatFrame * 0.18) * 3.2 * boost,
+    torsoRotate: (raw.torsoRotate ?? 0) + Math.sin(beatFrame * 0.09) * 1.8 * boost,
+    torsoDy: (raw.torsoDy ?? 0) + Math.sin(beatFrame * 0.1) * 2.0 * boost,
+    headRotate: (raw.headRotate ?? 0) + Math.cos(beatFrame * 0.085) * 1.4 * boost,
     leftArm: [
       raw.leftArm[0],
       raw.leftArm[1],
-      raw.leftArm[2] - waveB * 0.35 * armWaveScale,
-      raw.leftArm[3] + waveA * 0.4 * armWaveScale,
-      raw.leftArm[4] - waveB * 0.7 * armWaveScale,
-      raw.leftArm[5] + waveA * 0.85 * armWaveScale,
+      raw.leftArm[2] - waveB * 0.3 * armWaveScale,
+      raw.leftArm[3] + waveA * 0.35 * armWaveScale,
+      raw.leftArm[4] - waveB * 0.55 * armWaveScale,
+      raw.leftArm[5] + waveA * 0.65 * armWaveScale,
     ],
     rightArm: [
       raw.rightArm[0],
       raw.rightArm[1],
-      raw.rightArm[2] + waveA * 0.35 * armWaveScale,
-      raw.rightArm[3] + waveB * 0.4 * armWaveScale,
-      raw.rightArm[4] + waveA * 0.75 * armWaveScale,
-      raw.rightArm[5] + waveB * 0.9 * armWaveScale,
+      raw.rightArm[2] + waveA * 0.3 * armWaveScale,
+      raw.rightArm[3] + waveB * 0.35 * armWaveScale,
+      raw.rightArm[4] + waveA * 0.6 * armWaveScale,
+      raw.rightArm[5] + waveB * 0.7 * armWaveScale,
     ],
   };
 }

@@ -1969,8 +1969,8 @@ class WorkerLogicTests(unittest.TestCase):
         ass_16_9 = worker.build_ass_subtitles(words, "16:9")
         self.assertIn("PlayResX: 1920", ass_16_9)
         self.assertIn("PlayResY: 1080", ass_16_9)
-        self.assertIn("Style: Default,DejaVu Sans,30,", ass_16_9)
-        self.assertIn(",1,3.0,0,2,180,180,46,1", ass_16_9)
+        self.assertIn("Style: Default,DejaVu Sans,48,", ass_16_9)
+        self.assertIn(",1,4.2,0,2,140,140,56,1", ass_16_9)
 
         geo_norm = scene_renderer.get_pose_geometry("explain", 24, 1.0)
         geo_16_9 = scene_renderer.get_pose_geometry("explain", 24, 1.45)

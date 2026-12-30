@@ -8,6 +8,11 @@ on:
         type: boolean
         required: false
         default: false
+      story_path:
+        description: "Path to story JSON (default: channels/Untold_Reign/story.json)"
+        type: string
+        required: false
+        default: "channels/Untold_Reign/story.json"
 
 concurrency:
   group: untold-reign-test
@@ -45,8 +50,9 @@ jobs:
           PYTHONUNBUFFERED: "1"
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          STORY_PATH: ${{ inputs.story_path || 'channels/Untold_Reign/story.json' }}
         run: |
-          python channels/Untold_Reign/run_pipeline.py ${{ inputs.skip_images && '--skip-images' || '' }}
+          python channels/Untold_Reign/run_pipeline.py --story "$STORY_PATH" ${{ inputs.skip_images && '--skip-images' || '' }}
 
       - name: Upload final.mp4, images, and scenes.json artifact
         uses: actions/upload-artifact@v4
@@ -60,4 +66,4 @@ jobs:
             channels/Untold_Reign/output/scenes.json
             channels/Untold_Reign/output/captions.json
             channels/Untold_Reign/output/scene_timings.json
-            channels/Untold_Reign/story.json
+            ${{ inputs.story_path || 'channels/Untold_Reign/story.json' }}

@@ -157,6 +157,50 @@ class UntoldReignPipelineTests(unittest.TestCase):
         names = [k for k, _ in files]
         self.assertEqual(names, ["prompt", "width", "height", "input_image_0", "input_image_1"])
 
+    def test_run_pipeline_parse_args_supports_optional_story_and_output_dir(self) -> None:
+        default_args = run_pipeline.parse_args([])
+        self.assertIsNone(default_args.story)
+        self.assertIsNone(default_args.output_dir)
+        custom_args = run_pipeline.parse_args([
+            "--story",
+            "channels/Untold_Reign/queued_story.json",
+            "--output-dir",
+            "channels/Untold_Reign/output_custom",
+            "--skip-images",
+        ])
+        self.assertEqual(str(custom_args.story), "channels/Untold_Reign/queued_story.json")
+        self.assertEqual(str(custom_args.output_dir), "channels/Untold_Reign/output_custom")
+        self.assertTrue(custom_args.skip_images)
+
+    def test_worker_colab_validates_uuid_paths_and_payload_limits(self) -> None:
+        import worker_colab
+
+        uid = "11111111-2222-3333-4444-555555555555"
+        vid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        self.assertEqual(
+            worker_colab.build_storage_object_path(uid, vid, "final.mp4"),
+            f"{uid}/untold_reign/{vid}/final.mp4",
+        )
+        with self.assertRaises(ValueError):
+            worker_colab.build_storage_object_path("../escape", vid, "final.mp4")
+        with self.assertRaises(ValueError):
+            worker_colab.build_storage_object_path(uid, "not-a-uuid", "final.mp4")
+
+        self.assertTrue(worker_colab.is_payload_too_large_response(413, ""))
+        self.assertTrue(
+            worker_colab.is_payload_too_large_response(400, '{"code":"EntityTooLarge","message":"Payload too large"}')
+        )
+        self.assertFalse(worker_colab.is_payload_too_large_response(400, "Bad request"))
+
+        fallback_story = worker_colab.resolve_story_payload({
+            "title": "A Quiet King",
+            "script": "A king watched his proud city. Then dawn arrived.",
+            "story_json": {},
+        })
+        self.assertEqual(fallback_story["title"], "A Quiet King")
+        self.assertEqual(len(fallback_story["scenes"]), 2)
+        self.assertIn("KING", fallback_story["scenes"][0]["characters"])
+
 
 if __name__ == "__main__":
     unittest.main()

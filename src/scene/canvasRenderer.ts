@@ -4326,131 +4326,117 @@ export function renderStageToCanvas(
       ctx.lineCap = 'round';
 
       if (isShout) {
-        // Refined kinetic comic burst: sleek controlled alternating spikes with subtle inner glow
-        const spikes = 12;
-        const drawBurst = (padOut: number, padIn: number) => {
-          ctx.beginPath();
-          for (let i = 0; i < spikes * 2; i++) {
-            const ang = (i * Math.PI) / spikes - Math.PI * 0.5;
-            const mod = i % 2 === 0 ? (i % 4 === 0 ? 1.0 : 0.82) : 1.0;
-            const rx = b.width * 0.5 + (i % 2 === 0 ? padOut * mod : padIn);
-            const ry = b.height * 0.5 + (i % 2 === 0 ? padOut * 0.86 * mod : padIn * 0.85);
-            const px = cx + Math.cos(ang) * rx;
-            const py = cy + Math.sin(ang) * ry;
-            if (i === 0) ctx.moveTo(px, py);
-            else {
-              const prevAng = ((i - 1) * Math.PI) / spikes - Math.PI * 0.5;
-              const midAng = (prevAng + ang) * 0.5;
-              const mrX = b.width * 0.5 + (padIn - 5);
-              const mrY = b.height * 0.5 + (padIn - 5) * 0.85;
-              ctx.quadraticCurveTo(cx + Math.cos(midAng) * mrX, cy + Math.sin(midAng) * mrY, px, py);
-            }
-          }
-          ctx.closePath();
-        };
+        // Clean modern emphasis bubble: sleek rounded shape with double accent rim & crisp curved pointer tail
+        const x0 = b.left;
+        const y0 = b.top;
+        const x1 = b.left + b.width;
+        const y1 = b.top + b.height;
+        const rad = Math.min(26, b.height * 0.38, b.width * 0.30);
+        const tbL = Math.max(x0 + rad + 8, Math.min(x1 - rad - 28, b.tailBaseLeft));
+        const tbR = Math.min(x1 - rad - 8, Math.max(tbL + 20, b.tailBaseRight));
+        const tipX = b.tailTipX;
+        const tipY = b.tailTipY;
+
+        ctx.beginPath();
+        ctx.moveTo(x0 + rad, y0);
+        ctx.lineTo(x1 - rad, y0);
+        ctx.quadraticCurveTo(x1, y0, x1, y0 + rad);
+        ctx.lineTo(x1, y1 - rad);
+        ctx.quadraticCurveTo(x1, y1, x1 - rad, y1);
+        ctx.lineTo(tbR, y1);
+        ctx.quadraticCurveTo(tbR - 3, y1 + (tipY - y1) * 0.45, tipX, tipY);
+        ctx.quadraticCurveTo(tbL + 5, y1 + (tipY - y1) * 0.52, tbL, y1);
+        ctx.lineTo(x0 + rad, y1);
+        ctx.quadraticCurveTo(x0, y1, x0, y1 - rad);
+        ctx.lineTo(x0, y0 + rad);
+        ctx.quadraticCurveTo(x0, y0, x0 + rad, y0);
+        ctx.closePath();
+
+        ctx.save();
         ctx.shadowColor = hexToRgba(stageAccent, 0.28);
         ctx.shadowBlur = 18;
-        drawBurst(22, 2);
+        ctx.shadowOffsetY = 6;
         ctx.fillStyle = STAGE_BG_COLOR;
         ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.restore();
+
         ctx.strokeStyle = stageAccent;
-        ctx.lineWidth = 5.5;
+        ctx.lineWidth = 4.8;
         ctx.stroke();
-        // Subtle crisp white inner ring for depth
-        drawRoundedRectPath(ctx, b.left + 5, b.top + 5, Math.max(18, b.width - 10), Math.max(18, b.height - 10), 22);
-        ctx.strokeStyle = hexToRgba(stageSecondary, 0.22);
-        ctx.lineWidth = 1.8;
+
+        // Refined subtle inner hairline frame
+        drawRoundedRectPath(ctx, x0 + 7, y0 + 7, Math.max(16, b.width - 14), Math.max(16, b.height - 14), Math.max(10, rad - 6));
+        ctx.strokeStyle = hexToRgba(stageAccent, 0.30);
+        ctx.lineWidth = 1.6;
         ctx.stroke();
       } else if (isThought) {
+        // Neat, symmetric modern thought bubble: clean capsule with subtle uniform cloud scallops & tidy 3-dot trail
         const x0 = b.left;
         const y0 = b.top;
         const w = b.width;
         const h = b.height;
         const x1 = x0 + w;
         const y1 = y0 + h;
+        const rCorner = Math.min(34, h * 0.48);
 
-        const bumps: Array<[number, number, number]> = [
-          [x0 + 20, y0 + 20, 24],
-          [x1 - 20, y0 + 20, 24],
-          [x1 - 20, y1 - 20, 22],
-          [x0 + 20, y1 - 20, 22],
-        ];
-        const nTop = Math.max(2, Math.min(5, Math.round((w - 56) / 68)));
-        for (let i = 1; i <= nTop; i++) {
-          const t = i / (nTop + 1);
-          const bx = x0 + 20 + t * (w - 40);
-          const arch = Math.sin(t * Math.PI) * 5;
-          bumps.push([bx, y0 + 7 - arch, 25 + Math.sin(t * Math.PI) * 4]);
-        }
-        const nBot = Math.max(2, Math.min(5, Math.round((w - 56) / 72)));
-        for (let i = 1; i <= nBot; i++) {
-          const t = i / (nBot + 1);
-          const bx = x0 + 20 + t * (w - 40);
-          const arch = Math.sin(t * Math.PI) * 3.5;
-          bumps.push([bx, y1 - 7 + arch, 22 + Math.sin(t * Math.PI) * 3.5]);
-        }
-        const nSide = Math.max(1, Math.min(3, Math.round((h - 54) / 56)));
-        for (let i = 1; i <= nSide; i++) {
-          const t = i / (nSide + 1);
-          const by = y0 + 20 + t * (h - 40);
-          bumps.push([x0 + 7, by, 21]);
-          bumps.push([x1 - 7, by, 21]);
-        }
-
-        // Soft ambient drop aura behind sculpted cloud
         ctx.save();
-        ctx.shadowColor = 'rgba(7, 8, 12, 0.55)';
-        ctx.shadowBlur = 22;
-        ctx.shadowOffsetY = 8;
+        ctx.shadowColor = 'rgba(7, 8, 12, 0.45)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 7;
+        drawRoundedRectPath(ctx, x0, y0, w, h, rCorner);
         ctx.fillStyle = stageSecondary;
-        for (const [bx, by, br] of bumps) {
-          ctx.beginPath();
-          ctx.arc(bx, by, br, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.fill();
         ctx.restore();
 
-        // Crisp accent outer rim on lobes
-        ctx.lineWidth = 8.5;
+        // Clean symmetric subtle outer cloud arc ticks along top & bottom
+        const topBumps = Math.max(2, Math.min(4, Math.round((w - 60) / 88)));
+        const botBumps = topBumps;
+        const lobes: Array<[number, number, number]> = [];
+        for (let i = 1; i <= topBumps; i++) {
+          const t = i / (topBumps + 1);
+          lobes.push([x0 + rCorner * 0.6 + t * (w - rCorner * 1.2), y0 + 4, 18]);
+        }
+        for (let i = 1; i <= botBumps; i++) {
+          const t = i / (botBumps + 1);
+          lobes.push([x0 + rCorner * 0.6 + t * (w - rCorner * 1.2), y1 - 4, 17]);
+        }
+        ctx.lineWidth = 6.5;
         ctx.strokeStyle = stageAccent;
-        for (const [bx, by, br] of bumps) {
+        for (const [bx, by, br] of lobes) {
           ctx.beginPath();
           ctx.arc(bx, by, br, 0, Math.PI * 2);
           ctx.stroke();
         }
-        // Seamless solid secondary interior fill clearing all lobe overlaps
-        ctx.fillStyle = stageSecondary;
-        for (const [bx, by, br] of bumps) {
-          ctx.beginPath();
-          ctx.arc(bx, by, br - 0.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        drawRoundedRectPath(ctx, x0 + 6, y0 + 6, Math.max(20, w - 12), Math.max(20, h - 12), 24);
-        ctx.fill();
-
-        // Subtle inner rim accent giving the thought cloud a polished floating feel
-        drawRoundedRectPath(ctx, x0 + 14, y0 + 14, Math.max(16, w - 28), Math.max(16, h - 28), 18);
-        ctx.strokeStyle = 'rgba(7, 8, 12, 0.12)';
-        ctx.lineWidth = 2;
+        drawRoundedRectPath(ctx, x0, y0, w, h, rCorner);
+        ctx.lineWidth = 4.2;
+        ctx.strokeStyle = stageAccent;
         ctx.stroke();
 
-        // Elegantly graded curved 3-bead trail descending to thinker's crown
-        const trailStartX = Math.max(x0 + 30, Math.min(x1 - 30, b.tailTipX * 0.65 + cx * 0.35));
-        const trailStartY = y1 + 12;
+        // Solid crisp inner fill clearing lobe seams for ultra-clean silhouette
+        ctx.fillStyle = stageSecondary;
+        for (const [bx, by, br] of lobes) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br - 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawRoundedRectPath(ctx, x0 + 2, y0 + 2, Math.max(16, w - 4), Math.max(16, h - 4), Math.max(12, rCorner - 2));
+        ctx.fill();
+
+        // Clean 3-bead descending trail pointing smoothly to speaker's crown
+        const trailStartX = Math.max(x0 + 34, Math.min(x1 - 34, b.tailTipX * 0.55 + cx * 0.45));
+        const trailStartY = y1 + 14;
         const trailEndX = b.tailTipX;
-        const trailEndY = Math.max(trailStartY + 38, b.tailTipY);
+        const trailEndY = Math.max(trailStartY + 34, b.tailTipY);
         ctx.save();
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 3.6;
         ctx.strokeStyle = stageAccent;
         ctx.fillStyle = stageSecondary;
         for (const [tDot, rad] of [
-          [0.18, 12.5],
-          [0.52, 8.5],
-          [0.86, 5.0],
+          [0.14, 10.5],
+          [0.50, 7.2],
+          [0.86, 4.4],
         ] as Array<[number, number]>) {
-          const arcOff = Math.sin(tDot * Math.PI) * (trailEndX >= trailStartX ? -5 : 5);
-          const dx = trailStartX + (trailEndX - trailStartX) * tDot + arcOff;
+          const dx = trailStartX + (trailEndX - trailStartX) * tDot;
           const dy = trailStartY + (trailEndY - trailStartY) * tDot;
           ctx.beginPath();
           ctx.arc(dx, dy, rad, 0, Math.PI * 2);

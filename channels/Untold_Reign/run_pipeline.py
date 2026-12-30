@@ -77,15 +77,34 @@ def write_scenes_manifest(story_path: Path, output_dir: Path, images_dir: Path) 
     return scenes_json_path
 
 
-def main() -> int:
+def parse_args(argv: List[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Untold_Reign Test Video Pipeline")
     parser.add_argument("--skip-images", action="store_true", help="Reuse existing generated scene images")
     parser.add_argument("--skip-audio", action="store_true", help="Reuse existing voiceover.wav and timings")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--story",
+        type=Path,
+        default=None,
+        help="Optional path to a queued story JSON file (defaults to channels/Untold_Reign/story.json)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Optional output directory (defaults to channels/Untold_Reign/output)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: List[str] | None = None) -> int:
+    args = parse_args(argv)
 
     root_dir = Path(__file__).resolve().parent
-    story_json = root_dir / "story.json"
-    output_dir = root_dir / "output"
+    story_json = args.story.resolve() if args.story else root_dir / "story.json"
+    if not story_json.exists():
+        print(f"[Untold_Reign] ERROR: story JSON not found: {story_json}", file=sys.stderr)
+        return 1
+    output_dir = args.output_dir.resolve() if args.output_dir else root_dir / "output"
     images_dir = output_dir / "images"
     music_dir = root_dir / "assets" / "music"
 
