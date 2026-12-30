@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -491,7 +492,7 @@ def compress_mp4_to_max_bytes(
     work: Path,
     force_720p: bool = False,
 ) -> Path:
-    """Comprimeert een MP4 met 2-pass libx264 zodat het bestand betrouwbaar onder `max_bytes` blijft."""
+    """Comprimeert een MP4 met snelle 2-pass libx264 (veryfast) zodat het bestand betrouwbaar onder `max_bytes` blijft."""
     info = ffprobe_info(src_mp4)
     duration = max(1.0, float(info.get("duration") or 1.0))
     has_audio = bool(info.get("has_audio"))
@@ -517,20 +518,20 @@ def compress_mp4_to_max_bytes(
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(src_mp4),
         *vf_args,
-        "-c:v", "libx264", "-preset", "medium", "-tune", "animation",
+        "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-threads", "0",
         "-b:v", str(video_bps), "-maxrate", str(maxrate_bps), "-bufsize", str(bufsize_bps),
         "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
         "-pass", "1", "-passlogfile", str(pass_log),
         "-an", "-f", "null", os.devnull,
     ]
-    run_cmd(pass1_cmd)
+    _run_ffmpeg_with_progress(pass1_cmd, duration, label="Compressie pass 1/2")
 
     audio_args = ["-c:a", "aac", "-b:a", f"{max(48, audio_bps // 1000)}k"] if has_audio else ["-an"]
     pass2_cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(src_mp4),
         *vf_args,
-        "-c:v", "libx264", "-preset", "medium", "-tune", "animation",
+        "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-threads", "0",
         "-b:v", str(video_bps), "-maxrate", str(maxrate_bps), "-bufsize", str(bufsize_bps),
         "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
         "-pass", "2", "-passlogfile", str(pass_log),
@@ -538,7 +539,7 @@ def compress_mp4_to_max_bytes(
         "-movflags", "+faststart",
         str(out_mp4),
     ]
-    run_cmd(pass2_cmd)
+    _run_ffmpeg_with_progress(pass2_cmd, duration, label="Compressie pass 2/2")
 
     for suffix in (".log", ".log.mbtree"):
         p_log = Path(f"{pass_log}-0{suffix}")
@@ -564,7 +565,7 @@ def upload_mp4_with_size_limit(
     if cur_size > max_bytes:
         print(
             f"[Worker] {src_mp4.name} is {cur_size / mb:.1f} MB (> {max_bytes / mb:.1f} MB limiet); "
-            f"comprimeer automatisch met 2-pass H.264...",
+            f"comprimeer automatisch met snelle 2-pass H.264...",
             flush=True,
         )
         comp_path = work / f"comp_0_{src_mp4.name}"
@@ -582,7 +583,10 @@ def upload_mp4_with_size_limit(
     attempt = 0
     while True:
         try:
+            t_up = time.time()
+            print(f"[Worker] Uploaden naar opslag: {object_path.split('/')[-1]} ({cur_size / mb:.1f} MB)...", flush=True)
             remote_path = sb_upload_private(object_path, cur_path.read_bytes(), "video/mp4")
+            print(f"[Worker] Upload voltooid ({cur_size / mb:.1f} MB in {time.time() - t_up:.1f}s).", flush=True)
             return remote_path, cur_size
         except StoragePayloadTooLargeError as exc:
             if attempt >= len(fallback_targets):
@@ -625,6 +629,90 @@ def run_cmd(cmd: List[str]) -> subprocess.CompletedProcess:
     if proc.returncode != 0:
         raise RuntimeError(f"Commando mislukt ({cmd[0]}): {proc.stderr.strip()[:400]}")
     return proc
+
+
+def _run_ffmpeg_with_progress(
+    cmd: List[str],
+    total_duration_sec: float,
+    label: str,
+    log_interval_sec: float = 5.0,
+) -> None:
+    """Draait ffmpeg met `-progress pipe:1` en logt regelmatig Nederlandse voortgang zodat de worker nooit lijkt te hangen."""
+    full_cmd = list(cmd)
+    if full_cmd and "-progress" not in full_cmd:
+        full_cmd[1:1] = ["-progress", "pipe:1", "-nostats"]
+
+    dur = max(0.1, float(total_duration_sec or 0.1))
+    start_ts = time.time()
+    last_log_ts = start_ts
+    cur_sec = 0.0
+    cur_speed = ""
+    stderr_lines: List[str] = []
+
+    proc = subprocess.Popen(
+        full_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+
+    def _drain_stderr() -> None:
+        if proc.stderr is None:
+            return
+        for line in proc.stderr:
+            stderr_lines.append(line)
+
+    err_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    err_thread.start()
+
+    try:
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line.startswith("out_time_us="):
+                    val = line.split("=", 1)[1].strip()
+                    if val and val != "N/A":
+                        try:
+                            cur_sec = max(cur_sec, int(val) / 1_000_000.0)
+                        except ValueError:
+                            pass
+                elif line.startswith("out_time_ms="):
+                    val = line.split("=", 1)[1].strip()
+                    if val and val != "N/A":
+                        try:
+                            cur_sec = max(cur_sec, int(val) / 1_000_000.0)
+                        except ValueError:
+                            pass
+                elif line.startswith("speed="):
+                    spd = line.split("=", 1)[1].strip()
+                    if spd and spd != "N/A":
+                        cur_speed = spd
+                elif line.startswith("progress="):
+                    now = time.time()
+                    state = line.split("=", 1)[1].strip()
+                    elapsed = now - start_ts
+                    pct = min(99 if state != "end" else 100, int(round((cur_sec / dur) * 100)))
+                    if state == "end" or (now - last_log_ts) >= log_interval_sec:
+                        speed_txt = f", {cur_speed}" if cur_speed else ""
+                        print(
+                            f"[Worker] {label}: {pct}% ({cur_sec:.0f}s/{dur:.0f}s{speed_txt}, {elapsed:.0f}s verlopen)",
+                            flush=True,
+                        )
+                        last_log_ts = now
+        rc = proc.wait()
+    finally:
+        err_thread.join(timeout=2.0)
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
+
+    if rc != 0:
+        err_text = "".join(stderr_lines).strip()
+        raise RuntimeError(f"Commando mislukt ({cmd[0]}): {err_text[:400]}")
 
 
 def ffprobe_info(media_path: Path) -> Dict[str, Any]:
@@ -2770,8 +2858,9 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
             bgm_path = work / f"music_input{Path(music_path).suffix or '.mp3'}"
             sb_download_private(music_path, bgm_path)
         else:
+            t_bgm = time.time()
             bgm_path, bgm_desc = resolve_background_music(music_path, script_text, vo_dur, work)
-            print(f"[Worker] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
+            print(f"[Worker] Achtergrondmuziek gekozen ({time.time() - t_bgm:.1f}s): {bgm_desc}", flush=True)
 
         sfx_path: Optional[Path] = None
         if music_path != "auto:none":
@@ -2779,7 +2868,13 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
             beats_raw = sanitize_beats(video.get("beats"))
             bd_raw = video.get("beat_durations") or []
             if beats_raw and bd_raw:
+                t_sfx = time.time()
+                print("[Worker] Subtiele geluidseffecten genereren...", flush=True)
                 sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
+                print(
+                    f"[Worker] Geluidseffecten {'klaar' if sfx_path else 'overgeslagen'} ({time.time() - t_sfx:.1f}s).",
+                    flush=True,
+                )
 
         final_mp4 = work / "final.mp4"
         beats_for_loop = sanitize_beats(video.get("beats"))
@@ -2891,9 +2986,16 @@ def mix_final_video(
     bgm_path: Optional[Path] = None,
     sfx_path: Optional[Path] = None,
     seamless_loop: bool = False,
+    max_bytes: Optional[int] = MAX_STORAGE_FILE_BYTES,
 ) -> None:
     """Normaliseert stem (-16 LUFS), subtiele muziek (-27 LUFS) en optionele zachte SFX vóór amix en brandt ASS-ondertiteling in."""
     vo_dur = max(0.5, ffprobe_info(vo_wav)["duration"])
+    src_info = ffprobe_info(ren_mp4)
+    orig_w = int(src_info.get("width") or 1080)
+    orig_h = int(src_info.get("height") or 1920)
+
+    t_norm = time.time()
+    print(f"[Worker] Audio normaliseren (voice-over, {vo_dur:.1f}s)...", flush=True)
     vo_norm = work / "voice_norm.wav"
     run_cmd([
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -2914,6 +3016,7 @@ def mix_final_video(
     next_idx = 2
 
     if use_music and bgm_path is not None:
+        print("[Worker] Audio normaliseren (achtergrondmuziek)...", flush=True)
         bgm_norm = work / "music_norm.wav"
         fade_in_d = 0.03 if seamless_loop else min(0.9, vo_dur * 0.25)
         fade_out_d = 0.03 if seamless_loop else min(1.2, vo_dur * 0.30)
@@ -2934,6 +3037,7 @@ def mix_final_video(
         next_idx += 1
 
     if use_sfx and sfx_path is not None:
+        print("[Worker] Audio normaliseren (SFX)...", flush=True)
         sfx_norm = work / "sfx_norm.wav"
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -2945,35 +3049,69 @@ def mix_final_video(
         mix_labels.append(f"[{next_idx}:a]")
         next_idx += 1
 
+    print(f"[Worker] Audionormalisatie klaar ({time.time() - t_norm:.1f}s).", flush=True)
+
+    # Kies bitrate/CRF in één enkele snelle pass zodat lange video's direct onder max_bytes (48 MB) blijven
+    audio_bps = 160_000 if vo_dur <= 180.0 else (128_000 if vo_dur <= 420.0 else 96_000)
+    audio_kbps = f"{audio_bps // 1000}k"
+    rate_args: List[str] = ["-crf", "18"]
+    vf_chain = f"ass='{ass_filter_path}'"
+
+    if max_bytes and max_bytes > 0:
+        target_total_bps = int((max_bytes * 0.88 * 8) / max(1.0, vo_dur))
+        max_video_bps = max(220_000, target_total_bps - audio_bps)
+        bufsize_bps = max(max_video_bps * 2, 1_000_000)
+        crf_val = "20" if max_video_bps < 4_500_000 else "18"
+        rate_args = [
+            "-crf", crf_val,
+            "-maxrate", str(max_video_bps),
+            "-bufsize", str(bufsize_bps),
+        ]
+        if max_video_bps < 650_000 and max(orig_w, orig_h) > 1280:
+            scale_expr = "scale=1280:720:flags=lanczos" if orig_w >= orig_h else "scale=720:1280:flags=lanczos"
+            vf_chain = f"{scale_expr},ass='{ass_filter_path}'"
+
+    limit_txt = f", max {max_bytes / (1024 * 1024):.0f} MB" if max_bytes else ""
+    print(f"[Worker] Eindvideo encoderen & ondertiteling inbranden ({vo_dur:.1f}s{limit_txt}, veryfast)...", flush=True)
+
+    encode_video_args = [
+        "-vf", vf_chain,
+        "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-threads", "0",
+        *rate_args,
+        "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", audio_kbps, "-shortest", "-movflags", "+faststart",
+        str(final_mp4),
+    ]
+
     if len(mix_labels) > 1:
         gain_comp = float(len(mix_labels))
         filter_complex = (
             f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0,"
             f"volume={gain_comp:.1f},alimiter=limit=-1.0dB[aout]"
         )
-        run_cmd([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            *inputs,
-            "-filter_complex", filter_complex,
-            "-map", "0:v:0", "-map", "[aout]",
-            "-vf", f"unsharp=5:5:0.35:3:3:0.0,ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-tune", "animation",
-            "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
-            str(final_mp4),
-        ])
+        _run_ffmpeg_with_progress(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                *inputs,
+                "-filter_complex", filter_complex,
+                "-map", "0:v:0", "-map", "[aout]",
+                *encode_video_args,
+            ],
+            vo_dur,
+            label="Eindmix",
+        )
     else:
-        run_cmd([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(ren_mp4),
-            "-i", str(vo_norm),
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-vf", f"unsharp=5:5:0.35:3:3:0.0,ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-tune", "animation",
-            "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
-            str(final_mp4),
-        ])
+        _run_ffmpeg_with_progress(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(ren_mp4),
+                "-i", str(vo_norm),
+                "-map", "0:v:0", "-map", "1:a:0",
+                *encode_video_args,
+            ],
+            vo_dur,
+            label="Eindmix",
+        )
 
     check = ffprobe_info(final_mp4)
     if not check["has_audio"] or check["width"] <= 0:
@@ -3015,8 +3153,9 @@ def step_final_mix(video: Dict[str, Any]) -> None:
             bgm_path = work / f"music_input{Path(music_path).suffix or '.mp3'}"
             sb_download_private(music_path, bgm_path)
         else:
+            t_bgm = time.time()
             bgm_path, bgm_desc = resolve_background_music(music_path, script_text, vo_dur, work)
-            print(f"[Worker] Achtergrondmuziek gekozen: {bgm_desc}", flush=True)
+            print(f"[Worker] Achtergrondmuziek gekozen ({time.time() - t_bgm:.1f}s): {bgm_desc}", flush=True)
 
         sfx_path: Optional[Path] = None
         if music_path != "auto:none":
@@ -3024,7 +3163,13 @@ def step_final_mix(video: Dict[str, Any]) -> None:
             beats_raw = sanitize_beats(video.get("beats"))
             bd_raw = video.get("beat_durations") or []
             if beats_raw and bd_raw:
+                t_sfx = time.time()
+                print("[Worker] Subtiele geluidseffecten genereren...", flush=True)
                 sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
+                print(
+                    f"[Worker] Geluidseffecten {'klaar' if sfx_path else 'overgeslagen'} ({time.time() - t_sfx:.1f}s).",
+                    flush=True,
+                )
 
         final_mp4 = work / "final.mp4"
         beats_for_loop = sanitize_beats(video.get("beats"))

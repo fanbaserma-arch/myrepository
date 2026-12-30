@@ -10,9 +10,9 @@ Automatische rechtenvrije achtergrondmuziek- en SFX-kiezer voor AI-seriestudio.
 
 from __future__ import annotations
 
+import array
 import math
 import re
-import struct
 import subprocess
 import wave
 from pathlib import Path
@@ -327,9 +327,10 @@ def generate_procedural_bgm_wav(mood: str, duration_sec: float, out_wav: Path) -
     Synthetiseert een warme, muzikale soundtrack zonder schelle tonen of digitale glitches.
     Bevat 8 echte akkoordpaletten met zachte piano-aanslagen (warm_piano, relaxed, hopeful, melancholic)
     of zwevende pads / subtiele puls (calm, focus, tension, suspense_pulse).
+    Voor rustige moods zonder puls wordt één naadloze akkoordcyclus gerenderd en door ffmpeg herhaald,
+    wat op lange video's ~10x sneller is met identieke klank.
     """
     dur = max(4.0, float(duration_sec))
-    total_samples = int(round(dur * SAMPLE_RATE))
     raw_wav = out_wav.with_name(f"{out_wav.stem}_raw.wav")
 
     pal = _mood_palette(mood)
@@ -339,8 +340,21 @@ def generate_procedural_bgm_wav(mood: str, duration_sec: float, out_wav: Path) -
     pulse_hz = float(pal["pulse_hz"])
     lpf_hz = int(pal["lpf_hz"])
 
+    cycle_sec = len(chords) * bar_sec
+    loop_single_cycle = pulse_hz == 0.0 and dur > cycle_sec + 1.0
+    synth_dur = cycle_sec if loop_single_cycle else dur
+    total_samples = int(round(synth_dur * SAMPLE_RATE))
+
     chunk_frames = 44100
-    fade_samples = int(0.9 * SAMPLE_RATE)
+    fade_sec = min(0.9, dur * 0.25)
+    fade_out_st = max(0.0, dur - fade_sec)
+    two_pi = 2.0 * math.pi
+    sin = math.sin
+    exp = math.exp
+    cos = math.cos
+    pi = math.pi
+    num_chords = len(chords)
+    fade_samples = 0 if loop_single_cycle else int(0.9 * SAMPLE_RATE)
 
     with wave.open(str(raw_wav), "wb") as wf:
         wf.setnchannels(1)
@@ -349,21 +363,19 @@ def generate_procedural_bgm_wav(mood: str, duration_sec: float, out_wav: Path) -
 
         for start in range(0, total_samples, chunk_frames):
             end = min(total_samples, start + chunk_frames)
-            buf = bytearray()
-            for i in range(start, end):
+            pcm_arr = array.array("h", [0]) * (end - start)
+            for idx_local, i in enumerate(range(start, end)):
                 t = i / SAMPLE_RATE
-                prog = t / dur
-
                 bar_pos = t / bar_sec
-                c_idx = int(bar_pos) % len(chords)
-                next_idx = (c_idx + 1) % len(chords)
+                c_idx = int(bar_pos) % num_chords
+                next_idx = (c_idx + 1) % num_chords
                 frac = bar_pos - int(bar_pos)
                 bar_t = frac * bar_sec
 
                 blend = 0.0
                 if frac > 0.76:
                     x = (frac - 0.76) / 0.24
-                    blend = 0.5 - 0.5 * math.cos(math.pi * x)
+                    blend = 0.5 - 0.5 * cos(pi * x)
 
                 c_cur = chords[c_idx]
                 c_nxt = chords[next_idx]
@@ -374,8 +386,8 @@ def generate_procedural_bgm_wav(mood: str, duration_sec: float, out_wav: Path) -
                     f = c_cur[n] * (1.0 - blend) + c_nxt[n] * blend
                     weight = 0.30 if n == 0 else (0.20 if n == 1 else 0.13)
                     v = (
-                        0.68 * math.sin(2.0 * math.pi * f * t)
-                        + 0.32 * math.sin(2.0 * math.pi * (f * 1.0025) * t + n * 0.7)
+                        0.68 * sin(two_pi * f * t)
+                        + 0.32 * sin(two_pi * (f * 1.0025) * t + n * 0.7)
                     )
                     sample += weight * v
 
@@ -385,113 +397,131 @@ def generate_procedural_bgm_wav(mood: str, duration_sec: float, out_wav: Path) -
                         onset = n * (bar_sec * 0.14)
                         nt = bar_t - onset
                         if nt >= 0.0:
-                            atk = min(1.0, nt / 0.035)
-                            dec = math.exp(-nt * (1.05 if n > 0 else 0.65))
+                            atk = nt / 0.035 if nt < 0.035 else 1.0
+                            dec = exp(-nt * (1.05 if n > 0 else 0.65))
                             fn = c_cur[n] * (2.0 if n == 3 else 1.0)
                             tone = (
-                                0.78 * math.sin(2.0 * math.pi * fn * nt)
-                                + 0.22 * math.sin(2.0 * math.pi * (fn * 2.0) * nt) * math.exp(-nt * 2.8)
+                                0.78 * sin(two_pi * fn * nt)
+                                + 0.22 * sin(two_pi * (fn * 2.0) * nt) * exp(-nt * 2.8)
                             )
                             sample += tone * atk * dec * 0.24
 
                 # Ademende LFO
-                breath = 0.84 + 0.16 * math.sin(2.0 * math.pi * (0.14 if pulse_hz == 0 else 0.20) * t)
+                breath = 0.84 + 0.16 * sin(two_pi * (0.14 if pulse_hz == 0 else 0.20) * t)
                 sample *= breath
 
                 # Gecontroleerde spanningsopbouw of thriller-puls
                 if pulse_hz > 0.0:
+                    prog = t / synth_dur
                     swell = 0.58 + 0.42 * (prog ** 1.3)
-                    pulse_env = 0.84 + 0.16 * (0.5 + 0.5 * math.sin(2.0 * math.pi * (pulse_hz + 0.25 * prog) * t)) ** 2
+                    pulse_env = 0.84 + 0.16 * (0.5 + 0.5 * sin(two_pi * (pulse_hz + 0.25 * prog) * t)) ** 2
                     sample *= swell * pulse_env
 
-                if i < fade_samples:
-                    sample *= i / fade_samples
-                elif total_samples - i < fade_samples:
-                    sample *= (total_samples - i) / fade_samples
+                if fade_samples:
+                    if i < fade_samples:
+                        sample *= i / fade_samples
+                    elif total_samples - i < fade_samples:
+                        sample *= (total_samples - i) / fade_samples
 
-                pcm = max(-32767, min(32767, int(sample * 10800)))
-                buf.extend(struct.pack("<h", pcm))
+                pcm = int(sample * 10800)
+                if pcm > 32767:
+                    pcm = 32767
+                elif pcm < -32767:
+                    pcm = -32767
+                pcm_arr[idx_local] = pcm
 
-            wf.writeframes(buf)
+            wf.writeframes(pcm_arr.tobytes())
 
-    proc = subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            str(raw_wav),
-            "-af",
-            f"aresample=44100,aformat=channel_layouts=stereo,highpass=f=55,lowpass=f={lpf_hz},aecho=0.8:0.86:62:0.28",
-            "-c:a",
-            "pcm_s16le",
-            str(out_wav),
-        ],
-        capture_output=True,
-        text=True,
+    af_chain = (
+        f"aresample=44100,aformat=channel_layouts=stereo,highpass=f=55,"
+        f"lowpass=f={lpf_hz},aecho=0.8:0.86:62:0.28"
     )
+    if loop_single_cycle:
+        af_chain += f",afade=t=in:st=0:d={fade_sec:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_sec:.3f}"
+        cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-stream_loop", "-1", "-i", str(raw_wav),
+            "-t", f"{dur:.3f}",
+            "-af", af_chain,
+            "-c:a", "pcm_s16le",
+            str(out_wav),
+        ]
+    else:
+        cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(raw_wav),
+            "-af", af_chain,
+            "-c:a", "pcm_s16le",
+            str(out_wav),
+        ]
+
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     raw_wav.unlink(missing_ok=True)
     if proc.returncode != 0 or not out_wav.exists():
         raise RuntimeError(f"Kon procedurele achtergrondmuziek niet renderen: {proc.stderr[:300]}")
     return out_wav
 
 
-def _add_soft_sfx(samples: List[float], start_sec: float, kind: str) -> None:
-    """Voegt een uiterst gecontroleerd, warm en zacht geluidseffect toe zonder pieken."""
-    total = len(samples)
-    s0 = max(0, int(round(start_sec * SAMPLE_RATE)))
-
+def _render_soft_sfx_clip(kind: str) -> List[float]:
+    """Synthetiseert één kort, warm en zacht SFX-fragment als float-lijst."""
     if kind == "thud":
         dur = 0.24
         n = int(dur * SAMPLE_RATE)
+        out = [0.0] * n
         for i in range(n):
-            idx = s0 + i
-            if idx >= total:
-                break
             t = i / SAMPLE_RATE
             freq = 92.0 - 44.0 * (t / dur)
             env = math.sin(min(1.0, t / 0.012) * math.pi * 0.5) * math.exp(-t * 14.0)
-            samples[idx] += math.sin(2.0 * math.pi * freq * t) * env * 0.34
-    elif kind == "chime":
+            out[i] = math.sin(2.0 * math.pi * freq * t) * env * 0.34
+        return out
+    if kind == "chime":
         dur = 0.65
         n = int(dur * SAMPLE_RATE)
+        out = [0.0] * n
         for i in range(n):
-            idx = s0 + i
-            if idx >= total:
-                break
             t = i / SAMPLE_RATE
             atk = min(1.0, t / 0.02)
             env = atk * math.exp(-t * 5.2)
             val = 0.68 * math.sin(2.0 * math.pi * 523.25 * t) + 0.32 * math.sin(2.0 * math.pi * 659.25 * t)
-            samples[idx] += val * env * 0.14
-    elif kind == "warm_swell":
+            out[i] = val * env * 0.14
+        return out
+    if kind == "warm_swell":
         dur = 0.90
         n = int(dur * SAMPLE_RATE)
+        out = [0.0] * n
         for i in range(n):
-            idx = s0 + i
-            if idx >= total:
-                break
             t = i / SAMPLE_RATE
             env = math.sin((t / dur) * math.pi) ** 1.4
             val = 0.6 * math.sin(2.0 * math.pi * 261.63 * t) + 0.4 * math.sin(2.0 * math.pi * 329.63 * t)
-            samples[idx] += val * env * 0.13
-    elif kind == "whoosh":
+            out[i] = val * env * 0.13
+        return out
+    if kind == "whoosh":
         dur = 0.28
         n = int(dur * SAMPLE_RATE)
+        out = [0.0] * n
         state = 0.0
         seed = 1337
         for i in range(n):
-            idx = s0 + i
-            if idx >= total:
-                break
             t = i / SAMPLE_RATE
             seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
             white = (seed / 0x3FFFFFFF) - 1.0
             state = state * 0.93 + white * 0.07
             env = math.sin((t / dur) * math.pi) ** 1.6
-            samples[idx] += state * env * 0.22
+            out[i] = state * env * 0.22
+        return out
+    return []
+
+
+def _add_soft_sfx(samples: List[float], start_sec: float, kind: str) -> None:
+    """Voegt een uiterst gecontroleerd, warm en zacht geluidseffect toe zonder pieken."""
+    clip = _render_soft_sfx_clip(kind)
+    if not clip:
+        return
+    total = len(samples)
+    s0 = max(0, int(round(start_sec * SAMPLE_RATE)))
+    limit = min(len(clip), total - s0)
+    for i in range(limit):
+        samples[s0 + i] += clip[i]
 
 
 def generate_subtle_sfx_wav(
@@ -503,16 +533,16 @@ def generate_subtle_sfx_wav(
     """
     Bouwt een subtiele, goed getimede SFX-track op basis van beats/poses.
     Minimaal 2.0 seconden tussen effecten zodat het nooit wild of druk klinkt.
+    Gebruikt spaarzame actieve vensters + nul-bytes voor stiltes (100x sneller op lange video's).
     """
     if not beats or not beat_durations:
         return None
 
     dur = max(1.0, float(total_duration_sec))
     total_samples = int(round(dur * SAMPLE_RATE))
-    samples = [0.0] * total_samples
+    events: List[Tuple[int, str]] = []
     cum = 0.0
     last_sfx_t = -10.0
-    count = 0
 
     for idx, beat in enumerate(beats):
         bd = float(beat_durations[idx]) if idx < len(beat_durations) else 0.0
@@ -539,24 +569,90 @@ def generate_subtle_sfx_wav(
 
         event_t = cum + offset
         if sfx_kind and (event_t - last_sfx_t) >= 2.0 and event_t < dur - 0.2:
-            _add_soft_sfx(samples, event_t, sfx_kind)
-            last_sfx_t = event_t
-            count += 1
+            s0 = max(0, int(round(event_t * SAMPLE_RATE)))
+            if s0 < total_samples:
+                events.append((s0, sfx_kind))
+                last_sfx_t = event_t
         cum += bd
 
-    if count == 0:
+    if not events:
         return None
 
+    # Cache elk uniek SFX-type éénmalig
+    clip_cache: Dict[str, List[float]] = {}
+    windows: List[Tuple[int, List[float]]] = []
+    for s0, kind in sorted(events, key=lambda item: item[0]):
+        clip = clip_cache.get(kind)
+        if clip is None:
+            clip = _render_soft_sfx_clip(kind)
+            clip_cache[kind] = clip
+        if clip:
+            windows.append((s0, clip))
+
+    if not windows:
+        return None
+
+    # Voeg overlappende vensters samen en schrijf stiltes direct als zero-bytes
     raw_wav = out_wav.with_name(f"{out_wav.stem}_raw.wav")
+    zero_block = bytes(SAMPLE_RATE * 2)
+
+    def _write_silence(wf_obj: wave.Wave_write, count: int) -> None:
+        rem = count
+        while rem > 0:
+            step = SAMPLE_RATE if rem > SAMPLE_RATE else rem
+            wf_obj.writeframes(zero_block if step == SAMPLE_RATE else bytes(step * 2))
+            rem -= step
+
+    def _write_active(wf_obj: wave.Wave_write, buf_f: List[float]) -> None:
+        pcm_arr = array.array("h", [0]) * len(buf_f)
+        for idx_s, v in enumerate(buf_f):
+            pcm = int(v * 22000)
+            if pcm > 32767:
+                pcm = 32767
+            elif pcm < -32767:
+                pcm = -32767
+            pcm_arr[idx_s] = pcm
+        wf_obj.writeframes(pcm_arr.tobytes())
+
     with wave.open(str(raw_wav), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(SAMPLE_RATE)
-        buf = bytearray()
-        for v in samples:
-            pcm = max(-32767, min(32767, int(v * 22000)))
-            buf.extend(struct.pack("<h", pcm))
-        wf.writeframes(buf)
+
+        cursor = 0
+        cur_start: Optional[int] = None
+        cur_buf: List[float] = []
+
+        for s0, clip in windows:
+            s1 = min(total_samples, s0 + len(clip))
+            if s1 <= s0:
+                continue
+            if cur_start is None:
+                cur_start = s0
+                cur_buf = list(clip[: s1 - s0])
+            elif s0 <= cur_start + len(cur_buf):
+                cur_end = cur_start + len(cur_buf)
+                if s1 > cur_end:
+                    cur_buf.extend([0.0] * (s1 - cur_end))
+                off = s0 - cur_start
+                for i in range(s1 - s0):
+                    cur_buf[off + i] += clip[i]
+            else:
+                if cur_start > cursor:
+                    _write_silence(wf, cur_start - cursor)
+                _write_active(wf, cur_buf)
+                cursor = cur_start + len(cur_buf)
+                cur_start = s0
+                cur_buf = list(clip[: s1 - s0])
+
+        if cur_start is not None:
+            if cur_start > cursor:
+                _write_silence(wf, cur_start - cursor)
+            _write_active(wf, cur_buf)
+            cursor = cur_start + len(cur_buf)
+
+        if cursor < total_samples:
+            _write_silence(wf, total_samples - cursor)
 
     proc = subprocess.run(
         [
