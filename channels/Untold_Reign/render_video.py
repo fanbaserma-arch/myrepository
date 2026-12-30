@@ -89,24 +89,30 @@ def render_scene_clip(
     duration_sec: float,
     motion: str,
     out_mp4: Path,
+    *,
+    is_opening_hook: bool = False,
 ) -> None:
-    """Render one scene with smooth cosine-eased zoom in/out from a 2x upscaled frame."""
+    """Render one scene full-bleed 1080x1920 with brighter contrast and smooth eased zoom."""
     if not image_path.exists() or image_path.stat().st_size < 1000:
         raise RuntimeError(f"Scene image missing or invalid: {image_path}")
 
     total_frames = max(15, int(round(duration_sec * FPS)))
     denom = max(1, total_frames - 1)
 
-    # Smooth ease-in-out curve: (1 - cos(PI * t)) / 2 where t in [0, 1]
+    # First 3 seconds: noticeably stronger motion for hook retention
+    zoom_span = 0.13 if is_opening_hook else 0.09
     t_expr = f"min(1\\,max(0\\,on-1)/{denom})"
     ease = f"(1-cos(PI*{t_expr}))/2"
     if motion == "zoom_out":
-        zoom_expr = f"1.08-0.08*{ease}"
+        zoom_expr = f"{1.00 + zoom_span:.2f}-{zoom_span:.2f}*{ease}"
     else:
-        zoom_expr = f"1.00+0.08*{ease}"
+        zoom_expr = f"1.00+{zoom_span:.2f}*{ease}"
 
     vf_filters = [
+        # Full-bleed scale & crop — guarantees zero black letterbox or pillarbox bars
         "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840",
+        # Lift dark shadows and sharpen contrast for phone readability
+        "eq=brightness=0.06:contrast=1.14:saturation=1.08",
         f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s={OUT_W}x{OUT_H}:fps={FPS}",
         "setsar=1",
         "format=yuv420p",
@@ -123,6 +129,145 @@ def render_scene_clip(
         str(out_mp4),
     ]
     run_cmd(cmd, f"Scene render failed for {image_path.name}")
+
+
+def verify_ass_captions(ass_text: str, *, min_font_size: int = 68, max_words_per_chunk: int = 4) -> List[str]:
+    """Validate ASS subtitle resolution, bold phone-readable font size, yellow highlight, and 2-4 word chunks."""
+    import re
+
+    errors: List[str] = []
+    if "PlayResX: 1080" not in ass_text or "PlayResY: 1920" not in ass_text:
+        errors.append("ASS ondertitels hebben geen PlayRes 1080x1920.")
+
+    style_match = re.search(r"^Style:\s*Default,[^,]+,(\d+),[^,]*,([^,]*),[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,([0-9.]+)", ass_text, re.MULTILINE)
+    if not style_match:
+        errors.append("ASS Default-stijl ontbreekt.")
+    else:
+        font_sz = int(style_match.group(1))
+        secondary_color = style_match.group(2).strip().upper()
+        outline_sz = float(style_match.group(3))
+        if font_sz < min_font_size:
+            errors.append(f"Ondertitelgrootte te klein ({font_sz}px < {min_font_size}px).")
+        if outline_sz < 5.5:
+            errors.append(f"Zwarte ondertitelrand te dun ({outline_sz}px < 5.5px).")
+        if "&H004AE3F4&" not in secondary_color and "&H004AE3F4&" not in ass_text.upper():
+            errors.append("Gele highlight-kleur (#F4E34A) ontbreekt in ondertitels.")
+
+    for line in ass_text.splitlines():
+        if not line.startswith("Dialogue:"):
+            continue
+        parts = line.split(",", 9)
+        if len(parts) < 10:
+            continue
+        plain = re.sub(r"\{[^}]*\}", "", parts[9]).strip()
+        words = [w for w in plain.split() if w]
+        if len(words) > max_words_per_chunk:
+            errors.append(f"Ondertitelregel heeft {len(words)} woorden (max {max_words_per_chunk}): '{plain}'")
+            break
+    return errors
+
+
+def detect_black_bars_or_frames(video_path: Path, expected_w: int = OUT_W, expected_h: int = OUT_H) -> List[str]:
+    """Reject videos containing black letterbox/pillarbox bars or dead black frames."""
+    import re
+
+    errors: List[str] = []
+    # Check cropdetect across the whole video to catch bars at any timestamp (including endings like 1:28)
+    crop_res = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+            "-vf", "fps=1,cropdetect=limit=24:round=2:reset=1",
+            "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    for m in re.finditer(r"crop=(\d+):(\d+):(\d+):(\d+)", crop_res.stderr or ""):
+        cw, ch = int(m.group(1)), int(m.group(2))
+        if cw < expected_w - 20 or ch < expected_h - 24:
+            errors.append(f"Zwarte balken gedetecteerd (beeldgebied {cw}x{ch} i.p.v. {expected_w}x{expected_h}).")
+            break
+
+    # Check prolonged pure-black frames (> 0.15s)
+    black_res = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-nostats", "-i", str(video_path),
+            "-vf", "blackdetect=d=0.15:pix_th=0.05",
+            "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    bm = re.search(r"black_start:([0-9.]+)\s+black_end:([0-9.]+)", black_res.stderr or "")
+    if bm:
+        errors.append(f"Zwart frame/balk gedetecteerd tussen {bm.group(1)}s en {bm.group(2)}s.")
+
+    return errors
+
+
+def verify_export_quality(
+    final_mp4: Path,
+    ass_path: Path,
+    story: Dict[str, Any],
+) -> None:
+    """Strict pre-export quality gate. Raises RuntimeError rejecting the video if any rule fails."""
+    errors: List[str] = []
+
+    if not final_mp4.exists() or final_mp4.stat().st_size < 10_000:
+        raise RuntimeError("Kwaliteitscheck afgekeurd: final.mp4 ontbreekt of is leeg.")
+
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-print_format", "json",
+            "-show_format", "-show_streams", str(final_mp4),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode != 0:
+        raise RuntimeError(f"Kwaliteitscheck afgekeurd: ffprobe mislukt ({probe.stderr.strip()})")
+
+    info = json.loads(probe.stdout)
+    streams = info.get("streams", [])
+    v_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if not v_stream:
+        errors.append("Videostream ontbreekt.")
+    else:
+        vw = int(v_stream.get("width") or 0)
+        vh = int(v_stream.get("height") or 0)
+        if vw != OUT_W or vh != OUT_H:
+            errors.append(f"Verkeerde resolutie ({vw}x{vh}, verwacht {OUT_W}x{OUT_H}).")
+    if not a_stream:
+        errors.append("Audiostream ontbreekt.")
+
+    duration = float((info.get("format") or {}).get("duration") or 0.0)
+    quality_profile = str(story.get("quality_profile") or "").strip().lower()
+    if quality_profile == "bread_v2":
+        min_dur = float(story.get("min_duration_sec") or 50.0)
+        max_dur = float(story.get("max_duration_sec") or 60.0)
+    else:
+        min_dur = float(story.get("min_duration_sec") or 20.0)
+        max_dur = float(story.get("max_duration_sec") or 120.0)
+    if duration < min_dur or duration > max_dur:
+        errors.append(f"Verkeerde lengte ({duration:.1f}s, vereist {min_dur:.0f}-{max_dur:.0f}s).")
+
+    if ass_path.exists():
+        errors.extend(verify_ass_captions(ass_path.read_text(encoding="utf-8")))
+    else:
+        errors.append("captions.ass ontbreekt.")
+
+    errors.extend(detect_black_bars_or_frames(final_mp4))
+
+    if errors:
+        raise RuntimeError(
+            "Kwaliteitscheck afgekeurd vóór export:\n- " + "\n- ".join(errors)
+        )
+    print(
+        f"[Untold_Reign QC] OK — {OUT_W}x{OUT_H}, {duration:.1f}s, geen zwarte balken, "
+        f"telefoon-leesbare ondertitels geverifieerd.",
+        flush=True,
+    )
 
 
 def assemble_clips_with_transitions(
@@ -220,7 +365,7 @@ def assemble_and_mix_video(
         flush=True,
     )
 
-    for sc, step in zip(scenes, plan):
+    for idx, (sc, step) in enumerate(zip(scenes, plan)):
         scene_id = int(sc["id"])
         img_path = images_dir / f"scene_{scene_id:02d}.png"
         motion = "zoom_out" if str(sc.get("motion", "zoom_in")) == "zoom_out" else "zoom_in"
@@ -232,7 +377,13 @@ def assemble_and_mix_video(
             f"(base={step['base_duration']:.2f}s, clip={step['clip_duration']:.2f}s, {motion}, {trans_label})...",
             flush=True,
         )
-        render_scene_clip(img_path, step["clip_duration"], motion, clip_path)
+        render_scene_clip(
+            img_path,
+            step["clip_duration"],
+            motion,
+            clip_path,
+            is_opening_hook=(idx == 0),
+        )
         rendered_clips.append(clip_path)
 
     raw_assembled_mp4 = output_dir / "assembled_raw.mp4"
@@ -331,6 +482,9 @@ def assemble_and_mix_video(
 
     print("[Untold_Reign Render] Burning captions and mastering final.mp4...", flush=True)
     run_cmd(cmd, "Final render failed")
+
+    # Strict pre-export quality gate (rule 9): reject if duration, resolution, captions, or black bars fail
+    verify_export_quality(final_mp4, ass_path, story)
 
     # Save transition plan alongside output for inspection/scenes.json export
     (output_dir / "transition_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")

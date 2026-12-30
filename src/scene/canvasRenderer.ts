@@ -60,26 +60,35 @@ function getStaticCanvasLayers(
   bgCtx.fillStyle = STAGE_BG_COLOR;
   bgCtx.fillRect(0, 0, width, height);
 
+  // Subtle architectural monochrome square grid (reference dark editorial aesthetic, strictly 3-color compliant)
+  const gridStep = height > width ? 72 : 80;
   bgCtx.save();
-  bgCtx.translate(width * 0.5, height);
-  bgCtx.scale(width * 0.68, height * 0.68);
-  const glowGrad = bgCtx.createRadialGradient(0, 0, 0, 0, 0, 1);
-  glowGrad.addColorStop(0, 'rgba(244, 227, 74, 0.13)');
-  glowGrad.addColorStop(0.46, 'rgba(244, 227, 74, 0.05)');
-  glowGrad.addColorStop(1, 'rgba(7, 8, 12, 0)');
-  bgCtx.fillStyle = glowGrad;
-  bgCtx.fillRect(-1.5, -1.5, 3, 2);
+  bgCtx.strokeStyle = 'rgba(255, 255, 255, 0.042)';
+  bgCtx.lineWidth = 1;
+  bgCtx.beginPath();
+  for (let gx = (width % gridStep) * 0.5; gx < width; gx += gridStep) {
+    const px = Math.round(gx) + 0.5;
+    bgCtx.moveTo(px, 0);
+    bgCtx.lineTo(px, height);
+  }
+  for (let gy = (height % gridStep) * 0.5; gy < height; gy += gridStep) {
+    const py = Math.round(gy) + 0.5;
+    bgCtx.moveTo(0, py);
+    bgCtx.lineTo(width, py);
+  }
+  bgCtx.stroke();
   bgCtx.restore();
 
-  const floorX = width * 0.1;
-  const floorW = width * 0.8;
+  // Whisper-thin centered floor reference line (no muddy yellow fog wash)
+  const floorX = width * 0.08;
+  const floorW = width * 0.84;
   const floorGrad = bgCtx.createLinearGradient(floorX, floorY, floorX + floorW, floorY);
   floorGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  floorGrad.addColorStop(0.2, 'rgba(255, 255, 255, 0.14)');
-  floorGrad.addColorStop(0.8, 'rgba(255, 255, 255, 0.14)');
+  floorGrad.addColorStop(0.18, 'rgba(255, 255, 255, 0.12)');
+  floorGrad.addColorStop(0.82, 'rgba(255, 255, 255, 0.12)');
   floorGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   bgCtx.fillStyle = floorGrad;
-  bgCtx.fillRect(floorX, floorY, floorW, 2);
+  bgCtx.fillRect(floorX, floorY, floorW, 1.5);
 
   const overlayCanvas = document.createElement('canvas');
   overlayCanvas.width = width;
@@ -91,8 +100,8 @@ function getStaticCanvasLayers(
   tileCanvas.height = 64;
   const tileCtx = tileCanvas.getContext('2d')!;
   for (const d of GRAIN_DOTS) {
-    tileCtx.fillStyle = d.light ? 'rgba(255, 255, 255, 0.045)' : 'rgba(0, 0, 0, 0.08)';
-    tileCtx.fillRect(d.x, d.y, 1.5, 1.5);
+    tileCtx.fillStyle = d.light ? 'rgba(255, 255, 255, 0.022)' : 'rgba(0, 0, 0, 0.05)';
+    tileCtx.fillRect(d.x, d.y, 1.2, 1.2);
   }
   const pat = ovCtx.createPattern(tileCanvas, 'repeat');
   if (pat) {
@@ -102,10 +111,10 @@ function getStaticCanvasLayers(
 
   ovCtx.save();
   ovCtx.translate(width * 0.5, height * 0.5);
-  ovCtx.scale(width * 0.72, height * 0.72);
-  const vigGrad = ovCtx.createRadialGradient(0, 0, 0.5, 0, 0, 1);
+  ovCtx.scale(width * 0.78, height * 0.78);
+  const vigGrad = ovCtx.createRadialGradient(0, 0, 0.48, 0, 0, 1);
   vigGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vigGrad.addColorStop(1, 'rgba(0, 0, 0, 0.74)');
+  vigGrad.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
   ovCtx.fillStyle = vigGrad;
   ovCtx.fillRect(-1.5, -1.5, 3, 3);
   ovCtx.restore();
@@ -2246,10 +2255,30 @@ export function drawPictogramFigureToContext(
   }
   ctx.restore();
 
-  const secGlow = 'rgba(255, 255, 255, 0.22)';
-  const defGlow = isMain ? (bodyColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.52)' : 'rgba(244, 227, 74, 0.42)') : secGlow;
-  ctx.shadowColor = opts.glowColor ?? defGlow;
-  ctx.shadowBlur = opts.glowBlur ?? (isMain ? (bodyColor === DEVIL_PURPLE ? 26 : 22) : 16);
+  // 2-layer crisp outer neon-bloom halo glow so silhouettes radiate off pure black
+  const isPurple = bodyColor === DEVIL_PURPLE;
+  const outerBloom = isMain
+    ? isPurple
+      ? 'rgba(168, 85, 247, 0.42)'
+      : 'rgba(244, 227, 74, 0.34)'
+    : 'rgba(255, 255, 255, 0.30)';
+  const rimGlow = isMain
+    ? isPurple
+      ? 'rgba(168, 85, 247, 0.68)'
+      : 'rgba(244, 227, 74, 0.58)'
+    : 'rgba(255, 255, 255, 0.55)';
+  const baseBlur = opts.glowBlur ?? (isMain ? (isPurple ? 44 : 40) : 34);
+  // Layer 1: wide atmospheric halo
+  ctx.shadowColor = opts.glowColor ?? outerBloom;
+  ctx.shadowBlur = baseBlur;
+  ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
+  // Layer 2: tighter bright neon rim glow
+  ctx.shadowColor = opts.glowColor ?? rimGlow;
+  ctx.shadowBlur = Math.max(10, baseBlur * 0.38);
+  ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
+  // Layer 3: razor-sharp un-blurred foreground silhouette
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
   ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
   ctx.restore();
 }
@@ -2290,16 +2319,16 @@ function drawLightingLayer(
   accentColor: string = STAGE_ACCENT,
 ): void {
   if (lighting === 'default') {
+    // Minimal dark studio focus glow behind active subject (lets outer neon-bloom shine on pitch black)
     ctx.save();
     const cx = focusXs[0] ?? width * 0.5;
     const cy = floorY - (height > width ? 360 : 240);
-    const soft = ctx.createRadialGradient(cx, cy, 40, cx, cy, width * 0.52);
-    soft.addColorStop(0, hexToRgba(accentColor, 0.08));
-    soft.addColorStop(0.5, 'rgba(255, 255, 255, 0.03)');
-    soft.addColorStop(1, 'rgba(7, 8, 12, 0)');
+    const soft = ctx.createRadialGradient(cx, cy, 20, cx, cy, width * 0.38);
+    soft.addColorStop(0, 'rgba(255, 255, 255, 0.045)');
+    soft.addColorStop(0.55, hexToRgba(accentColor, 0.025));
+    soft.addColorStop(1, 'rgba(4, 4, 6, 0)');
     ctx.fillStyle = soft;
     ctx.fillRect(0, 0, width, height);
-    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 10);
     ctx.restore();
     return;
   }
@@ -3988,32 +4017,48 @@ function drawSectionCard(
 ): void {
   const anim = evaluateSectionCardAnim(localFrame, durationFrames);
   ctx.save();
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = STAGE_BG_COLOR;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle radial spotlight behind the step number
+  // Subtle architectural monochrome square grid matching stage scenes
+  const gridStep = isVertical ? 72 : 80;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.048)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let gx = (width % gridStep) * 0.5; gx < width; gx += gridStep) {
+    const px = Math.round(gx) + 0.5;
+    ctx.moveTo(px, 0);
+    ctx.lineTo(px, height);
+  }
+  for (let gy = (height % gridStep) * 0.5; gy < height; gy += gridStep) {
+    const py = Math.round(gy) + 0.5;
+    ctx.moveTo(0, py);
+    ctx.lineTo(width, py);
+  }
+  ctx.stroke();
+
   const centerY = isVertical ? height * 0.45 : height * 0.47;
-  const glowR = (isVertical ? 430 : 380) * anim.glowScale;
+  // Whisper-thin studio rim glow behind headline (zero muddy fog blob)
+  const glowR = (isVertical ? 380 : 340) * anim.glowScale;
   const grad = ctx.createRadialGradient(width / 2, centerY - (card.number ? 40 : 0), 10, width / 2, centerY - (card.number ? 40 : 0), glowR);
-  grad.addColorStop(0, hexToRgba(accentColor, 0.20 * anim.opacity));
-  grad.addColorStop(0.55, hexToRgba(accentColor, 0.05 * anim.opacity));
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  grad.addColorStop(0, hexToRgba(accentColor, 0.09 * anim.opacity));
+  grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.025)');
+  grad.addColorStop(1, 'rgba(4, 4, 6, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Thin crisp accent frame corners
   const marginX = isVertical ? 84 : 140;
   const maxTitleChars = isVertical ? 19 : 28;
   const titleLines = wrapSectionCardTitle(card.title, maxTitleChars);
   const titleFontSize = isVertical
-    ? (titleLines.length >= 3 ? 58 : titleLines.length === 2 ? 66 : 74)
-    : (titleLines.length >= 2 ? 62 : 74);
-  const titleLineH = Math.round(titleFontSize * 1.16);
+    ? (titleLines.length >= 3 ? 60 : titleLines.length === 2 ? 68 : 78)
+    : (titleLines.length >= 2 ? 64 : 78);
+  const titleLineH = Math.round(titleFontSize * 1.15);
 
   if (card.number) {
-    // Big bold step number
-    const numFontSize = isVertical ? 320 : 270;
-    const numY = centerY - (isVertical ? 140 : 120);
+    // Crisp high-contrast inverted step badge number + razor-sharp typography
+    const numFontSize = isVertical ? 280 : 230;
+    const numY = centerY - (isVertical ? 132 : 112);
     ctx.save();
     ctx.globalAlpha = anim.opacity;
     ctx.translate(width / 2, numY);
@@ -4021,63 +4066,70 @@ function drawSectionCard(
     ctx.font = `900 ${numFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = hexToRgba(accentColor, 0.35);
-    ctx.shadowBlur = 42;
+    ctx.shadowColor = hexToRgba(accentColor, 0.45);
+    ctx.shadowBlur = 36;
     ctx.fillStyle = accentColor;
+    ctx.fillText(card.number, 0, 0);
+    ctx.shadowBlur = 0;
     ctx.fillText(card.number, 0, 0);
     ctx.restore();
 
-    // Expanding divider bar
-    const barW = (isVertical ? 210 : 220) * anim.lineProgress;
-    const barY = centerY + (isVertical ? 44 : 38);
+    // Razor-sharp horizontal underline sweeping outward from center (sharp corners!)
+    const barW = (isVertical ? 240 : 260) * anim.lineProgress;
+    const barY = centerY + (isVertical ? 40 : 34);
     ctx.save();
     ctx.globalAlpha = anim.opacity;
     ctx.fillStyle = accentColor;
-    drawRoundedRectPath(ctx, width / 2 - barW / 2, barY - 4, barW, 8, 4);
-    ctx.fill();
+    ctx.fillRect(width / 2 - barW / 2, barY - 2, barW, 4);
     ctx.restore();
 
-    // Step title cleanly underneath the number
-    const titleStartY = barY + (isVertical ? 84 : 74) + anim.titleOffsetY;
+    // Sharp uppercase editorial title underneath
+    const titleStartY = barY + (isVertical ? 82 : 72) + anim.titleOffsetY;
     ctx.save();
     ctx.globalAlpha = anim.titleOpacity;
-    ctx.font = `800 ${titleFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.font = `900 ${titleFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    if ('letterSpacing' in ctx) {
+      (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '2.5px';
+    }
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.25)';
+    ctx.shadowBlur = 18;
     ctx.fillStyle = '#FFFFFF';
     for (let i = 0; i < titleLines.length; i++) {
       ctx.fillText(titleLines[i], width / 2, titleStartY + i * titleLineH, width - marginX * 2);
     }
     ctx.restore();
   } else {
-    // Unnumbered section card (e.g. [Conclusion]): crisp heading + accent bars
-    const barTopW = (isVertical ? 140 : 160) * anim.lineProgress;
+    // Unnumbered kinetic punch card ("USUALLY" / "CONCLUSION" editorial style)
     const blockH = titleLines.length * titleLineH;
-    const topBarY = centerY - blockH / 2 - 48;
-    const botBarY = centerY + blockH / 2 + 48;
-    ctx.save();
-    ctx.globalAlpha = anim.opacity;
-    ctx.fillStyle = accentColor;
-    drawRoundedRectPath(ctx, width / 2 - barTopW / 2, topBarY - 3, barTopW, 6, 3);
-    ctx.fill();
-    drawRoundedRectPath(ctx, width / 2 - barTopW / 2, botBarY - 3, barTopW, 6, 3);
-    ctx.fill();
-    ctx.restore();
-
+    const barW = (isVertical ? 220 : 280) * anim.lineProgress;
+    const botBarY = centerY + blockH / 2 + 28;
     ctx.save();
     ctx.globalAlpha = anim.titleOpacity;
-    ctx.translate(width / 2, centerY + anim.titleOffsetY * 0.6);
-    ctx.scale(0.9 + 0.1 * anim.numberScale, 0.9 + 0.1 * anim.numberScale);
-    ctx.font = `900 ${isVertical ? 96 : 92}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.translate(width / 2, centerY + anim.titleOffsetY * 0.5);
+    ctx.scale(0.92 + 0.08 * anim.numberScale, 0.92 + 0.08 * anim.numberScale);
+    ctx.font = `900 ${isVertical ? 96 : 98}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = hexToRgba(accentColor, 0.28);
-    ctx.shadowBlur = 32;
-    ctx.fillStyle = accentColor;
+    if ('letterSpacing' in ctx) {
+      (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '3px';
+    }
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.30)';
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = '#FFFFFF';
     for (let i = 0; i < titleLines.length; i++) {
       const yOff = (i - (titleLines.length - 1) / 2) * titleLineH;
       ctx.fillText(titleLines[i], 0, yOff, width - marginX * 2);
     }
+    ctx.shadowBlur = 0;
+    ctx.restore();
+
+    // Crisp sweeping yellow underline bar beneath kinetic word
+    ctx.save();
+    ctx.globalAlpha = anim.opacity;
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(width / 2 - barW / 2, botBarY, barW, 5);
     ctx.restore();
   }
 
@@ -4321,196 +4373,131 @@ export function renderStageToCanvas(
       const isShout = b.style === 'shout';
       const isCheck = b.style === 'check';
       const isThought = b.style === 'thought';
-      // Strictly yellow (#F4E34A), white/devil-purple, and black (#07080c) luxury speech & thought bubbles
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
+      const x0 = b.left;
+      const y0 = b.top;
+      const w = b.width;
+      const h = b.height;
+      const y1 = y0 + h;
+      const tipX = b.tailTipX;
+      const tipY = b.tailTipY;
 
-      if (isShout) {
-        // Clean modern emphasis bubble: sleek rounded shape with double accent rim & crisp curved pointer tail
-        const x0 = b.left;
-        const y0 = b.top;
-        const x1 = b.left + b.width;
-        const y1 = b.top + b.height;
-        const rad = Math.min(26, b.height * 0.38, b.width * 0.30);
-        const tbL = Math.max(x0 + rad + 8, Math.min(x1 - rad - 28, b.tailBaseLeft));
-        const tbR = Math.min(x1 - rad - 8, Math.max(tbL + 20, b.tailBaseRight));
-        const tipX = b.tailTipX;
-        const tipY = b.tailTipY;
-
+      // Crisp curved editorial leader line connecting speaker crown/mouth straight to callout
+      const leaderStartY = Math.max(y1 + 4, tipY);
+      const leaderEndY = y1;
+      const leaderCtrlX = tipX + (cx - tipX) * 0.2;
+      const leaderCtrlY = (leaderStartY + leaderEndY) * 0.5;
+      if (!isCheck) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = isThought ? hexToRgba(stageSecondary, 0.65) : hexToRgba(stageSecondary, 0.88);
+        ctx.lineWidth = isThought ? 2.4 : 2.8;
+        if (isThought) {
+          ctx.setLineDash([5, 7]);
+        }
         ctx.beginPath();
-        ctx.moveTo(x0 + rad, y0);
-        ctx.lineTo(x1 - rad, y0);
-        ctx.quadraticCurveTo(x1, y0, x1, y0 + rad);
-        ctx.lineTo(x1, y1 - rad);
-        ctx.quadraticCurveTo(x1, y1, x1 - rad, y1);
-        ctx.lineTo(tbR, y1);
-        ctx.quadraticCurveTo(tbR - 3, y1 + (tipY - y1) * 0.45, tipX, tipY);
-        ctx.quadraticCurveTo(tbL + 5, y1 + (tipY - y1) * 0.52, tbL, y1);
-        ctx.lineTo(x0 + rad, y1);
-        ctx.quadraticCurveTo(x0, y1, x0, y1 - rad);
-        ctx.lineTo(x0, y0 + rad);
-        ctx.quadraticCurveTo(x0, y0, x0 + rad, y0);
-        ctx.closePath();
-
-        ctx.save();
-        ctx.shadowColor = hexToRgba(stageAccent, 0.28);
-        ctx.shadowBlur = 18;
-        ctx.shadowOffsetY = 6;
-        ctx.fillStyle = STAGE_BG_COLOR;
-        ctx.fill();
-        ctx.restore();
-
-        ctx.strokeStyle = stageAccent;
-        ctx.lineWidth = 4.8;
+        ctx.moveTo(tipX, leaderStartY);
+        ctx.quadraticCurveTo(leaderCtrlX, leaderCtrlY, cx, leaderEndY);
         ctx.stroke();
-
-        // Refined subtle inner hairline frame
-        drawRoundedRectPath(ctx, x0 + 7, y0 + 7, Math.max(16, b.width - 14), Math.max(16, b.height - 14), Math.max(10, rad - 6));
-        ctx.strokeStyle = hexToRgba(stageAccent, 0.30);
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      } else if (isThought) {
-        // Neat, symmetric modern thought bubble: clean capsule with subtle uniform cloud scallops & tidy 3-dot trail
-        const x0 = b.left;
-        const y0 = b.top;
-        const w = b.width;
-        const h = b.height;
-        const x1 = x0 + w;
-        const y1 = y0 + h;
-        const rCorner = Math.min(34, h * 0.48);
-
-        ctx.save();
-        ctx.shadowColor = 'rgba(7, 8, 12, 0.45)';
-        ctx.shadowBlur = 18;
-        ctx.shadowOffsetY = 7;
-        drawRoundedRectPath(ctx, x0, y0, w, h, rCorner);
-        ctx.fillStyle = stageSecondary;
-        ctx.fill();
-        ctx.restore();
-
-        // Clean symmetric subtle outer cloud arc ticks along top & bottom
-        const topBumps = Math.max(2, Math.min(4, Math.round((w - 60) / 88)));
-        const botBumps = topBumps;
-        const lobes: Array<[number, number, number]> = [];
-        for (let i = 1; i <= topBumps; i++) {
-          const t = i / (topBumps + 1);
-          lobes.push([x0 + rCorner * 0.6 + t * (w - rCorner * 1.2), y0 + 4, 18]);
-        }
-        for (let i = 1; i <= botBumps; i++) {
-          const t = i / (botBumps + 1);
-          lobes.push([x0 + rCorner * 0.6 + t * (w - rCorner * 1.2), y1 - 4, 17]);
-        }
-        ctx.lineWidth = 6.5;
-        ctx.strokeStyle = stageAccent;
-        for (const [bx, by, br] of lobes) {
-          ctx.beginPath();
-          ctx.arc(bx, by, br, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        drawRoundedRectPath(ctx, x0, y0, w, h, rCorner);
-        ctx.lineWidth = 4.2;
-        ctx.strokeStyle = stageAccent;
-        ctx.stroke();
-
-        // Solid crisp inner fill clearing lobe seams for ultra-clean silhouette
-        ctx.fillStyle = stageSecondary;
-        for (const [bx, by, br] of lobes) {
-          ctx.beginPath();
-          ctx.arc(bx, by, br - 1.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        drawRoundedRectPath(ctx, x0 + 2, y0 + 2, Math.max(16, w - 4), Math.max(16, h - 4), Math.max(12, rCorner - 2));
-        ctx.fill();
-
-        // Clean 3-bead descending trail pointing smoothly to speaker's crown
-        const trailStartX = Math.max(x0 + 34, Math.min(x1 - 34, b.tailTipX * 0.55 + cx * 0.45));
-        const trailStartY = y1 + 14;
-        const trailEndX = b.tailTipX;
-        const trailEndY = Math.max(trailStartY + 34, b.tailTipY);
-        ctx.save();
-        ctx.lineWidth = 3.6;
-        ctx.strokeStyle = stageAccent;
-        ctx.fillStyle = stageSecondary;
-        for (const [tDot, rad] of [
-          [0.14, 10.5],
-          [0.50, 7.2],
-          [0.86, 4.4],
-        ] as Array<[number, number]>) {
-          const dx = trailStartX + (trailEndX - trailStartX) * tDot;
-          const dy = trailStartY + (trailEndY - trailStartY) * tDot;
-          ctx.beginPath();
-          ctx.arc(dx, dy, rad, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.restore();
-      } else {
-        // Seamless single-path speech / check bubble with smooth curved Bezier tail (zero patch seam!)
-        const x0 = b.left;
-        const y0 = b.top;
-        const x1 = b.left + b.width;
-        const y1 = b.top + b.height;
-        const rad = Math.min(32, b.height * 0.42, b.width * 0.36);
-        const tbL = Math.max(x0 + rad + 4, Math.min(x1 - rad - 30, b.tailBaseLeft));
-        const tbR = Math.min(x1 - rad - 4, Math.max(tbL + 22, b.tailBaseRight));
-        const tipX = b.tailTipX;
-        const tipY = b.tailTipY;
-
+        ctx.setLineDash([]);
+        // Anchor dot at speaker origin for crisp architectural polish
+        ctx.fillStyle = isThought ? stageSecondary : stageAccent;
         ctx.beginPath();
-        ctx.moveTo(x0 + rad, y0);
-        ctx.lineTo(x1 - rad, y0);
-        ctx.quadraticCurveTo(x1, y0, x1, y0 + rad);
-        ctx.lineTo(x1, y1 - rad);
-        ctx.quadraticCurveTo(x1, y1, x1 - rad, y1);
-        ctx.lineTo(tbR, y1);
-        ctx.quadraticCurveTo(tbR - 4, y1 + (tipY - y1) * 0.45, tipX, tipY);
-        ctx.quadraticCurveTo(tbL + 8, y1 + (tipY - y1) * 0.55, tbL, y1);
-        ctx.lineTo(x0 + rad, y1);
-        ctx.quadraticCurveTo(x0, y1, x0, y1 - rad);
-        ctx.lineTo(x0, y0 + rad);
-        ctx.quadraticCurveTo(x0, y0, x0 + rad, y0);
-        ctx.closePath();
-
-        ctx.save();
-        ctx.shadowColor = isCheck ? hexToRgba(stageAccent, 0.32) : 'rgba(7, 8, 12, 0.58)';
-        ctx.shadowBlur = 20;
-        ctx.shadowOffsetY = 7;
-        ctx.fillStyle = isCheck ? stageAccent : stageSecondary;
+        ctx.arc(tipX, leaderStartY, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-
-        ctx.strokeStyle = isCheck ? STAGE_BG_COLOR : stageAccent;
-        ctx.lineWidth = 5;
-        ctx.stroke();
-
-        // Crisp subtle top inner highlight line for refined tactile polish
-        ctx.beginPath();
-        ctx.moveTo(x0 + rad + 4, y0 + 7);
-        ctx.lineTo(x1 - rad - 4, y0 + 7);
-        ctx.strokeStyle = isCheck ? hexToRgba(stageSecondary, 0.38) : 'rgba(7, 8, 12, 0.08)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
       }
 
-      if (isCheck && b.lines.length === 1 && (b.lines[0] === '✓' || b.lines[0].toLowerCase() === 'ok')) {
-        ctx.strokeStyle = STAGE_BG_COLOR;
-        ctx.lineWidth = 10;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(cx - 24, cy + 2);
-        ctx.lineTo(cx - 5, cy + 20);
-        ctx.lineTo(cx + 26, cy - 18);
-        ctx.stroke();
+      if (isCheck) {
+        // Razor-sharp inverted accent badge (border-radius: 0px) with bold black checkmark
+        ctx.save();
+        ctx.shadowColor = hexToRgba(stageAccent, 0.42);
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = stageAccent;
+        ctx.fillRect(x0, y0, w, h);
+        ctx.restore();
+        if (b.lines.length === 1 && (b.lines[0] === '✓' || b.lines[0].toLowerCase() === 'ok')) {
+          ctx.strokeStyle = STAGE_BG_COLOR;
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx - 24, cy + 2);
+          ctx.lineTo(cx - 5, cy + 20);
+          ctx.lineTo(cx + 26, cy - 18);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = STAGE_BG_COLOR;
+          ctx.font = `900 ${b.fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const padY = (h - b.lines.length * b.lineHeight) / 2;
+          b.lines.forEach((ln, idx) => {
+            ctx.fillText(ln.toUpperCase(), cx, y0 + padY + b.lineHeight * (idx + 0.5));
+          });
+        }
+      } else if (isShout) {
+        // Signature editorial inverted highlight strip: solid white sharp rectangle + bold black uppercase text
+        ctx.save();
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.34)';
+        ctx.shadowBlur = 22;
+        ctx.fillStyle = stageSecondary;
+        ctx.fillRect(x0, y0, w, h);
+        ctx.restore();
+        ctx.fillStyle = STAGE_BG_COLOR;
+        ctx.font = `900 ${b.fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '1.2px';
+        }
+        const padY = (h - b.lines.length * b.lineHeight) / 2;
+        b.lines.forEach((ln, idx) => {
+          ctx.fillText(ln.toUpperCase(), cx, y0 + padY + b.lineHeight * (idx + 0.5));
+        });
+      } else if (isThought) {
+        // Clean editorial dark glass thought tag with subtle hairline border & uppercase copy
+        ctx.fillStyle = 'rgba(4, 4, 6, 0.88)';
+        ctx.fillRect(x0, y0, w, h);
+        ctx.strokeStyle = hexToRgba(stageSecondary, 0.48);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x0, y0, w, h);
+        ctx.fillStyle = hexToRgba(stageSecondary, 0.94);
+        ctx.font = `800 ${Math.round(b.fontSize * 0.92)}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '1px';
+        }
+        const padY = (h - b.lines.length * b.lineHeight) / 2;
+        b.lines.forEach((ln, idx) => {
+          ctx.fillText(ln.toUpperCase(), cx, y0 + padY + b.lineHeight * (idx + 0.5));
+        });
       } else {
-        ctx.fillStyle = isShout ? stageSecondary : STAGE_BG_COLOR;
+        // Reference signature dialogue callout: floating bold uppercase white text + glowing left-to-right yellow underline!
+        ctx.save();
+        ctx.fillStyle = 'rgba(4, 4, 6, 0.68)';
+        ctx.fillRect(x0 + 6, y0 + 6, Math.max(20, w - 12), Math.max(20, h - 12));
         ctx.font = `800 ${b.fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const padY = (b.height - b.lines.length * b.lineHeight) / 2;
+        if ('letterSpacing' in ctx) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '1.2px';
+        }
+        const padY = (h - b.lines.length * b.lineHeight) / 2;
+        ctx.fillStyle = stageSecondary;
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.22)';
+        ctx.shadowBlur = 12;
         b.lines.forEach((ln, idx) => {
-          ctx.fillText(ln, cx, b.top + padY + b.lineHeight * (idx + 0.5));
+          ctx.fillText(ln.toUpperCase(), cx, y0 + padY + b.lineHeight * (idx + 0.5));
         });
+        ctx.shadowBlur = 0;
+
+        // Animated sweeping yellow underline right underneath the callout text
+        const sweepP = Math.max(0.25, Math.min(1, data.localFrame / 14));
+        const lineW = (w - 28) * sweepP;
+        ctx.fillStyle = stageAccent;
+        ctx.fillRect(x0 + 14, y1 - 8, lineW, 4);
+        ctx.restore();
       }
       ctx.restore();
     }
@@ -4521,8 +4508,9 @@ export function renderStageToCanvas(
   if (data.arrow && data.arrow.visible) {
     const a = data.arrow;
     ctx.save();
-    ctx.strokeStyle = stageAccent;
-    ctx.lineWidth = a.strokeWidth;
+    // Sleek crisp white/accent editorial curved connector arc
+    ctx.strokeStyle = stageSecondary;
+    ctx.lineWidth = Math.max(3.2, a.strokeWidth * 0.45);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.setLineDash([a.pathLen]);
@@ -4535,6 +4523,8 @@ export function renderStageToCanvas(
     if (a.headOpacity > 0) {
       ctx.setLineDash([]);
       ctx.globalAlpha = a.headOpacity;
+      ctx.strokeStyle = stageAccent;
+      ctx.lineWidth = Math.max(3.5, a.strokeWidth * 0.5);
       ctx.beginPath();
       ctx.moveTo(a.hx1, a.hy1);
       ctx.lineTo(a.x2, a.y2);
@@ -4632,16 +4622,65 @@ export function renderStageToCanvas(
     ctx.globalAlpha = data.titleAnim.opacity;
     ctx.translate(width / 2, data.titleCenterY);
     ctx.scale(data.titleAnim.scale, data.titleAnim.scale);
-    ctx.fillStyle = stageAccent;
-    ctx.font = `800 ${data.titleFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+    ctx.font = `900 ${data.titleFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if ('letterSpacing' in ctx) {
-      (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '-1.5px';
+      (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '2px';
     }
+    let maxLineW = 0;
+    for (let idx = 0; idx < data.titleLines.length; idx++) {
+      const wLine = ctx.measureText(data.titleLines[idx]).width;
+      if (wLine > maxLineW) maxLineW = wLine;
+    }
+
+    // Contrast-aware editorial headline treatment:
+    // - 'right' -> sharp inverted accent highlight strip (bold black uppercase on solid yellow/purple)
+    // - 'wrong' -> crisp white uppercase + animated horizontal strike-through bar
+    // - default -> glowing editorial accent uppercase + animated left-to-right underline bar
+    const isRightTone = data.contrastTone === 'right';
+    const isWrongTone = data.contrastTone === 'wrong';
+    const totalH = data.titleLines.length * data.titleLineHeight;
+    if (isRightTone && maxLineW > 10) {
+      const padX = data.isVertical ? 28 : 34;
+      const padY = data.isVertical ? 14 : 16;
+      ctx.save();
+      ctx.shadowColor = hexToRgba(stageAccent, 0.32);
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = stageAccent;
+      ctx.fillRect(-maxLineW / 2 - padX, -totalH / 2 - padY, maxLineW + padX * 2, totalH + padY * 2);
+      ctx.restore();
+      ctx.fillStyle = STAGE_BG_COLOR;
+    } else {
+      ctx.fillStyle = isWrongTone ? stageSecondary : stageAccent;
+      ctx.shadowColor = isWrongTone ? 'rgba(255, 255, 255, 0.25)' : hexToRgba(stageAccent, 0.30);
+      ctx.shadowBlur = 18;
+    }
+
     for (let idx = 0; idx < data.titleLines.length; idx++) {
       const yOffset = (idx - (data.titleLines.length - 1) / 2) * data.titleLineHeight;
       ctx.fillText(data.titleLines[idx], 0, yOffset);
+    }
+    ctx.shadowBlur = 0;
+
+    if (!isRightTone && maxLineW > 10) {
+      const isFirst = data.beatIndex === 0;
+      const barP = isFirst ? 1 : Math.max(0, Math.min(1, (data.localFrame - 4) / 14));
+      if (barP > 0.02) {
+        if (isWrongTone) {
+          // Animated crisp horizontal strike-through slicing straight across rejected concept
+          const sx0 = -maxLineW / 2 - 14;
+          const sw = (maxLineW + 28) * barP;
+          ctx.fillStyle = stageAccent;
+          ctx.fillRect(sx0, -3, sw, 6);
+        } else {
+          // Signature animated yellow underline gliding smoothly beneath headline
+          const ux0 = -Math.min(maxLineW * 0.5, width * 0.36);
+          const uw = Math.min(maxLineW, width * 0.72) * barP;
+          ctx.fillStyle = stageAccent;
+          ctx.fillRect(ux0, totalH / 2 + 8, uw, 5);
+        }
+      }
     }
     ctx.restore();
   }

@@ -247,39 +247,49 @@ const NEUTRAL_RIGHT_ARM: [number, number, number, number, number, number] = [22,
  */
 export function getPoseGeometry(poseInput: PoseName, beatFrame: number, actionEnergy = 1): PoseGeometry {
   const pose = sanitizePose(poseInput);
-  const breath = Math.sin(beatFrame * 0.085) * 1.8;
-  const headBreath = Math.sin(beatFrame * 0.085 - 0.5) * 1.1;
-  const speedScale = actionEnergy > 1.05 ? Math.min(1.25, actionEnergy) : 1;
+  // Calm, poised breathing: subtle enough to feel alive without fidgety jitter
+  const breath = Math.sin(beatFrame * 0.055) * 1.1;
+  const headBreath = Math.sin(beatFrame * 0.055 - 0.4) * 0.6;
+  const speedScale = actionEnergy > 1.05 ? Math.min(1.18, actionEnergy) : 1;
   const actionT = easeOut((beatFrame - (actionEnergy > 1.05 ? 1 : 2)) / (15 / speedScale));
   const raw = computeBasePoseGeometry(pose, beatFrame, breath, headBreath, actionT);
   if (actionEnergy <= 1.05) {
     return raw;
   }
-  const boost = Math.min(0.6, actionEnergy - 1);
-  const waveA = Math.sin(beatFrame * 0.11) * 4.5 * boost;
-  const waveB = Math.cos(beatFrame * 0.095) * 3.8 * boost;
-  const isLockedContact = pose === 'punch' || pose === 'walk_and_punch' || pose === 'hug' || pose === 'kiss' || pose === 'door_slam' || pose === 'sit_think';
-  const armWaveScale = isLockedContact ? 0.25 : 1;
+  const boost = Math.min(0.28, (actionEnergy - 1) * 0.45);
+  const waveA = Math.sin(beatFrame * 0.07) * 2.2 * boost;
+  const waveB = Math.cos(beatFrame * 0.062) * 1.9 * boost;
+  const isLockedContact =
+    pose === 'punch' ||
+    pose === 'walk_and_punch' ||
+    pose === 'hug' ||
+    pose === 'kiss' ||
+    pose === 'door_slam' ||
+    pose === 'sit_think' ||
+    pose === 'arms_crossed' ||
+    pose === 'think' ||
+    pose === 'listen';
+  const armWaveScale = isLockedContact ? 0.15 : 0.65;
   return {
     ...raw,
-    torsoRotate: (raw.torsoRotate ?? 0) + Math.sin(beatFrame * 0.09) * 1.8 * boost,
-    torsoDy: (raw.torsoDy ?? 0) + Math.sin(beatFrame * 0.1) * 2.0 * boost,
-    headRotate: (raw.headRotate ?? 0) + Math.cos(beatFrame * 0.085) * 1.4 * boost,
+    torsoRotate: (raw.torsoRotate ?? 0) + Math.sin(beatFrame * 0.06) * 0.7 * boost,
+    torsoDy: (raw.torsoDy ?? 0) + Math.sin(beatFrame * 0.065) * 0.9 * boost,
+    headRotate: (raw.headRotate ?? 0) + Math.cos(beatFrame * 0.058) * 0.55 * boost,
     leftArm: [
       raw.leftArm[0],
       raw.leftArm[1],
-      raw.leftArm[2] - waveB * 0.3 * armWaveScale,
-      raw.leftArm[3] + waveA * 0.35 * armWaveScale,
-      raw.leftArm[4] - waveB * 0.55 * armWaveScale,
-      raw.leftArm[5] + waveA * 0.65 * armWaveScale,
+      raw.leftArm[2] - waveB * 0.25 * armWaveScale,
+      raw.leftArm[3] + waveA * 0.28 * armWaveScale,
+      raw.leftArm[4] - waveB * 0.4 * armWaveScale,
+      raw.leftArm[5] + waveA * 0.45 * armWaveScale,
     ],
     rightArm: [
       raw.rightArm[0],
       raw.rightArm[1],
-      raw.rightArm[2] + waveA * 0.3 * armWaveScale,
-      raw.rightArm[3] + waveB * 0.35 * armWaveScale,
-      raw.rightArm[4] + waveA * 0.6 * armWaveScale,
-      raw.rightArm[5] + waveB * 0.7 * armWaveScale,
+      raw.rightArm[2] + waveA * 0.25 * armWaveScale,
+      raw.rightArm[3] + waveB * 0.28 * armWaveScale,
+      raw.rightArm[4] + waveA * 0.45 * armWaveScale,
+      raw.rightArm[5] + waveB * 0.5 * armWaveScale,
     ],
   };
 }
@@ -294,18 +304,18 @@ function computeBasePoseGeometry(
 
   switch (pose) {
     case 'explain': {
-      const talk = beatFrame > 14 ? Math.sin((beatFrame - 14) * 0.19) * 6 : 0;
-      const talkL = beatFrame > 14 ? Math.cos((beatFrame - 14) * 0.15) * 3.5 : 0;
+      const talk = beatFrame > 16 ? Math.sin((beatFrame - 16) * 0.11) * 2.5 : 0;
+      const talkL = beatFrame > 16 ? Math.cos((beatFrame - 16) * 0.09) * 1.6 : 0;
       return {
-        torsoRotate: lerp(0, 3.5, actionT) + Math.sin(beatFrame * 0.08) * 1.1,
-        torsoDy: breath * 0.75,
-        headDy: headBreath,
-        headRotate: Math.sin(beatFrame * 0.09) * 2.2,
+        torsoRotate: lerp(0, 3.2, actionT) + Math.sin(beatFrame * 0.055) * 0.45,
+        torsoDy: breath * 0.65,
+        headDy: headBreath * 0.7,
+        headRotate: Math.sin(beatFrame * 0.06) * 0.9,
         eyeOffsetX: lerp(0, 3, actionT),
         leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -23, -11], actionT),
         rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -52, -164 + talkL * 0.35, -80, -150 + talkL], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -168 + talk * 0.35, 96, -184 + talk], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -52, -164 + talkL * 0.3, -80, -150 + talkL], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -168 + talk * 0.3, 96, -184 + talk], actionT),
       };
     }
     case 'think': {
@@ -339,11 +349,11 @@ function computeBasePoseGeometry(
       };
     }
     case 'point': {
-      const pulse = beatFrame > 15 ? Math.sin((beatFrame - 15) * 0.24) * 4.5 : 0;
+      const pulse = beatFrame > 16 ? Math.sin((beatFrame - 16) * 0.12) * 1.8 : 0;
       return {
-        torsoRotate: lerp(0, 5, actionT),
-        torsoDy: breath * 0.65,
-        headDy: headBreath,
+        torsoRotate: lerp(0, 4.8, actionT),
+        torsoDy: breath * 0.55,
+        headDy: headBreath * 0.65,
         eyeOffsetX: lerp(0, 5.5, actionT),
         leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -26, -11], actionT),
         rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 25, -11], actionT),
@@ -458,29 +468,29 @@ function computeBasePoseGeometry(
       };
     }
     case 'talk': {
-      const g1 = Math.sin(beatFrame * 0.28) * 9;
-      const g2 = Math.cos(beatFrame * 0.22) * 6;
+      const g1 = Math.sin(beatFrame * 0.12) * 3.4;
+      const g2 = Math.cos(beatFrame * 0.10) * 2.2;
       return {
-        torsoRotate: lerp(0, 4.5, actionT) + Math.sin(beatFrame * 0.12) * 1.4,
-        torsoDy: breath * 0.8,
-        headDy: headBreath + Math.sin(beatFrame * 0.25) * 1.6,
-        headRotate: Math.sin(beatFrame * 0.16) * 2.8,
+        torsoRotate: lerp(0, 4.0, actionT) + Math.sin(beatFrame * 0.065) * 0.55,
+        torsoDy: breath * 0.65,
+        headDy: headBreath * 0.7 + Math.sin(beatFrame * 0.11) * 0.7,
+        headRotate: Math.sin(beatFrame * 0.08) * 1.1,
         eyeOffsetX: lerp(0, 5, actionT),
         leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-15, -114, -24, -11], actionT),
         rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [15, -114, 24, -11], actionT),
-        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -42, -158 + g2 * 0.4, -28, -144 + g2], actionT),
-        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -166 + g1 * 0.35, 86, -186 + g1], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, -42, -158 + g2 * 0.35, -28, -144 + g2], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 56, -166 + g1 * 0.3, 86, -186 + g1], actionT),
         forceTalking: true,
       };
     }
     case 'listen': {
-      const nodSubtle = Math.sin(beatFrame * 0.13) * 3.0;
+      const nodSubtle = Math.sin(beatFrame * 0.08) * 1.4;
       return {
-        torsoRotate: lerp(0, 3.0, actionT),
-        torsoDy: breath * 0.65,
+        torsoRotate: lerp(0, 2.8, actionT),
+        torsoDy: breath * 0.5,
         headDx: lerp(0, 2.5, actionT),
-        headDy: headBreath + Math.max(0, nodSubtle * 0.6),
-        headRotate: lerp(0, 5.0, actionT) + nodSubtle,
+        headDy: headBreath * 0.6 + Math.max(0, nodSubtle * 0.45),
+        headRotate: lerp(0, 4.2, actionT) + nodSubtle,
         eyeOffsetX: lerp(0, 5.0, actionT),
         leftLeg: NEUTRAL_LEFT_LEG,
         rightLeg: NEUTRAL_RIGHT_LEG,

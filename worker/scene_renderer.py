@@ -22,7 +22,7 @@ SLIDE_IN_FRAMES = 12
 ACCENT_RGB = (244, 227, 74)       # #F4E34A
 DEVIL_PURPLE_RGB = (168, 85, 247) # #A855F7
 ACCENT_GLOW_LOW = (244, 227, 74)  # #F4E34A (strict 3-color palette)
-BG_RGB = (7, 8, 12)               # #07080c
+BG_RGB = (4, 4, 6)                 # #040406 pitch-black editorial canvas
 
 ALLOWED_POSES = (
     "idle",
@@ -509,36 +509,37 @@ def wrap_bubble_lines(text: str, max_chars: int = 24, max_lines: int = 3) -> Lis
 
 def get_pose_geometry(pose_input: str, beat_frame: int, action_energy: float = 1.0) -> Dict[str, Any]:
     pose = sanitize_pose(pose_input)
-    breath = math.sin(beat_frame * 0.085) * 1.8
-    head_breath = math.sin(beat_frame * 0.085 - 0.5) * 1.1
-    speed_scale = min(1.25, action_energy) if action_energy > 1.05 else 1.0
+    # Calm, poised breathing: subtle enough to feel alive without fidgety jitter
+    breath = math.sin(beat_frame * 0.055) * 1.1
+    head_breath = math.sin(beat_frame * 0.055 - 0.4) * 0.6
+    speed_scale = min(1.18, action_energy) if action_energy > 1.05 else 1.0
     action_t = _ease_out_cubic((beat_frame - (1.0 if action_energy > 1.05 else 2.0)) / (15.0 / speed_scale))
     raw = _compute_base_pose_geometry(pose, beat_frame, breath, head_breath, action_t)
     if action_energy <= 1.05:
         return raw
-    boost = min(0.6, action_energy - 1.0)
-    wave_a = math.sin(beat_frame * 0.11) * 4.5 * boost
-    wave_b = math.cos(beat_frame * 0.095) * 3.8 * boost
-    arm_wave_scale = 0.25 if pose in ("punch", "walk_and_punch", "hug", "kiss", "door_slam", "sit_think") else 1.0
+    boost = min(0.28, (action_energy - 1.0) * 0.45)
+    wave_a = math.sin(beat_frame * 0.07) * 2.2 * boost
+    wave_b = math.cos(beat_frame * 0.062) * 1.9 * boost
+    arm_wave_scale = 0.15 if pose in ("punch", "walk_and_punch", "hug", "kiss", "door_slam", "sit_think", "arms_crossed", "think", "listen") else 0.65
     la = raw["leftArm"]
     ra = raw["rightArm"]
     out = dict(raw)
-    out["torsoRotate"] = float(raw.get("torsoRotate") or 0.0) + math.sin(beat_frame * 0.09) * 1.8 * boost
-    out["torsoDy"] = float(raw.get("torsoDy") or 0.0) + math.sin(beat_frame * 0.10) * 2.0 * boost
-    out["headRotate"] = float(raw.get("headRotate") or 0.0) + math.cos(beat_frame * 0.085) * 1.4 * boost
+    out["torsoRotate"] = float(raw.get("torsoRotate") or 0.0) + math.sin(beat_frame * 0.06) * 0.7 * boost
+    out["torsoDy"] = float(raw.get("torsoDy") or 0.0) + math.sin(beat_frame * 0.065) * 0.9 * boost
+    out["headRotate"] = float(raw.get("headRotate") or 0.0) + math.cos(beat_frame * 0.058) * 0.55 * boost
     out["leftArm"] = (
         la[0], la[1],
-        la[2] - wave_b * 0.30 * arm_wave_scale,
-        la[3] + wave_a * 0.35 * arm_wave_scale,
-        la[4] - wave_b * 0.55 * arm_wave_scale,
-        la[5] + wave_a * 0.65 * arm_wave_scale,
+        la[2] - wave_b * 0.25 * arm_wave_scale,
+        la[3] + wave_a * 0.28 * arm_wave_scale,
+        la[4] - wave_b * 0.40 * arm_wave_scale,
+        la[5] + wave_a * 0.45 * arm_wave_scale,
     )
     out["rightArm"] = (
         ra[0], ra[1],
-        ra[2] + wave_a * 0.30 * arm_wave_scale,
-        ra[3] + wave_b * 0.35 * arm_wave_scale,
-        ra[4] + wave_a * 0.60 * arm_wave_scale,
-        ra[5] + wave_b * 0.70 * arm_wave_scale,
+        ra[2] + wave_a * 0.25 * arm_wave_scale,
+        ra[3] + wave_b * 0.28 * arm_wave_scale,
+        ra[4] + wave_a * 0.45 * arm_wave_scale,
+        ra[5] + wave_b * 0.50 * arm_wave_scale,
     )
     return out
 
@@ -551,20 +552,20 @@ def _compute_base_pose_geometry(
     action_t: float,
 ) -> Dict[str, Any]:
     if pose == "explain":
-        talk = math.sin((beat_frame - 14) * 0.19) * 6.0 if beat_frame > 14 else 0.0
-        talk_l = math.cos((beat_frame - 14) * 0.15) * 3.5 if beat_frame > 14 else 0.0
+        talk = math.sin((beat_frame - 16) * 0.11) * 2.5 if beat_frame > 16 else 0.0
+        talk_l = math.cos((beat_frame - 16) * 0.09) * 1.6 if beat_frame > 16 else 0.0
         return {
-            "torsoRotate": _lerp(0.0, 3.5, action_t) + math.sin(beat_frame * 0.08) * 1.1,
+            "torsoRotate": _lerp(0.0, 3.2, action_t) + math.sin(beat_frame * 0.055) * 0.45,
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.75,
+            "torsoDy": breath * 0.65,
             "headDx": 0.0,
-            "headDy": head_breath,
-            "headRotate": math.sin(beat_frame * 0.09) * 2.2,
+            "headDy": head_breath * 0.7,
+            "headRotate": math.sin(beat_frame * 0.06) * 0.9,
             "eyeOffsetX": _lerp(0.0, 3.0, action_t),
             "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -23, -11), action_t),
             "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -52, -164 + talk_l * 0.35, -80, -150 + talk_l), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -168 + talk * 0.35, 96, -184 + talk), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -52, -164 + talk_l * 0.3, -80, -150 + talk_l), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -168 + talk * 0.3, 96, -184 + talk), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
         }
@@ -606,13 +607,13 @@ def _compute_base_pose_geometry(
         }
 
     if pose == "point":
-        pulse = math.sin((beat_frame - 15) * 0.24) * 4.5 if beat_frame > 15 else 0.0
+        pulse = math.sin((beat_frame - 16) * 0.12) * 1.8 if beat_frame > 16 else 0.0
         return {
-            "torsoRotate": _lerp(0.0, 5.0, action_t),
+            "torsoRotate": _lerp(0.0, 4.8, action_t),
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.65,
+            "torsoDy": breath * 0.55,
             "headDx": 0.0,
-            "headDy": head_breath,
+            "headDy": head_breath * 0.65,
             "headRotate": 0.0,
             "eyeOffsetX": _lerp(0.0, 5.5, action_t),
             "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -26, -11), action_t),
@@ -754,34 +755,34 @@ def _compute_base_pose_geometry(
         }
 
     if pose == "talk":
-        g1 = math.sin(beat_frame * 0.28) * 9.0
-        g2 = math.cos(beat_frame * 0.22) * 6.0
+        g1 = math.sin(beat_frame * 0.12) * 3.4
+        g2 = math.cos(beat_frame * 0.10) * 2.2
         return {
-            "torsoRotate": _lerp(0.0, 4.5, action_t) + math.sin(beat_frame * 0.12) * 1.4,
+            "torsoRotate": _lerp(0.0, 4.0, action_t) + math.sin(beat_frame * 0.065) * 0.55,
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.8,
+            "torsoDy": breath * 0.65,
             "headDx": 0.0,
-            "headDy": head_breath + math.sin(beat_frame * 0.25) * 1.6,
-            "headRotate": math.sin(beat_frame * 0.16) * 2.8,
+            "headDy": head_breath * 0.7 + math.sin(beat_frame * 0.11) * 0.7,
+            "headRotate": math.sin(beat_frame * 0.08) * 1.1,
             "eyeOffsetX": _lerp(0.0, 5.0, action_t),
             "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-15, -114, -24, -11), action_t),
             "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (15, -114, 24, -11), action_t),
-            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -42, -158 + g2 * 0.4, -28, -144 + g2), action_t),
-            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -166 + g1 * 0.35, 86, -186 + g1), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22, -196, -42, -158 + g2 * 0.35, -28, -144 + g2), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22, -196, 56, -166 + g1 * 0.3, 86, -186 + g1), action_t),
             "outlineLeftArm": False,
             "outlineRightArm": False,
             "forceTalking": True,
         }
 
     if pose == "listen":
-        nod_s = math.sin(beat_frame * 0.13) * 3.0
+        nod_s = math.sin(beat_frame * 0.08) * 1.4
         return {
-            "torsoRotate": _lerp(0.0, 3.0, action_t),
+            "torsoRotate": _lerp(0.0, 2.8, action_t),
             "torsoDx": 0.0,
-            "torsoDy": breath * 0.65,
+            "torsoDy": breath * 0.5,
             "headDx": _lerp(0.0, 2.5, action_t),
-            "headDy": head_breath + max(0.0, nod_s * 0.6),
-            "headRotate": _lerp(0.0, 5.0, action_t) + nod_s,
+            "headDy": head_breath * 0.6 + max(0.0, nod_s * 0.45),
+            "headRotate": _lerp(0.0, 4.2, action_t) + nod_s,
             "eyeOffsetX": _lerp(0.0, 5.0, action_t),
             "leftLeg": NEUTRAL_LEFT_LEG,
             "rightLeg": NEUTRAL_RIGHT_LEG,
@@ -2668,12 +2669,23 @@ def _render_figure_sprite(
     body_1x = body_hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
     shadow_1x = hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
 
-    alpha_mask = body_1x.getchannel("A").filter(ImageFilter.GaussianBlur(radius=max(2, round(6.5 * scale))))
-    glow_alpha = alpha_mask.point(lambda p: int(p * 0.28))
-    glow_img = Image.new("RGBA", (out_w, out_h), (*body_rgb, 0))
-    glow_img.putalpha(glow_alpha)
+    # 2-layer crisp outer neon-bloom halo glow so silhouettes radiate off pure black
+    outer_r = max(6, round(15.0 * scale))
+    inner_r = max(2, round(5.5 * scale))
+    outer_op = 0.34 if is_devil else (0.28 if is_main else 0.24)
+    inner_op = 0.62 if is_devil else (0.54 if is_main else 0.50)
 
-    combined = Image.alpha_composite(shadow_1x, glow_img)
+    a_src = body_1x.getchannel("A")
+    outer_mask = a_src.filter(ImageFilter.GaussianBlur(radius=outer_r))
+    outer_img = Image.new("RGBA", (out_w, out_h), (*body_rgb, 0))
+    outer_img.putalpha(outer_mask.point(lambda p: int(p * outer_op)))
+
+    inner_mask = a_src.filter(ImageFilter.GaussianBlur(radius=inner_r))
+    inner_img = Image.new("RGBA", (out_w, out_h), (*body_rgb, 0))
+    inner_img.putalpha(inner_mask.point(lambda p: int(p * inner_op)))
+
+    combined = Image.alpha_composite(shadow_1x, outer_img)
+    combined = Image.alpha_composite(combined, inner_img)
     combined = Image.alpha_composite(combined, body_1x)
 
     if facing == -1:
@@ -2822,27 +2834,22 @@ class FastStageRenderer:
         bg[..., 1] = BG_RGB[1]
         bg[..., 2] = BG_RGB[2]
 
-        dx_g = (xx - w * 0.5) / (w * 0.68)
-        dy_g = (yy - h) / (h * 0.68)
-        dist_g = np.clip(np.sqrt(dx_g * dx_g + dy_g * dy_g), 0.0, 1.0)
+        # Subtle monochrome architectural square grid (zero blue/red/green leak, strict 3-color compliant)
+        grid_step = 72 if self.is_vertical else 80
+        gx_off = int(round((w % grid_step) * 0.5))
+        gy_off = int(round((h % grid_step) * 0.5))
+        grid_line = np.float32(11.0)
+        for gx in range(gx_off, w, grid_step):
+            bg[:, gx : gx + 1, :] = np.minimum(255.0, bg[:, gx : gx + 1, :] + grid_line)
+        for gy in range(gy_off, h, grid_step):
+            bg[gy : gy + 1, :, :] = np.minimum(255.0, bg[gy : gy + 1, :, :] + grid_line)
 
-        alpha_g = np.where(
-            dist_g <= 0.46,
-            0.13 + (0.045 - 0.13) * (dist_g / 0.46),
-            0.045 * (1.0 - (dist_g - 0.46) / 0.54),
-        )
-        glow_r = 244.0
-        glow_g = 227.0
-        glow_b = 74.0
-        bg[..., 0] = bg[..., 0] * (1.0 - alpha_g) + glow_r * alpha_g
-        bg[..., 1] = bg[..., 1] * (1.0 - alpha_g) + glow_g * alpha_g
-        bg[..., 2] = bg[..., 2] * (1.0 - alpha_g) + glow_b * alpha_g
-
-        fx0 = int(round(w * 0.10))
-        fx1 = int(round(w * 0.90))
+        # Whisper-thin centered floor reference line (no muddy yellow fog wash)
+        fx0 = int(round(w * 0.08))
+        fx1 = int(round(w * 0.92))
         if 0 <= self.floor_y < h - 1 and fx1 > fx0:
             xs = np.linspace(0.0, 1.0, fx1 - fx0, dtype=np.float32)
-            fa = np.where(xs < 0.2, xs / 0.2, np.where(xs > 0.8, (1.0 - xs) / 0.2, 1.0)) * 0.14
+            fa = np.where(xs < 0.18, xs / 0.18, np.where(xs > 0.82, (1.0 - xs) / 0.18, 1.0)) * 0.12
             bg[self.floor_y : self.floor_y + 2, fx0:fx1, :] = (
                 bg[self.floor_y : self.floor_y + 2, fx0:fx1, :] * (1.0 - fa[None, :, None])
                 + 255.0 * fa[None, :, None]
@@ -2850,10 +2857,10 @@ class FastStageRenderer:
 
         self.bg_u8 = np.clip(bg, 0, 255).astype(np.uint8)
 
-        dx_v = (xx - w * 0.5) / (w * 0.72)
-        dy_v = (yy - h * 0.5) / (h * 0.72)
+        dx_v = (xx - w * 0.5) / (w * 0.78)
+        dy_v = (yy - h * 0.5) / (h * 0.78)
         dist_v = np.sqrt(dx_v * dx_v + dy_v * dy_v)
-        vig_dark = np.clip((dist_v - 0.5) / 0.5, 0.0, 1.0) * 0.74
+        vig_dark = np.clip((dist_v - 0.48) / 0.52, 0.0, 1.0) * 0.62
         self.vig_fp = np.round((1.0 - vig_dark) * 256.0).astype(np.uint16)[..., None]
 
         # Heavy oppressive radial horror-film vignette cached for 'horror' beats
@@ -2868,7 +2875,7 @@ class FastStageRenderer:
 
         tile = np.zeros((64, 64), dtype=np.float32)
         for gx, gy, light in GRAIN_DOTS:
-            val = (255.0 * 0.045) if light else (-12.0)
+            val = (255.0 * 0.022) if light else (-6.0)
             for dy in range(2):
                 for dx in range(2):
                     if gy + dy < 64 and gx + dx < 64:
@@ -3318,7 +3325,7 @@ class FastStageRenderer:
         to_pos = next((p for p in fig_positions if p["fig"]["who"] == arrow.get("to")), fig_positions[-1])
         arrow_y_off = -555.0 if self.is_vertical else -455.0
         progress = _ease_out_cubic((local_frame - 4) / 16.0)
-        sw = 10.0 if self.is_vertical else 9.0
+        sw = 4.6 if self.is_vertical else 4.2
 
         if from_pos is not to_pos:
             d = 1.0 if to_pos["x"] >= from_pos["x"] else -1.0
@@ -3328,7 +3335,7 @@ class FastStageRenderer:
             y2 = to_pos["y"] + arrow_y_off
             cx = (x1 + x2) / 2.0
             cy = min(y1, y2) - (140.0 if self.is_vertical else 120.0)
-            head_len = 30.0 if self.is_vertical else 26.0
+            head_len = 24.0 if self.is_vertical else 22.0
         else:
             x1 = from_pos["x"] - 105.0
             y1 = from_pos["y"] + arrow_y_off - 125.0
@@ -3336,7 +3343,7 @@ class FastStageRenderer:
             y2 = from_pos["y"] + arrow_y_off + 10.0
             cx = from_pos["x"] - 20.0
             cy = y1 - 35.0
-            head_len = 28.0 if self.is_vertical else 24.0
+            head_len = 22.0 if self.is_vertical else 20.0
 
         angle = math.atan2(y2 - cy, x2 - cx)
         hx1 = x2 - head_len * math.cos(angle - math.pi / 6.0)
@@ -3368,7 +3375,8 @@ class FastStageRenderer:
         ss = 2
         ov = Image.new("RGBA", (bw * ss, bh * ss), (0, 0, 0, 0))
         dr = ImageDraw.Draw(ov)
-        col = (*accent_rgb, 255)
+        # Sleek crisp white curved editorial arc + accent arrowhead
+        col = (255, 255, 255, 235)
         for i in range(len(pts) - 1):
             _draw_thick_round_segment(
                 dr,
@@ -3382,13 +3390,13 @@ class FastStageRenderer:
             h_op = int(round(min(1.0, (progress - 0.78) / 0.22) * 255))
             hcol = (*accent_rgb, h_op)
             tip = ((x2 - bx0) * ss, (y2 - by0) * ss)
-            _draw_thick_round_segment(dr, ((hx1 - bx0) * ss, (hy1 - by0) * ss), tip, sw * ss, hcol)
-            _draw_thick_round_segment(dr, tip, ((hx2 - bx0) * ss, (hy2 - by0) * ss), sw * ss, hcol)
+            _draw_thick_round_segment(dr, ((hx1 - bx0) * ss, (hy1 - by0) * ss), tip, (sw + 0.8) * ss, hcol)
+            _draw_thick_round_segment(dr, tip, ((hx2 - bx0) * ss, (hy2 - by0) * ss), (sw + 0.8) * ss, hcol)
 
         ov_1x = ov.resize((bw, bh), Image.Resampling.LANCZOS)
         self._alpha_paste_np(canvas_u8, ov_1x, bx0, by0)
 
-    def _draw_title_onto(self, canvas_u8: Any, beat: Dict[str, Any], local_frame: int, is_first_beat: bool = False, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
+    def _draw_title_onto(self, canvas_u8: Any, beat: Dict[str, Any], local_frame: int, is_first_beat: bool = False, accent_rgb: Tuple[int, int, int] = ACCENT_RGB, contrast_tone: str = "none") -> None:
         from PIL import Image, ImageDraw
 
         raw_title = str(beat.get("title") or "").upper().strip()
@@ -3407,7 +3415,7 @@ class FastStageRenderer:
 
         font = self._get_font(eff_fs)
         alpha_val = int(round(t_opacity * 255))
-        box_h = line_h * len(title_lines) + 80
+        box_h = line_h * len(title_lines) + 96
         by0 = max(0, center_y - box_h // 2)
         by1 = min(self.height, by0 + box_h)
         bh = by1 - by0
@@ -3416,14 +3424,56 @@ class FastStageRenderer:
 
         img = Image.new("RGBA", (self.width, bh), (0, 0, 0, 0))
         dr = ImageDraw.Draw(img)
+        max_lw = 0.0
+        for line in title_lines:
+            bb = dr.textbbox((0, 0), line, font=font)
+            lw = float(bb[2] - bb[0])
+            if lw > max_lw:
+                max_lw = lw
+
+        local_cy = center_y - by0
+        total_h = line_h * len(title_lines)
+        is_right = contrast_tone == "right"
+        is_wrong = contrast_tone == "wrong"
+
+        if is_right and max_lw > 10.0:
+            # Razor-sharp inverted accent highlight strip (border-radius: 0px) with bold black uppercase text
+            pad_x = 28.0 if self.is_vertical else 34.0
+            pad_y = 14.0 if self.is_vertical else 16.0
+            dr.rectangle(
+                (self.width / 2.0 - max_lw / 2.0 - pad_x, local_cy - total_h / 2.0 - pad_y, self.width / 2.0 + max_lw / 2.0 + pad_x, local_cy + total_h / 2.0 + pad_y),
+                fill=(*accent_rgb, alpha_val),
+            )
+            txt_col = (*BG_RGB, alpha_val)
+        elif is_wrong:
+            txt_col = (255, 255, 255, alpha_val)
+        else:
+            txt_col = (*accent_rgb, alpha_val)
+
         for idx, line in enumerate(title_lines):
-            y_pos = (center_y - by0) + (idx - (len(title_lines) - 1) / 2.0) * line_h
+            y_pos = local_cy + (idx - (len(title_lines) - 1) / 2.0) * line_h
             try:
-                dr.text((self.width / 2.0, y_pos), line, font=font, fill=(*accent_rgb, alpha_val), anchor="mm")
+                dr.text((self.width / 2.0, y_pos), line, font=font, fill=txt_col, anchor="mm")
             except ValueError:
                 bbox = dr.textbbox((0, 0), line, font=font)
                 tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-                dr.text((self.width / 2.0 - tw / 2.0, y_pos - th / 2.0), line, font=font, fill=(*accent_rgb, alpha_val))
+                dr.text((self.width / 2.0 - tw / 2.0, y_pos - th / 2.0), line, font=font, fill=txt_col)
+
+        if not is_right and max_lw > 10.0:
+            bar_p = 1.0 if is_first_beat else _clamp01((local_frame - 4.0) / 14.0)
+            if bar_p > 0.02:
+                if is_wrong:
+                    # Animated horizontal strike-through bar slicing cleanly across rejected title
+                    sx0 = self.width / 2.0 - max_lw / 2.0 - 14.0
+                    sw_b = (max_lw + 28.0) * bar_p
+                    dr.rectangle((sx0, local_cy - 3.0, sx0 + sw_b, local_cy + 3.0), fill=(*accent_rgb, alpha_val))
+                else:
+                    # Signature animated yellow underline bar gliding left-to-right beneath headline
+                    capped_w = min(max_lw, self.width * 0.72)
+                    ux0 = self.width / 2.0 - capped_w * 0.5
+                    uw_b = capped_w * bar_p
+                    uy0 = local_cy + total_h / 2.0 + 8.0
+                    dr.rectangle((ux0, uy0, ux0 + uw_b, uy0 + 5.0), fill=(*accent_rgb, alpha_val))
 
         self._alpha_paste_np(canvas_u8, img, 0, by0)
 
@@ -3501,129 +3551,81 @@ class FastStageRenderer:
         ov = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
         dr = ImageDraw.Draw(ov)
         lx0, ly0, lx1, ly1 = box_left - sx0, box_top - sy0, box_right - sx0, box_bottom - sy0
+        text_cx = (lx0 + lx1) / 2.0
+        text_cy = (ly0 + ly1) / 2.0
         alpha_val = int(round(max(0.0, min(1.0, pop_op)) * 255))
         fill_white = (255, 255, 255, alpha_val)
         fill_check = (*accent_rgb, alpha_val)
-        fill_dark = (7, 8, 12, alpha_val)
-        if style == "shout":
-            # Clean modern emphasis bubble: sleek rounded card with subtle inner hairline & crisp curved tail
-            border_col = (*accent_rgb, alpha_val)
-            tb_l = max(lx0 + 36.0, min(lx1 - 64.0, tail_base_l - sx0))
-            tb_r = min(lx1 - 36.0, max(tb_l + 20.0, tail_base_r - sx0))
-            tip_lx = tail_tip_x - sx0
-            tip_ly = tail_tip_y - sy0
-            tail_pts: List[Tuple[float, float]] = []
-            for s in range(7):
-                t = s / 6.0
-                mt = 1.0 - t
-                cx1, cy1 = tb_l + 5.0, ly1 + (tip_ly - ly1) * 0.52
-                tail_pts.append((
-                    mt * mt * tb_l + 2.0 * mt * t * cx1 + t * t * tip_lx,
-                    mt * mt * (ly1 - 3.0) + 2.0 * mt * t * cy1 + t * t * tip_ly,
-                ))
-            for s in range(1, 7):
-                t = s / 6.0
-                mt = 1.0 - t
-                cx2, cy2 = tb_r - 3.0, ly1 + (tip_ly - ly1) * 0.45
-                tail_pts.append((
-                    mt * mt * tip_lx + 2.0 * mt * t * cx2 + t * t * tb_r,
-                    mt * mt * tip_ly + 2.0 * mt * t * cy2 + t * t * (ly1 - 3.0),
-                ))
-            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=26, fill=fill_dark, outline=border_col, width=5)
-            dr.polygon(tail_pts, fill=fill_dark)
-            dr.line(tail_pts, fill=border_col, width=5, joint="curve")
-            dr.line([(tb_l + 3.0, ly1 - 3.0), (tb_r - 3.0, ly1 - 3.0)], fill=fill_dark, width=8)
-            dr.rounded_rectangle(
-                (lx0 + 7.0, ly0 + 7.0, lx1 - 7.0, ly1 - 7.0),
-                radius=20,
-                outline=(*accent_rgb, int(round(alpha_val * 0.30))),
-                width=2,
-            )
-        elif style == "thought":
-            # Neat symmetric modern thought cloud: clean capsule + uniform subtle scallops + tidy 3-dot trail
-            border_col = (*accent_rgb, alpha_val)
-            bw_l = lx1 - lx0
-            bh_l = ly1 - ly0
-            r_corner = min(34.0, bh_l * 0.48)
-            top_bumps = max(2, min(4, int(round((bw_l - 60.0) / 88.0))))
-            lobes: List[Tuple[float, float, float]] = []
-            for i in range(1, top_bumps + 1):
-                t_f = i / (top_bumps + 1.0)
-                bx = lx0 + r_corner * 0.6 + t_f * (bw_l - r_corner * 1.2)
-                lobes.append((bx, ly0 + 4.0, 18.0))
-                lobes.append((bx, ly1 - 4.0, 17.0))
+        fill_dark = (*BG_RGB, int(round(alpha_val * 0.88)))
 
-            for bx, by, br in lobes:
-                dr.ellipse((bx - br, by - br, bx + br, by + br), fill=fill_white, outline=border_col, width=4)
-            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=r_corner, fill=fill_white, outline=border_col, width=4)
-            for bx, by, br in lobes:
-                ri = max(4.0, br - 3.2)
-                dr.ellipse((bx - ri, by - ri, bx + ri, by + ri), fill=fill_white)
-            dr.rounded_rectangle((lx0 + 3.0, ly0 + 3.0, lx1 - 3.0, ly1 - 3.0), radius=max(12.0, r_corner - 3.0), fill=fill_white)
-
-            trail_start_x = max(lx0 + 34.0, min(lx1 - 34.0, (tail_tip_x - sx0) * 0.55 + ((lx0 + lx1) * 0.5) * 0.45))
-            trail_start_y = ly1 + 14.0
+        # Crisp curved editorial leader line connecting speaker crown/mouth to callout
+        if style != "check":
             tip_lx = tail_tip_x - sx0
-            tip_ly = max(trail_start_y + 34.0, tail_tip_y - sy0)
-            for t_dot, rad in ((0.14, 10.5), (0.50, 7.2), (0.86, 4.4)):
-                dx = trail_start_x + (tip_lx - trail_start_x) * t_dot
-                dy = trail_start_y + (tip_ly - trail_start_y) * t_dot
-                dr.ellipse((dx - rad, dy - rad, dx + rad, dy + rad), fill=fill_white, outline=border_col, width=4)
-        else:
-            is_chk = style == "check"
-            bubble_fill = fill_check if is_chk else fill_white
-            border_col = fill_dark if is_chk else (*accent_rgb, alpha_val)
-            tb_l = max(lx0 + 36.0, min(lx1 - 64.0, tail_base_l - sx0))
-            tb_r = min(lx1 - 36.0, max(tb_l + 20.0, tail_base_r - sx0))
-            tip_lx = tail_tip_x - sx0
-            tip_ly = tail_tip_y - sy0
-            # Sample smooth curved quadratic Bezier tail for zero-seam sleek finish
-            tail_pts = []
-            for s in range(7):
-                t = s / 6.0
-                mt = 1.0 - t
-                cx1, cy1 = tb_l + 6.0, ly1 + (tip_ly - ly1) * 0.55
-                tail_pts.append((
-                    mt * mt * tb_l + 2.0 * mt * t * cx1 + t * t * tip_lx,
-                    mt * mt * (ly1 - 3.0) + 2.0 * mt * t * cy1 + t * t * tip_ly,
-                ))
-            for s in range(1, 7):
-                t = s / 6.0
-                mt = 1.0 - t
-                cx2, cy2 = tb_r - 4.0, ly1 + (tip_ly - ly1) * 0.45
-                tail_pts.append((
-                    mt * mt * tip_lx + 2.0 * mt * t * cx2 + t * t * tb_r,
-                    mt * mt * tip_ly + 2.0 * mt * t * cy2 + t * t * (ly1 - 3.0),
-                ))
-            dr.rounded_rectangle((lx0, ly0, lx1, ly1), radius=30, fill=bubble_fill, outline=border_col, width=5)
-            dr.polygon(tail_pts, fill=bubble_fill)
-            dr.line(tail_pts, fill=border_col, width=5, joint="curve")
-            dr.line([(tb_l + 3.0, ly1 - 3.0), (tb_r - 3.0, ly1 - 3.0)], fill=bubble_fill, width=8)
-            dr.line(
-                [(lx0 + 34.0, ly0 + 7.0), (lx1 - 34.0, ly0 + 7.0)],
-                fill=(255, 255, 255, int(round(alpha_val * 0.36))) if is_chk else (7, 8, 12, int(round(alpha_val * 0.08))),
-                width=2,
-            )
+            tip_ly = max(ly1 + 4.0, tail_tip_y - sy0)
+            ctrl_lx = tip_lx + (text_cx - tip_lx) * 0.2
+            ctrl_ly = (tip_ly + ly1) * 0.5
+            leader_pts = _sample_quad_pts((tip_lx, tip_ly), (ctrl_lx, ctrl_ly), (text_cx, ly1), 16)
+            if style == "thought":
+                for i in range(0, len(leader_pts) - 1, 2):
+                    dr.line([leader_pts[i], leader_pts[i + 1]], fill=(255, 255, 255, int(round(alpha_val * 0.65))), width=3)
+            else:
+                _draw_thick_round_polyline(dr, leader_pts, 3.0, (255, 255, 255, int(round(alpha_val * 0.88))))
+            dot_col = (255, 255, 255, alpha_val) if style == "thought" else (*accent_rgb, alpha_val)
+            dr.ellipse((tip_lx - 3.5, tip_ly - 3.5, tip_lx + 3.5, tip_ly + 3.5), fill=dot_col)
 
-        text_cx = (lx0 + lx1) / 2.0
-        text_cy = (ly0 + ly1) / 2.0
-        if style == "check" and raw_text in ("✓", "✔", "check", "ok", "OK"):
-            s_chk = min(lx1 - lx0, ly1 - ly0) * 0.28
-            dr.line(
-                [(text_cx - s_chk * 0.9, text_cy + s_chk * 0.05), (text_cx - s_chk * 0.2, text_cy + s_chk * 0.72), (text_cx + s_chk * 0.95, text_cy - s_chk * 0.65)],
-                fill=(7, 8, 12, alpha_val),
-                width=9,
-                joint="curve",
-            )
-        else:
-            text_col = (255, 255, 255, alpha_val) if style == "shout" else (7, 8, 12, alpha_val)
+        if style == "check":
+            # Razor-sharp inverted accent badge (border-radius: 0px)
+            dr.rectangle((lx0, ly0, lx1, ly1), fill=fill_check)
+            if raw_text in ("✓", "✔", "check", "ok", "OK"):
+                s_chk = min(lx1 - lx0, ly1 - ly0) * 0.28
+                dr.line(
+                    [(text_cx - s_chk * 0.9, text_cy + s_chk * 0.05), (text_cx - s_chk * 0.2, text_cy + s_chk * 0.72), (text_cx + s_chk * 0.95, text_cy - s_chk * 0.65)],
+                    fill=(*BG_RGB, alpha_val),
+                    width=9,
+                    joint="curve",
+                )
+            else:
+                for idx, ln in enumerate(lines):
+                    ty = ly0 + pad_y + line_h * (idx + 0.5)
+                    try:
+                        dr.text((text_cx, ty), ln.upper(), font=font, fill=(*BG_RGB, alpha_val), anchor="mm")
+                    except ValueError:
+                        bb = dr.textbbox((0, 0), ln.upper(), font=font)
+                        dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln.upper(), font=font, fill=(*BG_RGB, alpha_val))
+        elif style == "shout":
+            # Signature inverted sharp-cornered white highlight strip with bold black uppercase text
+            dr.rectangle((lx0, ly0, lx1, ly1), fill=fill_white)
             for idx, ln in enumerate(lines):
                 ty = ly0 + pad_y + line_h * (idx + 0.5)
                 try:
-                    dr.text((text_cx, ty), ln, font=font, fill=text_col, anchor="mm")
+                    dr.text((text_cx, ty), ln.upper(), font=font, fill=(*BG_RGB, alpha_val), anchor="mm")
                 except ValueError:
-                    bb = dr.textbbox((0, 0), ln, font=font)
-                    dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln, font=font, fill=text_col)
+                    bb = dr.textbbox((0, 0), ln.upper(), font=font)
+                    dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln.upper(), font=font, fill=(*BG_RGB, alpha_val))
+        elif style == "thought":
+            # Clean dark minimal thought tag with hairline border
+            dr.rectangle((lx0, ly0, lx1, ly1), fill=fill_dark, outline=(255, 255, 255, int(round(alpha_val * 0.48))), width=2)
+            t_col = (255, 255, 255, int(round(alpha_val * 0.94)))
+            for idx, ln in enumerate(lines):
+                ty = ly0 + pad_y + line_h * (idx + 0.5)
+                try:
+                    dr.text((text_cx, ty), ln.upper(), font=font, fill=t_col, anchor="mm")
+                except ValueError:
+                    bb = dr.textbbox((0, 0), ln.upper(), font=font)
+                    dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln.upper(), font=font, fill=t_col)
+        else:
+            # Signature floating uppercase white dialogue callout + animated left-to-right yellow underline
+            dr.rectangle((lx0 + 6.0, ly0 + 6.0, max(lx0 + 26.0, lx1 - 6.0), max(ly0 + 26.0, ly1 - 6.0)), fill=(*BG_RGB, int(round(alpha_val * 0.68))))
+            for idx, ln in enumerate(lines):
+                ty = ly0 + pad_y + line_h * (idx + 0.5)
+                try:
+                    dr.text((text_cx, ty), ln.upper(), font=font, fill=fill_white, anchor="mm")
+                except ValueError:
+                    bb = dr.textbbox((0, 0), ln.upper(), font=font)
+                    dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln.upper(), font=font, fill=fill_white)
+            sweep_p = max(0.25, min(1.0, local_frame / 14.0))
+            ul_w = max(12.0, ((lx1 - lx0) - 28.0) * sweep_p)
+            dr.rectangle((lx0 + 14.0, ly1 - 8.0, lx0 + 14.0 + ul_w, ly1 - 4.0), fill=(*accent_rgb, alpha_val))
 
         if abs(pop_scale - 1.0) > 0.01:
             nw = max(4, int(round(sw * pop_scale)))
@@ -3705,14 +3707,11 @@ class FastStageRenderer:
             dr = ImageDraw.Draw(ov)
             cx = focus_xs[0] if focus_xs else w * 0.5
             cy = fy - (360.0 if self.is_vertical else 240.0)
-            for rr, col, alpha_v in ((w * 0.44, accent_rgb, 14), (w * 0.28, (255, 255, 255), 8)):
+            # Minimal dark studio focus rim glow (keeps pitch-black contrast sharp)
+            for rr, col, alpha_v in ((w * 0.34, (255, 255, 255), 8), (w * 0.20, accent_rgb, 6)):
                 dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*col, alpha_v))
             ov_full = ov.resize((w, h), Image.Resampling.BILINEAR)
-            mote_ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-            mdr = ImageDraw.Draw(mote_ov)
-            self._draw_ambient_motes(mdr, local_frame, accent_rgb, count=10)
             self._alpha_paste_np(canvas_u8, ov_full, 0, 0)
-            self._alpha_paste_np(canvas_u8, mote_ov, 0, 0)
             return
         dw, dh = w // 2, h // 2
         sx, sy = 0.5, 0.5
@@ -4793,12 +4792,21 @@ class FastStageRenderer:
                     fig_for_sprite["fx"] = "sweat_drops"
                 elif eff_emo == "overwhelmed":
                     fig_for_sprite["fx"] = "overthink_spiral"
+            # Depth-of-focus spotlighting: gently dim inactive listener when one speaker owns the beat
+            explicit_focus_who = beat.get("cameraFocus") if beat.get("cameraFocus") not in (None, "", "center") else None
+            one_speaker_active = is_pair and (
+                (len(speaking_who_set) == 1 and who_id not in speaking_who_set)
+                or (len(speaking_who_set) == 0 and explicit_focus_who is not None and explicit_focus_who != who_id)
+            )
+            focus_dim_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 14.0))
+            target_op = 0.50 if one_speaker_active else 1.0
+            final_op = slide_op * (1.0 + (target_op - 1.0) * focus_dim_t)
             sprite, ax, ay = _render_figure_sprite(
                 fig=fig_for_sprite,
                 partner_bias_x=fp["bias"],
                 scale=fp["scale"],
                 local_frame=local_frame,
-                slide_opacity=slide_op,
+                slide_opacity=final_op,
                 is_talking=is_talking,
                 facing=fp["facing"],
                 eyes_closed=bool(geo.get("eyesClosed")),
@@ -4894,8 +4902,8 @@ class FastStageRenderer:
                         fig_positions[0] if len(fig_positions) == 1 else None,
                     )
                 if active_fp is not None:
-                    pan_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 42.0))
-                    target_fx = self.width * 0.5 + (float(active_fp["x"]) - self.width * 0.5) * 0.12
+                    pan_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 28.0))
+                    target_fx = self.width * 0.5 + (float(active_fp["x"]) - self.width * 0.5) * 0.20
                     focus_x = self.width * 0.5 + (target_fx - self.width * 0.5) * pan_t
                 focus_y = self.height * 0.5 - min(30.0, max(0.0, eff_zoom - 1.0) * 145.0)
             cx0 = focus_x - cw * 0.5 - shake_x
@@ -4911,7 +4919,7 @@ class FastStageRenderer:
 
         # Draw headline in screen-space so dramatic zooms never clip it
         if not silent_mode:
-            self._draw_title_onto(frame_u8, beat, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb)
+            self._draw_title_onto(frame_u8, beat, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb, contrast_tone=contrast_tone)
         self._draw_contrast_badge_onto(frame_u8, contrast_tone, accent_rgb=accent_rgb)
         self._draw_negation_cross_onto(frame_u8, frame_idx / float(FPS), accent_rgb=accent_rgb)
 
@@ -4973,26 +4981,36 @@ class FastStageRenderer:
         title_op = title_t * out_op
         title_off_y = (1.0 - title_t) * 24.0
 
-        img = Image.new("RGB", (self.width, self.height), (0, 0, 0))
+        img = Image.new("RGB", (self.width, self.height), BG_RGB)
         dr = ImageDraw.Draw(img, "RGBA")
+        # Subtle architectural monochrome square grid matching stage scenes
+        grid_step = 72 if self.is_vertical else 80
+        gx_off = int(round((self.width % grid_step) * 0.5))
+        gy_off = int(round((self.height % grid_step) * 0.5))
+        grid_rgba = (255, 255, 255, 12)
+        for gx in range(gx_off, self.width, grid_step):
+            dr.line([(gx, 0), (gx, self.height)], fill=grid_rgba, width=1)
+        for gy in range(gy_off, self.height, grid_step):
+            dr.line([(0, gy), (self.width, gy)], fill=grid_rgba, width=1)
+
         center_y = int(round(self.height * (0.45 if self.is_vertical else 0.47)))
         num_str = str(card.get("number") or "").strip()
         title_lines = _wrap(str(card.get("title") or ""), 19 if self.is_vertical else 28)
 
-        # Subtiele gouden radiale glow achter het gele stapnummer
+        # Subtiele studio rim-glow (zonder zware mistige cirkel)
         glow_cy = center_y - (40 if num_str else 0)
-        glow_r = int(round((430 if self.is_vertical else 380) * (0.85 + enter_t * 0.15)))
-        for step in range(4, 0, -1):
-            frac = step / 4.0
+        glow_r = int(round((360 if self.is_vertical else 320) * (0.85 + enter_t * 0.15)))
+        for step in range(3, 0, -1):
+            frac = step / 3.0
             rr = int(glow_r * frac)
-            ga = int(round(46 * (1.0 - frac * 0.72) * opacity))
+            ga = int(round(20 * (1.0 - frac * 0.72) * opacity))
             if ga > 0:
                 dr.ellipse((self.width // 2 - rr, glow_cy - rr, self.width // 2 + rr, glow_cy + rr), fill=(*accent_rgb, ga))
 
         if num_str:
-            num_px = max(32, int(round((320 if self.is_vertical else 270) * num_scale)))
+            num_px = max(32, int(round((280 if self.is_vertical else 230) * num_scale)))
             num_font = self._get_font(num_px)
-            num_y = center_y - (140 if self.is_vertical else 120)
+            num_y = center_y - (132 if self.is_vertical else 112)
             dr.text(
                 (self.width // 2, num_y),
                 num_str,
@@ -5000,18 +5018,17 @@ class FastStageRenderer:
                 fill=(*accent_rgb, int(round(255 * opacity))),
                 anchor="mm",
             )
-            bar_w = int(round((210 if self.is_vertical else 220) * line_t))
-            bar_y = center_y + (44 if self.is_vertical else 38)
+            bar_w = int(round((240 if self.is_vertical else 260) * line_t))
+            bar_y = center_y + (40 if self.is_vertical else 34)
             if bar_w > 4:
-                dr.rounded_rectangle(
-                    (self.width // 2 - bar_w // 2, bar_y - 4, self.width // 2 + bar_w // 2, bar_y + 4),
-                    radius=4,
+                dr.rectangle(
+                    (self.width // 2 - bar_w // 2, bar_y - 2, self.width // 2 + bar_w // 2, bar_y + 2),
                     fill=(*accent_rgb, int(round(255 * opacity))),
                 )
-            t_px = (58 if len(title_lines) >= 3 else 66 if len(title_lines) == 2 else 74) if self.is_vertical else (62 if len(title_lines) >= 2 else 74)
+            t_px = (60 if len(title_lines) >= 3 else 68 if len(title_lines) == 2 else 78) if self.is_vertical else (64 if len(title_lines) >= 2 else 78)
             t_font = self._get_font(t_px)
-            t_lh = int(round(t_px * 1.16))
-            t_start_y = bar_y + (84 if self.is_vertical else 74) + int(round(title_off_y))
+            t_lh = int(round(t_px * 1.15))
+            t_start_y = bar_y + (82 if self.is_vertical else 72) + int(round(title_off_y))
             for i, ln in enumerate(title_lines):
                 dr.text(
                     (self.width // 2, t_start_y + i * t_lh),
@@ -5021,26 +5038,25 @@ class FastStageRenderer:
                     anchor="mm",
                 )
         else:
-            t_px = 96 if self.is_vertical else 92
+            t_px = 96 if self.is_vertical else 98
             t_font = self._get_font(t_px)
-            t_lh = int(round(t_px * 1.16))
+            t_lh = int(round(t_px * 1.15))
             block_h = max(1, len(title_lines)) * t_lh
-            bar_w = int(round((140 if self.is_vertical else 160) * line_t))
-            if bar_w > 4:
-                for by in (center_y - block_h // 2 - 48, center_y + block_h // 2 + 48):
-                    dr.rounded_rectangle(
-                        (self.width // 2 - bar_w // 2, by - 3, self.width // 2 + bar_w // 2, by + 3),
-                        radius=3,
-                        fill=(*accent_rgb, int(round(255 * opacity))),
-                    )
+            bar_w = int(round((220 if self.is_vertical else 280) * line_t))
             for i, ln in enumerate(title_lines):
-                y_off = int(round((i - (len(title_lines) - 1) / 2.0) * t_lh + title_off_y * 0.6))
+                y_off = int(round((i - (len(title_lines) - 1) / 2.0) * t_lh + title_off_y * 0.5))
                 dr.text(
                     (self.width // 2, center_y + y_off),
                     ln,
                     font=t_font,
-                    fill=(*accent_rgb, int(round(255 * title_op))),
+                    fill=(255, 255, 255, int(round(255 * title_op))),
                     anchor="mm",
+                )
+            if bar_w > 4:
+                by = center_y + block_h // 2 + 28
+                dr.rectangle(
+                    (self.width // 2 - bar_w // 2, by, self.width // 2 + bar_w // 2, by + 5),
+                    fill=(*accent_rgb, int(round(255 * opacity))),
                 )
 
         return np.asarray(img, dtype=np.uint8).tobytes()

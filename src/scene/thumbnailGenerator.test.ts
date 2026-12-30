@@ -378,11 +378,17 @@ test('renderCustomThumbnail honors primarySide and secondSide across solo, swapp
       fillText: () => undefined,
       drawImage: () => {
         const sc = String(ctx.shadowColor);
-        if (sc.includes('244, 227, 74')) {
-          figures.push({ x: lastTranslateX, isMain: true });
-        } else if (sc.includes('255, 255, 255')) {
-          figures.push({ x: lastTranslateX, isMain: false });
+        const isMain = sc.includes('244, 227, 74')
+          ? true
+          : sc.includes('255, 255, 255')
+            ? false
+            : null;
+        if (isMain === null || Number(ctx.shadowBlur) <= 0) return;
+        const prev = figures[figures.length - 1];
+        if (prev && prev.isMain === isMain && Math.abs(prev.x - lastTranslateX) < 0.01) {
+          return;
         }
+        figures.push({ x: lastTranslateX, isMain });
       },
       translate: (x: number) => {
         lastTranslateX = x;

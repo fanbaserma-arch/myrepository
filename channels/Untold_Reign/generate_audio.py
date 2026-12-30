@@ -6,12 +6,12 @@ Supports per-scene expressive overrides: voice, rate, pitch, volume, pause_after
 8 retries (wait min(60, 5 * (attempt + 1)) s) on network errors, 2 s delay between scenes.
 Fails loudly on any error (no silent or fallback audio).
 
-Ondertitels — exact dezelfde stijl als Unspoken_Standard:
-- 3–5 woorden tegelijk in beeld (gegroepeerd op leestekens en pauzes > 0.34 s).
+Ondertitels — telefoon-leesbare Untold_Reign stijl:
+- 2–4 woorden tegelijk in beeld (gegroepeerd op leestekens en pauzes > 0.30 s).
 - Actief gesproken woord geel (#F4E34A = &H004AE3F4&).
 - Overige woorden wit (#FFFFFF = &H00FFFFFF&).
-- Bold DejaVu Sans, 62 px, dikke zwarte rand (5.5 px, &H00000000&), geen achtergrondkader.
-- YouTube Shorts / Reels safe zone (Alignment=2, MarginL=72, MarginR=132, MarginV=540).
+- Bold DejaVu Sans, 72 px, dikke zwarte rand (6.5 px, &H00000000&), geen achtergrondkader.
+- YouTube Shorts / Reels safe zone (Alignment=2, MarginL=72, MarginR=132, MarginV=520).
 """
 
 from __future__ import annotations
@@ -157,10 +157,10 @@ def format_ass_time(sec: float) -> str:
 
 def group_caption_chunks(
     words: List[Dict[str, Any]],
-    max_words: int = 5,
-    pause_threshold_sec: float = 0.34,
+    max_words: int = 4,
+    pause_threshold_sec: float = 0.30,
 ) -> List[List[Dict[str, Any]]]:
-    """Groepeert getimede woorden in gebalanceerde blokjes van 3–5 woorden (identiek aan Unspoken_Standard)."""
+    """Groepeert getimede woorden in gebalanceerde blokjes van 2–4 woorden voor hoge telefoonleesbaarheid."""
     clean = [w for w in (words or []) if isinstance(w, dict) and str(w.get("word") or "").strip()]
     if not clean:
         return []
@@ -178,7 +178,7 @@ def group_caption_chunks(
     if cur:
         segments.append(cur)
 
-    cap = max(3, min(5, int(max_words)))
+    cap = max(2, min(4, int(max_words)))
     chunks: List[List[Dict[str, Any]]] = []
     for seg in segments:
         n = len(seg)
@@ -196,18 +196,24 @@ def group_caption_chunks(
     return chunks
 
 
-def build_ass_subtitles(words: List[Dict[str, Any]], res_x: int = 1080, res_y: int = 1920) -> str:
+def build_ass_subtitles(
+    words: List[Dict[str, Any]],
+    res_x: int = 1080,
+    res_y: int = 1920,
+    *,
+    font_size: int = 72,
+    outline_w: float = 6.5,
+    max_words: int = 4,
+) -> str:
     """
-    Genereert ASS ondertitels in exact dezelfde stijl als Unspoken_Standard:
-    - 3–5 woorden tegelijk in beeld.
+    Genereert grote, vette telefoon-leesbare ASS ondertitels:
+    - 2–4 woorden tegelijk in beeld.
     - Actief gesproken woord geel (#F4E34A = &H004AE3F4&), overige wit (&H00FFFFFF&).
-    - Bold DejaVu Sans, 62 px, 5.5 px zwarte rand, YouTube Shorts / Reels safe zone.
+    - Bold DejaVu Sans, 72 px, 6.5 px zwarte rand, YouTube Shorts / Reels safe zone.
     """
-    font_size = 62
-    outline_w = 5.5
     margin_l = 72
     margin_r = 132
-    margin_v = 540
+    margin_v = 520
 
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -248,7 +254,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not norm:
         return header
 
-    chunks = group_caption_chunks(norm, max_words=5)
+    chunks = group_caption_chunks(norm, max_words=max_words)
     lines: List[str] = []
     prev_end_cs = 0
     for c_idx, chunk in enumerate(chunks):
@@ -350,8 +356,13 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
     temp_audio_dir = output_dir / "temp_audio"
     temp_audio_dir.mkdir(parents=True, exist_ok=True)
 
+    quality_profile = str(story.get("quality_profile") or "").strip().lower()
+    is_fast_profile = quality_profile == "bread_v2"
+    default_rate = "+4%" if is_fast_profile else RATE
+    default_pause = 0.14 if is_fast_profile else DEFAULT_PAUSE_AFTER_SEC
+
     print(
-        f"[Untold_Reign Voice] Starten van inspreken (default {VOICE}, rate={RATE}, pitch={PITCH}, volume={VOLUME})...",
+        f"[Untold_Reign Voice] Starten van inspreken (default {VOICE}, rate={default_rate}, pitch={PITCH}, volume={VOLUME}, profile={quality_profile or 'standard'})...",
         flush=True,
     )
 
@@ -366,11 +377,11 @@ def generate_story_audio_and_captions(story_path: Path, output_dir: Path) -> Dic
             time.sleep(SCENE_REQUEST_DELAY_SEC)
 
         sc_voice = str(sc.get("voice") or VOICE).strip()
-        sc_rate = str(sc.get("rate") or RATE).strip()
+        sc_rate = str(sc.get("rate") or default_rate).strip()
         sc_pitch = str(sc.get("pitch") or PITCH).strip()
         sc_volume = str(sc.get("volume") or VOLUME).strip()
         sc_whisper = bool(sc.get("whisper", False))
-        pause_after = max(0.08, min(1.2, float(sc.get("pause_after", DEFAULT_PAUSE_AFTER_SEC))))
+        pause_after = max(0.08, min(1.2, float(sc.get("pause_after", default_pause))))
 
         mp3_path = temp_audio_dir / f"scene_{scene_id:02d}.mp3"
         print(

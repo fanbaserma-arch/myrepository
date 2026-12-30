@@ -82,20 +82,23 @@ class UntoldReignPipelineTests(unittest.TestCase):
             {"word": "win.", "start": 0.92, "end": 1.30, "scene_id": 1},
         ]
         ass = generate_audio.build_ass_subtitles(words)
-        # Unspoken_Standard style: Bold DejaVu Sans 62px, white primary, #F4E34A yellow secondary, 5.5px black outline, safe zone
+        # Phone-readable Untold_Reign style: Bold DejaVu Sans 72px, white primary, #F4E34A yellow secondary, 6.5px black outline
         self.assertIn(
-            "Style: Default,DejaVu Sans,62,&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,5.5,0,2,72,132,540,1",
+            "Style: Default,DejaVu Sans,72,&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,6.5,0,2,72,132,520,1",
             ass,
         )
-        # Multi-word chunk with active word highlighted yellow #F4E34A (&H004AE3F4&)
+        # Active word highlighted yellow #F4E34A (&H004AE3F4&)
         self.assertIn(r"{\c&H004AE3F4&\3c&H00000000&}A {\c&H00FFFFFF&\3c&H00000000&}king", ass)
         self.assertIn(r"{\c&H004AE3F4&\3c&H00000000&}king", ass)
         self.assertEqual(ass.count("Dialogue: 0,"), 5)
+        self.assertEqual(render_video.verify_ass_captions(ass), [])
 
-    def test_caption_chunking_balances_3_to_5_words(self) -> None:
+    def test_caption_chunking_balances_2_to_4_words(self) -> None:
         words = [{"word": f"w{i}", "start": i * 0.2, "end": i * 0.2 + 0.18} for i in range(8)]
-        chunks = generate_audio.group_caption_chunks(words, max_words=5)
+        chunks = generate_audio.group_caption_chunks(words, max_words=4)
         self.assertEqual([len(c) for c in chunks], [4, 4])
+        words_5 = [{"word": f"w{i}", "start": i * 0.2, "end": i * 0.2 + 0.18} for i in range(5)]
+        self.assertEqual([len(c) for c in generate_audio.group_caption_chunks(words_5, max_words=4)], [3, 2])
 
     def test_transition_plan_preserves_exact_voiceover_timeline(self) -> None:
         story = json.loads((ROOT / "story.json").read_text(encoding="utf-8"))

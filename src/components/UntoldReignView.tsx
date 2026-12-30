@@ -7,7 +7,10 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clapperboard,
   Copy,
   Database,
@@ -24,10 +27,13 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  ShieldCheck,
+  Sparkles,
   Sun,
   Terminal,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import storyData from '../../channels/Untold_Reign/story.json';
 import { createSignedVideoUrl, deletePrivateVideoFiles, formatBytesNl } from '@/lib/storage';
@@ -46,6 +52,13 @@ import {
   UntoldVideoItem,
   UntoldVideoStatus,
 } from '../scene/untoldReignQueue';
+import {
+  AutopilotStorySpec,
+  AutopilotValidationReport,
+  pickNextAutopilotStory,
+  UNTOLD_AUTOPILOT_LIBRARY,
+  validateUntoldAutopilotStory,
+} from '../scene/untoldReignAutopilot';
 
 type TabId = 'videos' | 'concepts' | 'new' | 'autopilot' | 'post' | 'setup' | 'detail';
 type FormatFilter = 'all' | '9:16' | '16:9';
@@ -153,6 +166,10 @@ export default function UntoldReignView({
   const [draftFormat, setDraftFormat] = useState<'9:16' | '16:9'>('9:16');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedAutopilotId, setSelectedAutopilotId] = useState<string>('auto');
+  const [generatedStory, setGeneratedStory] = useState<AutopilotStorySpec | null>(null);
+  const [generatedReport, setGeneratedReport] = useState<AutopilotValidationReport | null>(null);
+  const [showAutopilotScenes, setShowAutopilotScenes] = useState(false);
 
   const builtInVideos: UntoldVideoItem[] = useMemo(() => {
     const totalSec = Math.round(STORY_TEMPLATE.scenes.reduce((acc, sc) => acc + sc.duration, 0));
@@ -408,15 +425,18 @@ export default function UntoldReignView({
       setSyncing(true);
       try {
         const order = nextCloudQueueOrder();
+        const updatePayload: Record<string, unknown> = {
+          status: 'queued',
+          queue_order: order,
+          queued_at: nowIso,
+          error_message: null,
+        };
+        if (!video.scenes || video.scenes.length === 0) {
+          updatePayload.story_json = storyPayload;
+        }
         const { error } = await supabase
           .from('untold_reign_videos')
-          .update({
-            status: 'queued',
-            queue_order: order,
-            queued_at: nowIso,
-            story_json: storyPayload,
-            error_message: null,
-          })
+          .update(updatePayload)
           .eq('id', video.id);
         if (error) throw new Error(error.message);
         await refreshCloudOrLocal();
@@ -615,6 +635,116 @@ export default function UntoldReignView({
     document.body.removeChild(link);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setFeedback(`‘${slugifyStoryFilename(video.title)}’ gedownload.`);
+  }
+
+  function handleDownloadAutopilotJson(story: AutopilotStorySpec) {
+    const filename = slugifyStoryFilename(story.title);
+    const blob = new Blob([JSON.stringify(story, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setFeedback(`‘${filename}’ gedownload (inclusief bread_v2 kwaliteitscontrole).`);
+  }
+
+  function handleGenerateAutopilotVideo(overrideId?: string, excludeStory?: AutopilotStorySpec | null) {
+    setErrorMsg(null);
+    setFeedback(null);
+    const chosenId = overrideId ?? selectedAutopilotId;
+    const preferredId = chosenId === 'auto' ? undefined : chosenId;
+    const usedTitles = storedItems.map((item) => item.title);
+    if (excludeStory && !preferredId) {
+      usedTitles.push(excludeStory.title);
+    }
+    const nextStory = pickNextAutopilotStory(usedTitles, preferredId);
+    const report = validateUntoldAutopilotStory(nextStory);
+    setGeneratedStory(nextStory);
+    setGeneratedReport(report);
+    setShowAutopilotScenes(false);
+    setActiveTab('autopilot');
+    if (!report.allPassed) {
+      const failed = report.checks
+        .filter((c) => !c.passed)
+        .map((c) => `${c.label} (${c.detail})`)
+        .join(', ');
+      setErrorMsg(`Video afgekeurd door kwaliteitscontrole: ${failed}`);
+    }
+  }
+
+  async function handleQueueAutopilotStory(story: AutopilotStorySpec) {
+    setErrorMsg(null);
+    setFeedback(null);
+    const report = validateUntoldAutopilotStory(story);
+    setGeneratedReport(report);
+    if (!report.allPassed) {
+      const failed = report.checks
+        .filter((c) => !c.passed)
+        .map((c) => `${c.label} (${c.detail})`)
+        .join(', ');
+      setErrorMsg(`Niet in wachtrij gezet — video afgekeurd: ${failed}`);
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const script = story.scenes.map((sc) => sc.narration).join(' ');
+    const estSeconds = Math.round(report.durationSec);
+
+    if (cloudMode === 'cloud' && supabase && session?.user) {
+      setSyncing(true);
+      try {
+        const order = nextCloudQueueOrder();
+        const { error } = await supabase.from('untold_reign_videos').insert({
+          user_id: session.user.id,
+          title: story.title,
+          script,
+          format: '9:16',
+          duration_sec: estSeconds,
+          story_json: story,
+          status: 'queued',
+          queue_order: order,
+          queued_at: nowIso,
+          source_story_id: story.id,
+          error_message: null,
+        });
+        if (error) throw new Error(error.message);
+        await refreshCloudOrLocal();
+        setFeedback(
+          `‘${story.title}’ staat in de cloud-wachtrij (#${order}) — alle 9 regels goedgekeurd.`,
+        );
+        setActiveTab('videos');
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'In wachtrij zetten mislukt.');
+      } finally {
+        setSyncing(false);
+      }
+      return;
+    }
+
+    const localItem: UntoldVideoItem = {
+      id: `untold-auto-${Date.now()}`,
+      title: story.title,
+      script,
+      format: '9:16',
+      durationSec: estSeconds,
+      status: 'draft',
+      historicalBasis: story.historical_basis,
+      label: story.label,
+      sources: story.sources,
+      scenes: story.scenes,
+      sourceStoryId: story.id,
+      updatedAt: nowIso,
+    };
+    const next = enqueueExistingVideo([localItem, ...storedItems], localItem.id, nowIso);
+    persistLocal(next);
+    const pos = getQueuedVideos(next).find((q) => q.id === localItem.id)?.queueOrder ?? 1;
+    setFeedback(
+      `‘${story.title}’ staat in de lokale wachtrij (#${pos}) — alle 9 regels goedgekeurd.`,
+    );
+    setActiveTab('videos');
   }
 
   async function handleCopySql() {
@@ -830,14 +960,24 @@ finally:
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             {(activeTab === 'videos' || activeTab === 'concepts') && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('new')}
-                className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 text-sm font-semibold px-4 py-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                Nieuwe video
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleGenerateAutopilotVideo()}
+                  className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 text-sm font-semibold px-4 py-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Create video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('new')}
+                  className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold px-3.5 py-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-4 w-4" />
+                  Nieuwe video
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1334,19 +1474,198 @@ finally:
         )}
 
         {activeTab === 'autopilot' && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
-            <h1 className="text-lg font-semibold text-slate-900 dark:text-white">Autopilot</h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Automatische generatie en planning staan nog uit voor Untold_Reign. Automatisch renderen via Google Colab stel je in onder <strong>Setup</strong>.
-            </p>
-            <button
-              type="button"
-              onClick={() => setActiveTab('setup')}
-              className="min-h-[40px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Terminal className="h-3.5 w-3.5" />
-              Open Setup
-            </button>
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+              <div className="space-y-1">
+                <h1 className="text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
+                  Automaat · Create video
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Elke klik op <strong>Create video</strong> bouwt direct een 50–60s video met het tempo van de broodvideo en de leesbaarheid van de complimentenvideo. Een video wordt geweigerd zodra één van de 9 regels niet klopt.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="space-y-1.5 min-w-[220px] flex-1 sm:flex-none">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Verhaal kiezen
+                  </span>
+                  <select
+                    value={selectedAutopilotId}
+                    onChange={(e) => setSelectedAutopilotId(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
+                  >
+                    <option value="auto">Automatisch volgende ongebruikte fabel</option>
+                    {UNTOLD_AUTOPILOT_LIBRARY.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => handleGenerateAutopilotVideo()}
+                  className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Create video
+                </button>
+
+                {generatedStory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAutopilotId('auto');
+                      handleGenerateAutopilotVideo('auto', generatedStory);
+                    }}
+                    className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    Genereer andere
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {generatedStory && generatedReport && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <div className="p-6 border-b border-slate-200 dark:border-slate-800 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <p
+                        className={`text-xs font-semibold flex items-center gap-1.5 ${
+                          generatedReport.allPassed
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-red-400'
+                        }`}
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        {generatedReport.allPassed
+                          ? `Goedgekeurd (${generatedReport.passedCount}/${generatedReport.totalCount} regels)`
+                          : `Afgekeurd (${generatedReport.passedCount}/${generatedReport.totalCount} regels)`}
+                      </p>
+                      <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
+                        {generatedStory.title}
+                      </h2>
+                      <p className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        {generatedReport.wordCount} woorden · {generatedReport.durationSec.toFixed(1)}s · {generatedStory.scenes.length} scènes · 1080×1920 (9:16)
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!generatedReport.allPassed || syncing}
+                        onClick={() => void handleQueueAutopilotStory(generatedStory)}
+                        className="min-h-[42px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-4 py-2 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Send className="h-4 w-4" />
+                        Zet in wachtrij
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadAutopilotJson(generatedStory)}
+                        className="min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download story.json
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Openingshook &amp; beeld 1 ({generatedStory.scenes[0]?.duration.toFixed(1)}s · {generatedStory.scenes[0]?.motion})
+                    </p>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      “{generatedStory.scenes[0]?.narration}”
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {generatedStory.scenes[0]?.action}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Kwaliteitscontrole vóór wachtrij &amp; vóór export
+                    </p>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {generatedReport.checks.map((check) => (
+                        <div
+                          key={check.id}
+                          className={`rounded-xl border px-3 py-2.5 flex items-start gap-2 text-xs ${
+                            check.passed
+                              ? 'border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200'
+                              : 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-900 dark:text-red-200'
+                          }`}
+                        >
+                          {check.passed ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          ) : (
+                            <XCircle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-semibold leading-snug">{check.label}</p>
+                            <p className="opacity-80 font-mono text-[11px]">{check.detail}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-6 py-3 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAutopilotScenes((prev) => !prev)}
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:underline"
+                  >
+                    {showAutopilotScenes ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                    {showAutopilotScenes
+                      ? 'Verberg scènes'
+                      : `Bekijk scènes (${generatedStory.scenes.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('setup')}
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                    Colab-worker instellen
+                  </button>
+                </div>
+
+                {showAutopilotScenes && (
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+                    {generatedStory.scenes.map((sc) => (
+                      <div key={sc.id} className="px-6 py-3.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            Scène {sc.id} · {sc.location}
+                          </span>
+                          <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {sc.duration.toFixed(1)}s · {sc.motion}
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-800 dark:text-slate-100">
+                          “{sc.narration}”
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                          {sc.action}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -1382,7 +1701,7 @@ finally:
                     Google Colab (automatische wachtrij)
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    Kopieer Cel 1, vul jouw Supabase <code className="font-mono text-xs">service_role</code> key, <code className="font-mono text-xs">CF_ACCOUNT_ID</code> en <code className="font-mono text-xs">CF_API_TOKEN</code> in en laat het Colab-tabblad open staan. Elke video die je in de wachtrij zet wordt automatisch opgepakt, gerenderd en teruggezet in de app.
+                    Kopieer Cel 1, vul jouw Supabase <code className="font-mono text-xs">service_role</code> key, <code className="font-mono text-xs">CF_ACCOUNT_ID</code> en <code className="font-mono text-xs">CF_API_TOKEN</code> in en laat het Colab-tabblad open staan. Elke video die je in de wachtrij zet wordt automatisch opgepakt, gecontroleerd (1080×1920, 50–60s, 72px 2–4 woorden, geen zwarte balken) en teruggezet in de app.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

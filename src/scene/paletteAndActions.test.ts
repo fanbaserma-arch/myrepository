@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { computeArticulatedLegJoints, getPoseGeometry, sanitizePose } from './poses';
 import { drawPictogramFigureToContext, renderStageToCanvas } from './canvasRenderer';
-import { computeStageFrame } from './stageLayout';
+import { computeStageFrame, STAGE_BG_COLOR } from './stageLayout';
 import { THUMBNAIL_ACCENTS } from './thumbnailGenerator';
 import {
   alignBeatChoreographyToSentence,
@@ -17,7 +17,7 @@ import {
 import { repairBeatsForQualityGate } from './exportQualityGate';
 import { ALLOWED_POSES, ALLOWED_SCENIC_ACTIONS, Beat } from './types';
 
-const ALLOWED_HEX = new Set(['#F4E34A', '#FFFFFF', '#07080C', '#181818', '#262626', '#000000', '#A855F7']);
+const ALLOWED_HEX = new Set(['#F4E34A', '#FFFFFF', '#07080C', '#040406', '#181818', '#262626', '#000000', '#A855F7']);
 
 test('Strict 3-color palette enforced in TypeScript renderers and thumbnail accents', () => {
   assert.deepEqual(
@@ -34,7 +34,7 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
     const rgbMatches = [...src.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)];
     const forbiddenRgb = rgbMatches
       .map((m) => `${m[1]},${m[2]},${m[3]}`)
-      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '24,24,24', '38,38,38', '0,0,0', '168,85,247'].includes(rgb));
+      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '4,4,6', '24,24,24', '38,38,38', '0,0,0', '168,85,247'].includes(rgb));
     assert.deepEqual(forbiddenRgb, [], `Forbidden RGB colors in ${rel}: ${forbiddenRgb.join(', ')}`);
   }
 });
@@ -717,3 +717,38 @@ test('Dark psychology scripts automatically enable horror lighting and devil fig
   assert.equal(sanitized[0]?.figures[0]?.accessory, 'devil');
   assert.equal(sanitized[0]?.figures[0]?.pose, 'devil_scare');
 });
+
+test('Editorial obsidian stage, calm pose breathing, and focal speaker dimming stay intact', () => {
+  assert.equal(STAGE_BG_COLOR.toUpperCase(), '#040406');
+
+  // Calm poised poses keep torso breathing tight across frames
+  for (const pose of ['explain', 'talk', 'listen', 'point'] as const) {
+    const g0 = getPoseGeometry(pose, 0);
+    const g24 = getPoseGeometry(pose, 24);
+    const dyDelta = Math.abs((g24.torsoDy ?? 0) - (g0.torsoDy ?? 0));
+    assert.ok(dyDelta < 4.5, `${pose} torsoDy jitter too high: ${dyDelta.toFixed(2)}`);
+  }
+
+  // Focal speaker dimming lowers inactive listener opacity in a 2-person dialogue beat
+  const timeline = buildSceneTimeline(
+    [
+      {
+        say: 'Hold eye contact and wait.',
+        durationFrames: 45,
+        figures: [
+          { who: 'a', pose: 'explain', at: 'left' },
+          { who: 'b', pose: 'listen', at: 'right' },
+        ],
+        speechBubbles: [{ who: 'a', text: 'HOLD STILL', style: 'shout' }],
+      },
+    ],
+    'normaal',
+  );
+  const frame = computeStageFrame('16:9', timeline, 25);
+  const figA = frame.figures.find((f) => f.fig.who === 'a');
+  const figB = frame.figures.find((f) => f.fig.who === 'b');
+  assert.ok(figA && figB, 'expected both figures rendered');
+  assert.ok(figA.opacity > 0.95, `active speaker should stay full brightness (${figA.opacity})`);
+  assert.ok(figB.opacity <= 0.56, `inactive listener should dim smoothly (${figB.opacity})`);
+});
+

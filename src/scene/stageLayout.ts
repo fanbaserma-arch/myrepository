@@ -46,7 +46,7 @@ const DATING_APPROACH_RE = /\b(approach\w*|aanspreken|afstappen|versieren|date|d
 const POSE_TRANSITION_FRAMES = 14;
 
 export const STAGE_ACCENT = '#F4E34A';
-export const STAGE_BG_COLOR = '#07080c';
+export const STAGE_BG_COLOR = '#040406';
 export const DEVIL_PURPLE = '#A855F7';
 
 export const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
@@ -995,6 +995,17 @@ export function computeStageFrame(
         ? undefined
         : rawFxKind;
 
+    // Depth-of-focus spotlighting: gently dim inactive listener when one speaker owns the beat
+    const explicitFocusWho =
+      beat?.cameraFocus && beat.cameraFocus !== 'center' ? beat.cameraFocus : null;
+    const oneSpeakerActive =
+      isPair &&
+      ((speakingWhoSet.size === 1 && !speakingWhoSet.has(fig.who)) ||
+        (speakingWhoSet.size === 0 && explicitFocusWho !== null && explicitFocusWho !== fig.who));
+    const focusDimT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 14));
+    const targetOpacity = oneSpeakerActive ? 0.50 : 1.0;
+    const finalOpacity = figOpacity * (1.0 + (targetOpacity - 1.0) * focusDimT);
+
     return {
       fig: effectivePose === fig.pose ? fig : { ...fig, pose: effectivePose },
       accessory,
@@ -1006,7 +1017,7 @@ export function computeStageFrame(
       facing,
       partnerBiasX,
       slideOffset: smoothSlide,
-      opacity: figOpacity,
+      opacity: finalOpacity,
       isTalking,
       eyesClosed: Boolean(geo.eyesClosed),
       leftHand,
@@ -1044,13 +1055,13 @@ export function computeStageFrame(
       return figures.length === 1 ? figures[0] : null;
     })();
     const desiredPanX = activeSpeaker
-      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (!isVertical ? 0.12 : isPair ? 0.14 : 0.10)
+      ? width * 0.5 + (activeSpeaker.x - width * 0.5) * (!isVertical ? 0.20 : isPair ? 0.17 : 0.12)
       : width * 0.5;
     const prevCamX = prevBeatForCam?.figures?.length === 1
       ? getSlotX(prevBeatForCam.figures[0].at, width, isVertical)
       : width * 0.5;
-    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * (!isVertical ? 0.08 : 0.08);
-    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 42));
+    const startPanX = width * 0.5 + (prevCamX - width * 0.5) * 0.10;
+    const panT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 28));
     const rawFocusX = startPanX + (desiredPanX - startPanX) * panT;
 
     // Smooth continuous upward pan bias as zoom increases (zero abrupt threshold jump)
