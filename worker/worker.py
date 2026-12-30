@@ -33,7 +33,8 @@ GAP_SILENCE_SEC = 0.080
 MAX_SILENCE_SEC = 0.250
 SECTION_CARD_DURATION_SEC = 1.45
 SILENCE_TRIM_FILTER = "silenceremove=start_periods=1:start_duration=0.0:start_threshold=-48dB"
-MAX_STORAGE_FILE_BYTES = 150 * 1024 * 1024
+# Supabase Storage `videos` bucket limit is 50 MiB (52_428_800 bytes); houd veilige marge van 48 MiB aan
+MAX_STORAGE_FILE_BYTES = int(os.environ.get("MAX_STORAGE_FILE_BYTES", str(48 * 1024 * 1024)))
 MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
 TTS_MAX_RETRIES = 8
@@ -451,6 +452,15 @@ def sb_download_private(object_path: str, dest: Path) -> None:
     dest.write_bytes(r.content)
 
 
+class StoragePayloadTooLargeError(RuntimeError):
+    """Supabase Storage weigerde het bestand omdat het de maximale objectgrootte overschrijdt (HTTP 413 / EntityTooLarge)."""
+
+
+def _is_payload_too_large_error(status_code: Optional[int], body_or_msg: str) -> bool:
+    txt = str(body_or_msg or "")
+    return status_code == 413 or "EntityTooLarge" in txt or "Payload too large" in txt or '"statusCode":"413"' in txt
+
+
 def sb_upload_private(object_path: str, data: bytes, content_type: str) -> str:
     headers = {
         "apikey": SUPABASE_SERVICE_KEY,
@@ -460,25 +470,137 @@ def sb_upload_private(object_path: str, data: bytes, content_type: str) -> str:
     if SUPABASE_SERVICE_KEY.startswith("eyJ"):
         headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_KEY}"
     clean_path = object_path.lstrip("/")
-    try:
-        r = requests.post(
-            f"{SUPABASE_URL}/storage/v1/object/videos/{clean_path}",
-            headers=headers,
-            data=data,
-            timeout=180,
-        )
-        if r.status_code >= 400:
-            if r.status_code == 413 or "EntityTooLarge" in r.text or "Payload too large" in r.text:
-                print(f"[Worker] Waarschuwing: Opslagupload '{clean_path}' overschrijdt de maximale bestandsgrootte van Supabase (413 Payload Too Large). De video is lokaal gerenderd en klaar.", flush=True)
-                return ""
-            raise RuntimeError(f"Storage upload '{clean_path}' mislukt ({r.status_code}): {r.text[:300]}")
-    except Exception as ex:
-        err_str = str(ex)
-        if "413" in err_str or "EntityTooLarge" in err_str or "Payload too large" in err_str:
-            print(f"[Worker] Waarschuwing: Opslagupload mislukt (413 Payload Too Large): {ex}. Video is lokaal gerenderd en klaar.", flush=True)
-            return ""
-        raise
+    r = requests.post(
+        f"{SUPABASE_URL}/storage/v1/object/videos/{clean_path}",
+        headers=headers,
+        data=data,
+        timeout=180,
+    )
+    if r.status_code >= 400:
+        msg = f"Storage upload '{clean_path}' mislukt ({r.status_code}): {r.text[:300]}"
+        if _is_payload_too_large_error(r.status_code, r.text):
+            raise StoragePayloadTooLargeError(msg)
+        raise RuntimeError(msg)
     return clean_path
+
+
+def compress_mp4_to_max_bytes(
+    src_mp4: Path,
+    out_mp4: Path,
+    max_bytes: int,
+    work: Path,
+    force_720p: bool = False,
+) -> Path:
+    """Comprimeert een MP4 met 2-pass libx264 zodat het bestand betrouwbaar onder `max_bytes` blijft."""
+    info = ffprobe_info(src_mp4)
+    duration = max(1.0, float(info.get("duration") or 1.0))
+    has_audio = bool(info.get("has_audio"))
+    orig_w = int(info.get("width") or 1080)
+    orig_h = int(info.get("height") or 1920)
+
+    audio_bps = 0 if not has_audio else (128_000 if duration <= 300.0 else (96_000 if duration <= 600.0 else 64_000))
+    target_total_bps = int((max_bytes * 0.88 * 8) / duration)
+    video_bps = max(160_000, target_total_bps - audio_bps)
+    maxrate_bps = max(video_bps, int(video_bps * 1.25))
+    bufsize_bps = max(video_bps * 2, int(video_bps * 2.0))
+
+    should_scale_720 = force_720p or video_bps < 650_000
+    vf_args: List[str] = []
+    if should_scale_720 and max(orig_w, orig_h) > 1280:
+        if orig_w >= orig_h:
+            vf_args = ["-vf", "scale=1280:720:flags=lanczos"]
+        else:
+            vf_args = ["-vf", "scale=720:1280:flags=lanczos"]
+
+    pass_log = work / f"x264pass_{out_mp4.stem}"
+    pass1_cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src_mp4),
+        *vf_args,
+        "-c:v", "libx264", "-preset", "medium", "-tune", "animation",
+        "-b:v", str(video_bps), "-maxrate", str(maxrate_bps), "-bufsize", str(bufsize_bps),
+        "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+        "-pass", "1", "-passlogfile", str(pass_log),
+        "-an", "-f", "null", os.devnull,
+    ]
+    run_cmd(pass1_cmd)
+
+    audio_args = ["-c:a", "aac", "-b:a", f"{max(48, audio_bps // 1000)}k"] if has_audio else ["-an"]
+    pass2_cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src_mp4),
+        *vf_args,
+        "-c:v", "libx264", "-preset", "medium", "-tune", "animation",
+        "-b:v", str(video_bps), "-maxrate", str(maxrate_bps), "-bufsize", str(bufsize_bps),
+        "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+        "-pass", "2", "-passlogfile", str(pass_log),
+        *audio_args,
+        "-movflags", "+faststart",
+        str(out_mp4),
+    ]
+    run_cmd(pass2_cmd)
+
+    for suffix in (".log", ".log.mbtree"):
+        p_log = Path(f"{pass_log}-0{suffix}")
+        if p_log.exists():
+            try:
+                p_log.unlink()
+            except OSError:
+                pass
+    return out_mp4
+
+
+def upload_mp4_with_size_limit(
+    object_path: str,
+    src_mp4: Path,
+    work: Path,
+    max_bytes: int = MAX_STORAGE_FILE_BYTES,
+) -> Tuple[str, int]:
+    """Uploadt een MP4 naar Supabase Storage; comprimeert automatisch als het bestand te groot is (of bij HTTP 413)."""
+    cur_path = src_mp4
+    cur_size = cur_path.stat().st_size
+    mb = 1024 * 1024
+
+    if cur_size > max_bytes:
+        print(
+            f"[Worker] {src_mp4.name} is {cur_size / mb:.1f} MB (> {max_bytes / mb:.1f} MB limiet); "
+            f"comprimeer automatisch met 2-pass H.264...",
+            flush=True,
+        )
+        comp_path = work / f"comp_0_{src_mp4.name}"
+        compress_mp4_to_max_bytes(src_mp4, comp_path, max_bytes, work, force_720p=False)
+        cur_path = comp_path
+        cur_size = cur_path.stat().st_size
+        print(f"[Worker] Gecomprimeerd naar {cur_size / mb:.1f} MB.", flush=True)
+
+    # Progressieve vangnet-pogingen als de daadwerkelijke Supabase bucketlimiet lager ligt dan max_bytes
+    fallback_targets = [
+        int(min(cur_size * 0.72, 36 * mb)),
+        int(min(cur_size * 0.55, 24 * mb)),
+        int(min(cur_size * 0.40, 16 * mb)),
+    ]
+    attempt = 0
+    while True:
+        try:
+            remote_path = sb_upload_private(object_path, cur_path.read_bytes(), "video/mp4")
+            return remote_path, cur_size
+        except StoragePayloadTooLargeError as exc:
+            if attempt >= len(fallback_targets):
+                raise RuntimeError(
+                    f"Storage upload '{object_path}' bleef te groot na compressie ({cur_size / mb:.1f} MB): {exc}"
+                ) from exc
+            target = max(4 * mb, fallback_targets[attempt])
+            attempt += 1
+            print(
+                f"[Worker] Supabase weigerde {cur_size / mb:.1f} MB (413 Payload Too Large); "
+                f"poging {attempt}/{len(fallback_targets)}: hercomprimeer naar max {target / mb:.1f} MB (720p)...",
+                flush=True,
+            )
+            next_path = work / f"comp_{attempt}_{src_mp4.name}"
+            compress_mp4_to_max_bytes(src_mp4, next_path, target, work, force_720p=True)
+            cur_path = next_path
+            cur_size = cur_path.stat().st_size
+            print(f"[Worker] Hercomprimeerd naar {cur_size / mb:.1f} MB.", flush=True)
 
 
 def sb_delete_private(paths: List[Optional[str]]) -> None:
@@ -1650,7 +1772,28 @@ def group_caption_chunks(
     return chunks
 
 
-def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
+def _is_devil_video(video: Dict[str, Any]) -> bool:
+    beats = video.get("beats")
+    if not isinstance(beats, list):
+        return False
+    for b in beats:
+        if not isinstance(b, dict):
+            continue
+        if str(b.get("lighting") or "") == "horror":
+            return True
+        figs = b.get("figures")
+        if isinstance(figs, list):
+            for f in figs:
+                if not isinstance(f, dict):
+                    continue
+                if str(f.get("accessory") or "") == "devil":
+                    return True
+                if str(f.get("pose") or "") in ("devil_scare", "devil_taunt", "devil_threat"):
+                    return True
+    return False
+
+
+def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str, is_devil: bool = False) -> str:
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
@@ -1661,7 +1804,8 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str) -> str:
     margin_r = 132 if is_vert else 180
     margin_v = 540 if is_vert else 46
 
-    # 3–5 woorden tegelijk in beeld: actief gesproken woord geel (#F4E34A = &H004AE3F4&), ongezegde woorden wit (#FFFFFF = &H00FFFFFF&), zwarte rand (#00000000)
+    # 3–5 woorden tegelijk in beeld: actief gesproken woord paars (#A855F7 = &H00F755A8&) bij duivel/horror, anders geel (#F4E34A = &H004AE3F4&); ongezegde woorden wit (#FFFFFF = &H00FFFFFF&), zwarte rand (#00000000)
+    active_ass = "&H00F755A8&" if is_devil else "&H004AE3F4&"
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {res_x}
@@ -1671,7 +1815,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,&H004AE3F4&,&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,{outline_w},0,2,{margin_l},{margin_r},{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,{active_ass},&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,{outline_w},0,2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1719,7 +1863,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             parts: List[str] = []
             for j, item in enumerate(chunk):
-                color_tag = r"\c&H004AE3F4&\3c&H00000000&" if j == w_idx else r"\c&H00FFFFFF&\3c&H00000000&"
+                color_tag = rf"\c{active_ass}\3c&H00000000&" if j == w_idx else r"\c&H00FFFFFF&\3c&H00000000&"
                 parts.append(f"{{{color_tag}}}{item['word']}")
             line_text = " ".join(parts)
             lines.append(
@@ -2553,10 +2697,10 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
                 out_mp4=chunk_mp4,
                 whisper_words=video.get("whisper_words") or [],
             )
-            remote_chunk = sb_upload_private(
+            remote_chunk, _ = upload_mp4_with_size_limit(
                 f"{uid}/{vid}/chunks/chunk_{idx:03d}.mp4",
-                chunk_mp4.read_bytes(),
-                "video/mp4",
+                chunk_mp4,
+                work,
             )
             done_chunks.append({
                 "index": idx,
@@ -2619,7 +2763,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
             raise RuntimeError(f"Kwaliteitscheck mislukt: resolutie {w}x{h}, audio={has_audio}, duur={dur:.2f}s (verwacht {vo_dur:.2f}s).")
 
         ass_path = work / "subs.ass"
-        ass_path.write_text(build_ass_subtitles(whisper_words, fmt), encoding="utf-8")
+        ass_path.write_text(build_ass_subtitles(whisper_words, fmt, is_devil=_is_devil_video(video)), encoding="utf-8")
 
         bgm_path: Optional[Path] = None
         if isinstance(music_path, str) and music_path.strip() and not music_path.startswith("auto:"):
@@ -2643,8 +2787,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         is_loop = len(spoken_b) >= 2 and is_loop_bridge_beat(spoken_b[-1], spoken_b[0], video)
         mix_final_video(rendered_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop)
 
-        final_bytes = final_mp4.read_bytes()
-        final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")
+        final_path, final_size = upload_mp4_with_size_limit(f"{uid}/{vid}/final.mp4", final_mp4, work)
 
         chunk_paths = [
             c.get("path")
@@ -2655,7 +2798,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
 
         sb_patch(f"explainer_videos?id=eq.{vid}", {
             "final_video_path": final_path,
-            "file_size_bytes": len(final_bytes),
+            "file_size_bytes": final_size,
             "voiceover_path": None,
             "rendered_video_path": None,
             "render_progress": {},
@@ -2663,7 +2806,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
             "status": "ready",
             "error_message": None,
         })
-        print(f"[Worker] Eindvideo direct klaar en geupload ({len(final_bytes) / (1024 * 1024):.1f} MB).", flush=True)
+        print(f"[Worker] Eindvideo direct klaar en geupload ({final_size / (1024 * 1024):.1f} MB).", flush=True)
 
 
 def step_checking(video: Dict[str, Any]) -> None:
@@ -2814,9 +2957,9 @@ def mix_final_video(
             "-filter_complex", filter_complex,
             "-map", "0:v:0", "-map", "[aout]",
             "-vf", f"unsharp=5:5:0.35:3:3:0.0,ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-tune", "animation",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-tune", "animation",
             "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])
     else:
@@ -2826,9 +2969,9 @@ def mix_final_video(
             "-i", str(vo_norm),
             "-map", "0:v:0", "-map", "1:a:0",
             "-vf", f"unsharp=5:5:0.35:3:3:0.0,ass='{ass_filter_path}'",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-tune", "animation",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-tune", "animation",
             "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
             str(final_mp4),
         ])
 
@@ -2865,7 +3008,7 @@ def step_final_mix(video: Dict[str, Any]) -> None:
         vo_dur = max(1.0, ffprobe_info(vo_wav)["duration"])
 
         ass_path = work / "subs.ass"
-        ass_path.write_text(build_ass_subtitles(whisper_words, fmt), encoding="utf-8")
+        ass_path.write_text(build_ass_subtitles(whisper_words, fmt, is_devil=_is_devil_video(video)), encoding="utf-8")
 
         bgm_path: Optional[Path] = None
         if isinstance(music_path, str) and music_path.strip() and not music_path.startswith("auto:"):
@@ -2889,8 +3032,7 @@ def step_final_mix(video: Dict[str, Any]) -> None:
         is_loop = len(spoken_b) >= 2 and is_loop_bridge_beat(spoken_b[-1], spoken_b[0], video)
         mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop)
 
-        final_bytes = final_mp4.read_bytes()
-        final_path = sb_upload_private(f"{uid}/{vid}/final.mp4", final_bytes, "video/mp4")
+        final_path, final_size = upload_mp4_with_size_limit(f"{uid}/{vid}/final.mp4", final_mp4, work)
 
         # Wis de losse wavs en tussentijdse renderbestanden uit opslag
         chunk_paths = [
@@ -2902,7 +3044,7 @@ def step_final_mix(video: Dict[str, Any]) -> None:
 
         sb_patch(f"explainer_videos?id=eq.{vid}", {
             "final_video_path": final_path,
-            "file_size_bytes": len(final_bytes),
+            "file_size_bytes": final_size,
             "voiceover_path": None,
             "rendered_video_path": None,
             "render_progress": {},
@@ -2910,7 +3052,7 @@ def step_final_mix(video: Dict[str, Any]) -> None:
             "status": "ready",
             "error_message": None,
         })
-        print(f"[Worker] Eindvideo klaar ({len(final_bytes) / (1024 * 1024):.1f} MB).", flush=True)
+        print(f"[Worker] Eindvideo klaar ({final_size / (1024 * 1024):.1f} MB).", flush=True)
 
 
 def run_single_step() -> Tuple[int, bool]:

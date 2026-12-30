@@ -504,13 +504,21 @@ function drawStaticFigure(
   localFrame = 22,
   isMain = true,
   gender: FigureGender = 'neutral',
+  figureColor?: string,
 ): void {
   const geo = getPoseGeometry(pose, localFrame);
   const eyeOff = eyeOffsetOverride !== undefined ? eyeOffsetOverride : (geo.eyeOffsetX ?? 0);
+  const isPurple = figureColor === DEVIL_PURPLE;
+  const isDevilPose = pose === 'devil_scare' || pose === 'devil_taunt' || pose === 'devil_threat';
+  const resolvedColor = figureColor ?? (isMain ? (isDevilPose ? DEVIL_PURPLE : STAGE_ACCENT) : '#FFFFFF');
+  const glowColor = isMain
+    ? (resolvedColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.48)' : 'rgba(244, 227, 74, 0.38)')
+    : 'rgba(255, 255, 255, 0.22)';
   drawPictogramFigureToContext(ctx, {
     pose,
     geo,
     emotion,
+    accessory: isDevilPose || (isMain && (isPurple || resolvedColor === DEVIL_PURPLE)) ? 'devil' : 'plain',
     x,
     y,
     scale,
@@ -520,11 +528,14 @@ function drawStaticFigure(
     isTalking: Boolean(geo.forceTalking),
     eyesClosed: Boolean(geo.eyesClosed),
     isMain,
+    color: resolvedColor,
+    secondaryColor: '#FFFFFF',
     gender,
-    glowColor: isMain ? 'rgba(244, 227, 74, 0.38)' : 'rgba(255, 255, 255, 0.22)',
+    glowColor,
     glowBlur: isMain ? 28 : 16,
   });
 }
+
 
 function drawFilmGrainAndVignette(ctx: CanvasRenderingContext2D, width: number, height: number): void {
   const tileCanvas = document.createElement('canvas');
@@ -633,6 +644,9 @@ export function renderCustomThumbnail(
   const isLandscapeSplitHeadline = !isVertical && (variant === 'poster' || variant === 'editorial') && isSideBySideSplit;
   const rawAccent = (options.accentColor || STAGE_ACCENT).toUpperCase();
   const accent = rawAccent === '#FFFFFF' ? '#FFFFFF' : (rawAccent === DEVIL_PURPLE ? DEVIL_PURPLE : STAGE_ACCENT);
+  const isPurpleAccent = accent === DEVIL_PURPLE;
+  const isDevilTheme = isPurpleAccent || pose === 'devil_scare' || pose === 'devil_taunt' || pose === 'devil_threat';
+  const primaryColor = isDevilTheme ? DEVIL_PURPLE : STAGE_ACCENT;
   const charScaleA =
     typeof options.characterScale === 'number' && Number.isFinite(options.characterScale)
       ? Math.max(0.55, Math.min(1.75, options.characterScale))
@@ -657,13 +671,13 @@ export function renderCustomThumbnail(
     ctx.lineTo(width * 0.44, height);
     ctx.closePath();
     const splitGrad = ctx.createLinearGradient(width * 0.45, 0, width, height);
-    splitGrad.addColorStop(0, 'rgba(244, 227, 74, 0.14)');
-    splitGrad.addColorStop(0.55, 'rgba(244, 227, 74, 0.06)');
+    splitGrad.addColorStop(0, hexToRgba(accent, 0.14));
+    splitGrad.addColorStop(0.55, hexToRgba(accent, 0.06));
     splitGrad.addColorStop(1, 'rgba(7, 8, 12, 0.0)');
     ctx.fillStyle = splitGrad;
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.35)';
+    ctx.strokeStyle = hexToRgba(accent, 0.35);
     ctx.lineWidth = isVertical ? 5 : 4;
     ctx.beginPath();
     ctx.moveTo(width * 0.56, 0);
@@ -675,15 +689,15 @@ export function renderCustomThumbnail(
     ctx.translate(width * 0.5, isVertical ? height * 0.58 : height * 0.62);
     ctx.scale(width * 0.68, height * 0.48);
     const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    halo.addColorStop(0, 'rgba(244, 227, 74, 0.28)');
-    halo.addColorStop(0.5, 'rgba(244, 227, 74, 0.08)');
+    halo.addColorStop(0, hexToRgba(accent, 0.28));
+    halo.addColorStop(0.5, hexToRgba(accent, 0.08));
     halo.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = halo;
     ctx.fillRect(-1.5, -1.5, 3, 3);
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.55)';
+    ctx.strokeStyle = hexToRgba(accent, 0.55);
     ctx.lineWidth = isVertical ? 10 : 8;
     ctx.lineCap = 'square';
     const m = isVertical ? 48 : 44;
@@ -707,8 +721,8 @@ export function renderCustomThumbnail(
     const horY = isVertical ? height * 0.82 : height * 0.84;
     const horGrad = ctx.createLinearGradient(0, horY - height * 0.48, 0, height);
     horGrad.addColorStop(0, 'rgba(7, 8, 12, 0)');
-    horGrad.addColorStop(0.75, 'rgba(244, 227, 74, 0.16)');
-    horGrad.addColorStop(1, 'rgba(244, 227, 74, 0.05)');
+    horGrad.addColorStop(0.75, hexToRgba(accent, 0.16));
+    horGrad.addColorStop(1, hexToRgba(accent, 0.05));
     ctx.fillStyle = horGrad;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
@@ -725,20 +739,20 @@ export function renderCustomThumbnail(
     const stripeH = isVertical || isLandscapeSplitHeadline
       ? Math.min(height * 0.34, wrapped.lines.length * wrapped.lineHeight + 36)
       : height * 0.72;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accent;
     drawRoundedRectPath(ctx, stripeX, stripeTop, stripeW, stripeH, 8);
     ctx.fill();
 
     if (isLandscapeFlippedHeadline) {
       const sideGrad = ctx.createLinearGradient(0, 0, width * 0.55, 0);
-      sideGrad.addColorStop(0, 'rgba(244, 227, 74, 0.11)');
-      sideGrad.addColorStop(1, 'rgba(244, 227, 74, 0)');
+      sideGrad.addColorStop(0, hexToRgba(accent, 0.11));
+      sideGrad.addColorStop(1, hexToRgba(accent, 0));
       ctx.fillStyle = sideGrad;
       ctx.fillRect(0, 0, width * 0.55, height);
     } else {
       const sideGrad = ctx.createLinearGradient(width * 0.45, 0, width, 0);
-      sideGrad.addColorStop(0, 'rgba(244, 227, 74, 0)');
-      sideGrad.addColorStop(1, 'rgba(244, 227, 74, 0.11)');
+      sideGrad.addColorStop(0, hexToRgba(accent, 0));
+      sideGrad.addColorStop(1, hexToRgba(accent, 0.11));
       ctx.fillStyle = sideGrad;
       ctx.fillRect(width * 0.45, 0, width * 0.55, height);
     }
@@ -759,19 +773,19 @@ export function renderCustomThumbnail(
     const cy = isVertical ? height * 0.66 : height * 0.6;
     ctx.save();
     const radGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, isVertical ? 540 : 460);
-    radGrad.addColorStop(0, 'rgba(244, 227, 74, 0.28)');
-    radGrad.addColorStop(0.55, 'rgba(244, 227, 74, 0.09)');
+    radGrad.addColorStop(0, hexToRgba(accent, 0.28));
+    radGrad.addColorStop(0.55, hexToRgba(accent, 0.09));
     radGrad.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = radGrad;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.32)';
+    ctx.strokeStyle = hexToRgba(accent, 0.32);
     ctx.lineWidth = isVertical ? 5 : 4;
     ctx.beginPath();
     ctx.arc(cx, cy, isVertical ? 320 : 285, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.15)';
+    ctx.strokeStyle = hexToRgba(accent, 0.15);
     ctx.lineWidth = isVertical ? 3 : 2.5;
     ctx.setLineDash([16, 18]);
     ctx.beginPath();
@@ -873,10 +887,10 @@ export function renderCustomThumbnail(
 
   if (variant !== 'poster') {
     const floorGrad = ctx.createLinearGradient(width * 0.08, floorY, width * 0.92, floorY);
-    floorGrad.addColorStop(0, 'rgba(244, 227, 74, 0)');
-    floorGrad.addColorStop(0.25, 'rgba(244, 227, 74, 0.42)');
-    floorGrad.addColorStop(0.75, 'rgba(244, 227, 74, 0.42)');
-    floorGrad.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    floorGrad.addColorStop(0, hexToRgba(accent, 0));
+    floorGrad.addColorStop(0.25, hexToRgba(accent, 0.42));
+    floorGrad.addColorStop(0.75, hexToRgba(accent, 0.42));
+    floorGrad.addColorStop(1, hexToRgba(accent, 0));
     ctx.fillStyle = floorGrad;
     ctx.fillRect(width * 0.08, floorY, width * 0.84, isVertical ? 4 : 3);
   }
@@ -891,7 +905,7 @@ export function renderCustomThumbnail(
       y: isVertical ? height * 0.58 : height * 0.5,
       scale: isVertical ? 4.4 : 4.2,
       opacity: 1,
-    });
+    }, accent);
     ctx.restore();
   }
 
@@ -976,7 +990,7 @@ export function renderCustomThumbnail(
     const pEyeOff = primaryIsLeft ? (pFace === 1 ? 4.2 : -4.2) : pFace === -1 ? 4.2 : -4.2;
     const sEyeOff = !primaryIsLeft ? (sFace === 1 ? 4.2 : -4.2) : sFace === -1 ? 4.2 : -4.2;
 
-    drawStaticFigure(ctx, effectivePrimaryPose, emotion, primaryX, baseY, scaleVal * charScaleA, pFace, pEyeOff, framePose, true, primaryGender);
+    drawStaticFigure(ctx, effectivePrimaryPose, emotion, primaryX, baseY, scaleVal * charScaleA, pFace, pEyeOff, framePose, true, primaryGender, primaryColor);
     drawStaticFigure(
       ctx,
       secondPose,
@@ -989,9 +1003,10 @@ export function renderCustomThumbnail(
       framePose,
       false,
       secondGender,
+      '#FFFFFF',
     );
     if (close || emotion === 'in_love' || secondEmotion === 'in_love') {
-      drawFigureFx(ctx, 'love_hearts', (primaryX + secondX) * 0.5, baseY - (isVertical ? 44 : 32), scaleVal * avgScaleMult * 0.94, 1, framePose);
+      drawFigureFx(ctx, 'love_hearts', (primaryX + secondX) * 0.5, baseY - (isVertical ? 44 : 32), scaleVal * avgScaleMult * 0.94, 1, framePose, '#FFFFFF', accent);
     }
     renderedArrowPair = { primaryX, secondX, sameSide };
   };
@@ -1065,7 +1080,7 @@ export function renderCustomThumbnail(
     const pEyeOff = !showSecond ? 4.2 : primaryIsLeft ? (primaryFacing === 1 ? 4.2 : -4.2) : primaryFacing === -1 ? 4.2 : -4.2;
     const sEyeOff = !primaryIsLeft ? (secondFacing === 1 ? 4.2 : -4.2) : secondFacing === -1 ? 4.2 : -4.2;
 
-    drawStaticFigure(ctx, effectivePrimaryPose, emotion, primaryX, floorY, scaleA, primaryFacing, pEyeOff, framePose, true, primaryGender);
+    drawStaticFigure(ctx, effectivePrimaryPose, emotion, primaryX, floorY, scaleA, primaryFacing, pEyeOff, framePose, true, primaryGender, primaryColor);
     if (showSecond) {
       drawStaticFigure(
         ctx,
@@ -1079,9 +1094,10 @@ export function renderCustomThumbnail(
         framePose,
         false,
         secondGender,
+        '#FFFFFF',
       );
       if (isCloseCouple || emotion === 'in_love' || secondEmotion === 'in_love') {
-        drawFigureFx(ctx, 'love_hearts', (primaryX + secondX) * 0.5, floorY - (isVertical ? 44 : 32), ((scaleA + scaleB) * 0.5) * 0.94, 1, framePose);
+        drawFigureFx(ctx, 'love_hearts', (primaryX + secondX) * 0.5, floorY - (isVertical ? 44 : 32), ((scaleA + scaleB) * 0.5) * 0.94, 1, framePose, '#FFFFFF', accent);
       }
       renderedArrowPair = { primaryX, secondX, sameSide };
     }
@@ -1094,7 +1110,7 @@ export function renderCustomThumbnail(
         y: isVertical ? floorY - 825 : floorY - 635,
         scale: isVertical ? 1.82 : 1.56,
         opacity: 1,
-      });
+      }, accent);
     }
   } else if (variant === 'poster') {
     const figX = soloFigureX('poster');
@@ -1104,7 +1120,7 @@ export function renderCustomThumbnail(
       const pairCenter = pSide === sSide ? figX : width * 0.5;
       drawPairOnStage(pairCenter, figY, figScale * 0.84, isVertical ? 170 : 155);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale * charScaleA, soloFacing, 0, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, figY, figScale * charScaleA, soloFacing, 0, 22, true, primaryGender, primaryColor);
     }
   } else if (variant === 'cinema') {
     const figX = soloFigureX('cinema');
@@ -1113,7 +1129,7 @@ export function renderCustomThumbnail(
       const pairCenter = pSide === sSide ? figX : width * 0.5;
       drawPairOnStage(pairCenter, floorY, figScale * 0.9, isVertical ? 158 : 148);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, soloFacing, 3.5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, soloFacing, 3.5, 22, true, primaryGender, primaryColor);
     }
     drawPropBadge(
       ctx,
@@ -1133,7 +1149,7 @@ export function renderCustomThumbnail(
       const pairCenter = pSide === sSide ? figX : width * 0.5;
       drawPairOnStage(pairCenter, floorY, figScale * 0.88, isVertical ? 150 : 138);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, soloFacing, 3.5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, soloFacing, 3.5, 22, true, primaryGender, primaryColor);
     }
     drawPropBadge(
       ctx,
@@ -1166,7 +1182,7 @@ export function renderCustomThumbnail(
       const pairCenter = pSide === sSide ? figX : width * 0.5;
       drawPairOnStage(pairCenter, floorY, figScale * 0.92, isVertical ? 168 : 152);
     } else {
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, soloFacing, 2.5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale * charScaleA, soloFacing, 2.5, 22, true, primaryGender, primaryColor);
     }
   } else {
     // Spotlight / stairs / noir / frame — upgrade angry/shout, litter_trash, brag_tall into rich situational scenes!
@@ -1182,11 +1198,11 @@ export function renderCustomThumbnail(
         facing: pSide === 'right' ? -1 : 1,
         progress: 1,
         localFrame: 22,
-      });
+      }, '#FFFFFF', accent);
       const giantX = pSide === 'right' ? (isVertical ? width * 0.75 : width * 0.72) : (isVertical ? width * 0.25 : width * 0.28);
       const giantScale = (isVertical ? 2.48 : 2.1) * charScaleA;
-      drawStaticFigure(ctx, 'shout', 'angry', giantX, floorY, giantScale, soloFacing, 6, 22, true, primaryGender);
-      drawFigureFx(ctx, 'dragon_shout', giantX, floorY, giantScale, soloFacing, 22);
+      drawStaticFigure(ctx, 'shout', 'angry', giantX, floorY, giantScale, soloFacing, 6, 22, true, primaryGender, primaryColor);
+      drawFigureFx(ctx, 'dragon_shout', giantX, floorY, giantScale, soloFacing, 22, '#FFFFFF', accent);
     } else if (isLitter) {
       drawScenicProp(ctx, {
         kind: 'trash_bin',
@@ -1196,10 +1212,10 @@ export function renderCustomThumbnail(
         facing: 1,
         progress: 1,
         localFrame: 24,
-      });
+      }, '#FFFFFF', accent);
       const figX = pSide === 'right' ? (isVertical ? width * 0.70 : width * 0.66) : (isVertical ? width * 0.30 : width * 0.34);
       const figScale = (isVertical ? 2.1 : 1.72) * charScaleA;
-      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, soloFacing, 5, 22, true, primaryGender);
+      drawStaticFigure(ctx, pose, emotion, figX, floorY, figScale, soloFacing, 5, 22, true, primaryGender, primaryColor);
     } else {
       const figX = soloFigureX(variant);
       const figY = isBrag
@@ -1210,13 +1226,13 @@ export function renderCustomThumbnail(
       const figScale = isVertical ? 2.15 : 1.75;
       const scaledMain = figScale * charScaleA;
       if (isBrag) {
-        drawScenicProp(ctx, { kind: 'pedestal', x: figX, y: floorY, scale: isVertical ? 1.18 : 1.0, facing: 1, progress: 1 });
+        drawScenicProp(ctx, { kind: 'pedestal', x: figX, y: floorY, scale: isVertical ? 1.18 : 1.0, facing: 1, progress: 1 }, '#FFFFFF', accent);
       }
       if (showSecond && !isBrag) {
         const pairCenter = pSide === sSide ? figX : width * 0.5;
         drawPairOnStage(pairCenter, figY, figScale * 0.9, isVertical ? 165 : 150);
       } else {
-        drawStaticFigure(ctx, pose, emotion, figX, figY, scaledMain, soloFacing, 3.5, 22, true, primaryGender);
+        drawStaticFigure(ctx, pose, emotion, figX, figY, scaledMain, soloFacing, 3.5, 22, true, primaryGender, primaryColor);
         if (showSecond && isBrag) {
           const bragSecondX = sSide === pSide
             ? pSide === 'left'
@@ -1238,18 +1254,19 @@ export function renderCustomThumbnail(
             22,
             false,
             secondGender,
+            '#FFFFFF',
           );
           renderedArrowPair = { primaryX: figX, secondX: bragSecondX, sameSide: pSide === sSide };
         }
       }
       if (emotion === 'in_love' && !(showSecond && !isBrag)) {
-        drawFigureFx(ctx, 'love_hearts', figX, figY, scaledMain, soloFacing, 22);
+        drawFigureFx(ctx, 'love_hearts', figX, figY, scaledMain, soloFacing, 22, '#FFFFFF', accent);
       } else if (emotion === 'sad') {
-        drawFigureFx(ctx, 'gloom_lines', figX, figY, scaledMain, soloFacing, 22);
+        drawFigureFx(ctx, 'gloom_lines', figX, figY, scaledMain, soloFacing, 22, '#FFFFFF', accent);
       } else if (emotion === 'overwhelmed') {
-        drawFigureFx(ctx, 'overthink_spiral', figX, figY, scaledMain, soloFacing, 22);
+        drawFigureFx(ctx, 'overthink_spiral', figX, figY, scaledMain, soloFacing, 22, '#FFFFFF', accent);
       } else if (emotion === 'anxious' || emotion === 'ashamed') {
-        drawFigureFx(ctx, 'sweat_drops', figX, figY, scaledMain, soloFacing, 22);
+        drawFigureFx(ctx, 'sweat_drops', figX, figY, scaledMain, soloFacing, 22, '#FFFFFF', accent);
       }
       drawPropBadge(
         ctx,
@@ -1273,7 +1290,7 @@ export function renderCustomThumbnail(
 
   if (shouldDrawArrow) {
     ctx.save();
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accent;
     ctx.lineWidth = isVertical ? 12 : 10;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1420,7 +1437,7 @@ export function renderCustomThumbnail(
     ctx.fillStyle = STAGE_BG_COLOR;
     ctx.fillRect(0, 0, width, barH);
     ctx.fillRect(0, height - barH, width, barH);
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.45)';
+    ctx.fillStyle = hexToRgba(accent, 0.45);
     ctx.fillRect(0, barH - 2, width, 2);
     ctx.fillRect(0, height - barH, width, 2);
   }

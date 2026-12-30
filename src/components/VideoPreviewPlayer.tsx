@@ -53,6 +53,21 @@ export default function VideoPreviewPlayer({
     [tempo],
   );
 
+  const isDevilScene = useMemo(() => {
+    return safeBeats.some(
+      (b) =>
+        b.lighting === 'horror' ||
+        (Array.isArray(b.figures) &&
+          b.figures.some(
+            (f) =>
+              f.accessory === 'devil' ||
+              f.pose === 'devil_scare' ||
+              f.pose === 'devil_taunt' ||
+              f.pose === 'devil_threat',
+          )),
+    );
+  }, [safeBeats]);
+
   const [playing, setPlaying] = useState(false);
   const [frame, setFrame] = useState(0);
   const [exactSec, setExactSec] = useState(0);
@@ -189,7 +204,7 @@ export default function VideoPreviewPlayer({
                       key={`${activeCaptionChunk.chunkStartIdx + idx}-${item.word}`}
                       data-testid={item.active ? 'caption-word-active' : 'caption-word-inactive'}
                       data-active={item.active ? 'true' : 'false'}
-                      className={item.active ? 'text-[#F4E34A]' : 'text-white'}
+                      className={item.active ? (isDevilScene ? 'text-[#A855F7]' : 'text-[#F4E34A]') : 'text-white'}
                     >
                       {item.word}
                     </span>

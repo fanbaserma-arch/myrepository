@@ -1904,6 +1904,7 @@ def _draw_figure_fx_hi(
     xform_head: Any,
     sc: float,
     local_frame: int,
+    accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
 ) -> None:
     if not fx or fx == "none":
         return
@@ -1923,13 +1924,13 @@ def _draw_figure_fx_hi(
         flicker = 1.0 + math.sin(local_frame * 0.7) * 0.14
         outer_len = 155.0 * sc * flicker
         spread = 56.0 * sc * flicker
-        bd.polygon([(ox, oy - 6 * sc), (ox + outer_len, oy - spread), (ox + outer_len * 0.94, oy + spread * 0.85), (ox, oy + 8 * sc)], fill=(*ACCENT_RGB, 195))
+        bd.polygon([(ox, oy - 6 * sc), (ox + outer_len, oy - spread), (ox + outer_len * 0.94, oy + spread * 0.85), (ox, oy + 8 * sc)], fill=(*accent_rgb, 195))
         bd.polygon([(ox, oy - 4 * sc), (ox + outer_len * 0.56, oy - spread * 0.44), (ox + outer_len * 0.52, oy + spread * 0.40), (ox, oy + 5 * sc)], fill=(255, 255, 255, 225))
         for i in range(3):
             p_arc = ((local_frame * 0.10) + i * 0.33) % 1.0
             r_arc = (24.0 + p_arc * 135.0) * sc
             alpha_a = int(round((1.0 - p_arc) * 235))
-            arc_col = (*ACCENT_RGB, alpha_a) if i % 2 == 0 else (255, 255, 255, alpha_a)
+            arc_col = (*accent_rgb, alpha_a) if i % 2 == 0 else (255, 255, 255, alpha_a)
             pts_a = [(ox + math.cos(-0.52 + (k / 10.0) * 1.04) * r_arc, oy + math.sin(-0.52 + (k / 10.0) * 1.04) * r_arc) for k in range(11)]
             _draw_thick_round_polyline(bd, pts_a, max(2.0, (4.8 - p_arc * 2.2) * sc), arc_col)
         for i in range(6):
@@ -1938,14 +1939,14 @@ def _draw_figure_fx_hi(
             sy = oy + math.sin(i * 2.4 + local_frame * 0.2) * spread * 0.65 * sp_t
             sr = max(2.0, (5.5 - sp_t * 2.5) * sc)
             alpha_s = int(round((1.0 - sp_t) * 255))
-            bd.polygon([(sx, sy - sr), (sx + sr, sy), (sx, sy + sr), (sx - sr, sy)], fill=(*ACCENT_RGB, alpha_s))
+            bd.polygon([(sx, sy - sr), (sx + sr, sy), (sx, sy + sr), (sx - sr, sy)], fill=(*accent_rgb, alpha_s))
     elif fx == "love_hearts":
         for i in range(4):
             t = ((local_frame * 0.045) + i * 0.26) % 1.0
             px, py = xform_head(math.sin(i * 2.1 + t * 4.0) * 42.0, -298.0 - t * 76.0)
             hs = (6.0 + (1.0 - t) * 4.5) * sc
             alpha = int(round(math.sin(t * math.pi) * 240))
-            col = (*ACCENT_RGB, alpha)
+            col = (*accent_rgb, alpha)
             bd.ellipse((px - hs, py - hs * 0.85, px, py + hs * 0.15), fill=col)
             bd.ellipse((px, py - hs * 0.85, px + hs, py + hs * 0.15), fill=col)
             bd.polygon([(px - hs, py - hs * 0.05), (px + hs, py - hs * 0.05), (px, py + hs * 1.15)], fill=col)
@@ -1954,7 +1955,7 @@ def _draw_figure_fx_hi(
             ang = (i / 8.0) * math.pi * 2.0 + local_frame * 0.06
             p0 = xform_head(math.cos(ang) * 44.0, -262.0 + math.sin(ang) * 44.0)
             p1 = xform_head(math.cos(ang) * 64.0, -262.0 + math.sin(ang) * 64.0)
-            bd.line([p0, p1], fill=(*ACCENT_RGB, 235), width=max(1, int(round(3.4 * sc))))
+            bd.line([p0, p1], fill=(*accent_rgb, 235), width=max(1, int(round(3.4 * sc))))
     elif fx == "blush":
         for bx in (-20.0, 8.0):
             for hi in range(3):
@@ -1974,7 +1975,7 @@ def _draw_figure_fx_hi(
             ang = spin + st * 0.42
             rr = 4.0 + st * 0.92
             pts_sp.append(xform_head(math.cos(ang) * rr, -322.0 + math.sin(ang) * rr * 0.65))
-        _draw_thick_round_polyline(bd, pts_sp, 3.2 * sc, (*ACCENT_RGB, 240))
+        _draw_thick_round_polyline(bd, pts_sp, 3.2 * sc, (*accent_rgb, 240))
     elif fx == "gloom_lines":
         for gi in range(-2, 3):
             drop = ((local_frame * 2.2 + gi * 11.0) % 36.0) * 0.5
@@ -1985,7 +1986,7 @@ def _draw_figure_fx_hi(
             p_w = ((local_frame * 0.08) + i * 0.33) % 1.0
             r_w = (22.0 + p_w * 84.0) * sc
             alpha_w = int(round((1.0 - p_w) * 230))
-            col_w = white[:3] + (alpha_w,) if i % 2 == 0 else (*ACCENT_RGB, alpha_w)
+            col_w = white[:3] + (alpha_w,) if i % 2 == 0 else (*accent_rgb, alpha_w)
             pts_w = [(ox + math.cos(-0.65 + (k / 10.0) * 1.30) * r_w, oy + math.sin(-0.65 + (k / 10.0) * 1.30) * r_w) for k in range(11)]
             _draw_thick_round_polyline(bd, pts_w, 4.0 * sc, col_w)
     elif fx == "sparkles":
@@ -1994,7 +1995,7 @@ def _draw_figure_fx_hi(
             ang = i * 1.57 + 0.4
             sx, sy = xform_head(math.cos(ang) * 58.0, -272.0 + math.sin(ang) * 44.0)
             sz = (5.0 + p_sp * 9.0) * sc
-            col_sp = (*ACCENT_RGB, 255) if i % 2 == 0 else white
+            col_sp = (*accent_rgb, 255) if i % 2 == 0 else white
             bd.polygon([(sx, sy - sz), (sx + sz * 0.25, sy - sz * 0.25), (sx + sz, sy), (sx + sz * 0.25, sy + sz * 0.25), (sx, sy + sz), (sx - sz * 0.25, sy + sz * 0.25), (sx - sz, sy), (sx - sz * 0.25, sy - sz * 0.25)], fill=col_sp)
 
 
@@ -2306,6 +2307,7 @@ def _render_figure_sprite(
     eyes_closed: bool = False,
     camera: str = "normal",
     geo_override: Optional[Dict[str, Any]] = None,
+    accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
 ):
     from PIL import Image, ImageDraw, ImageFilter
 
@@ -2313,13 +2315,13 @@ def _render_figure_sprite(
     emotion = sanitize_emotion(fig.get("emotion"), pose)
     accessory = str(fig.get("accessory") or "plain")
     fx = sanitize_figure_fx(fig.get("fx"))
-    # Hoofdpersoon ('a') is ALTIJD geel (#F4E34A), alle andere poppetjes ('b') zijn ALTIJD wit (#FFFFFF)
+    # Hoofdpersoon ('a') is geel (#F4E34A) of paars (#A855F7 bij duivel/horror), alle andere poppetjes ('b') zijn ALTIJD wit (#FFFFFF)
     is_main = fig.get("who") != "b"
     is_girl = fig.get("gender") == "girl"
     is_girl_back_view = is_girl and pose == "turn_away"
     is_girl_side_view = is_girl and (not is_girl_back_view) and pose in _GIRL_SIDE_VIEW_POSES
-    is_devil = accessory == "devil"
-    body_rgb = DEVIL_PURPLE_RGB if is_devil else (ACCENT_RGB if is_main else (255, 255, 255))
+    is_devil = is_main and (accessory == "devil" or pose in ("devil_scare", "devil_taunt", "devil_threat") or accent_rgb == DEVIL_PURPLE_RGB)
+    body_rgb = (255, 255, 255) if not is_main else (DEVIL_PURPLE_RGB if is_devil else accent_rgb)
     body_rgba = (*body_rgb, 255)
     geo = geo_override if geo_override is not None else get_pose_geometry(pose, local_frame)
     pad_l, pad_r, pad_t, pad_b = 240.0, 240.0, 360.0, 60.0
@@ -2345,7 +2347,7 @@ def _render_figure_sprite(
         bob = math.sin(local_frame * 0.12) * 3.0 * sc
         sh_rx, sh_ry = 98.0 * sc, 64.0 * sc
         d.ellipse((cx - sh_rx * 1.15, cy - sh_ry * 1.15, cx + sh_rx * 1.15, cy + sh_ry * 1.15), fill=(*body_rgb, 26))
-        if accessory == "devil":
+        if is_devil:
             sway_d = math.sin(local_frame * 0.14) * 8.0 * sc
             tail_pts = [
                 (cx + x * sc, cy + y * sc + bob)
@@ -2376,7 +2378,7 @@ def _render_figure_sprite(
         # Head crown on top
         hr = 38.0 * sc
         bd.ellipse((cx - hr, cy - hr + bob, cx + hr, cy + hr + bob), fill=body_rgba)
-        if accessory == "devil":
+        if is_devil:
             for side in (-1.0, 1.0):
                 outer_oh = _sample_quad_pts((side * 16.0, -24.0), (side * 30.0, -34.0), (side * 32.0, -52.0), 8)
                 inner_oh = _sample_quad_pts((side * 32.0, -52.0), (side * 38.0, -32.0), (side * 28.0, -10.0), 8)
@@ -2390,7 +2392,7 @@ def _render_figure_sprite(
             combined.putalpha(combined.getchannel("A").point(lambda p: int(p * slide_opacity)))
         return combined, int(round(pad_l * scale)), int(round(pad_t * scale))
 
-    if accessory == "devil":
+    if is_devil:
         ex, ey = to_px(8.0, 2.0)
         rx, ry = 76.0 * sc, 10.0 * sc
         d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=(*body_rgb, 56))
@@ -2580,15 +2582,15 @@ def _render_figure_sprite(
                 draw_smooth_arm(front_right, False)
     else:
         # Clean floating head for devil (matching reference pictogram), smooth neck otherwise
-        if accessory != "devil":
+        if not is_devil:
             draw_rounded_capsule(-9.0, -232.0, 18.0, 26.0, 9.0)
         # Romp (klassieke stickman voor jongen / neutraal)
         draw_rounded_capsule(-29.0, -214.0, 58.0, 106.0, 28.0)
-        if accessory == "devil":
+        if is_devil:
             _draw_devil_tail_hi(bd, xform_torso, sc, local_frame, body_rgb, pose=pose)
         draw_smooth_arm(geo["leftArm"], bool(geo["outlineLeftArm"]))
         draw_smooth_arm(geo["rightArm"], False if hand_in_front else bool(geo["outlineRightArm"]))
-        if accessory == "devil":
+        if is_devil:
             gx, gy = geo["rightArm"][4], geo["rightArm"][5]
             _draw_devil_trident_hi(bd, xform_torso, gx, gy, sc, local_frame, body_rgb, pose=pose)
             hx_grip, hy_grip = xform_torso(gx, gy)
@@ -2597,7 +2599,7 @@ def _render_figure_sprite(
     # Stickmen hebben GEEN handen: nooit aparte handvormen tekenen
     if accessory == "yellow_scarf":
         _draw_yellow_scarf_hi(bd, xform_torso, sc, local_frame)
-    elif accessory == "devil" and is_girl:
+    elif is_devil and is_girl:
         _draw_devil_tail_hi(bd, xform_torso, sc, local_frame, body_rgb, pose=pose)
 
     hdx, hdy = geo["headDx"], geo["headDy"]
@@ -2610,7 +2612,7 @@ def _render_figure_sprite(
     if is_girl and not is_girl_back_view:
         _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, is_girl_side_view, girl_facing_dir, False)
 
-    if accessory == "devil":
+    if is_devil:
         _draw_devil_horns_hi(bd, xform_head, body_rgb)
 
     hx, hy = xform_head(0.0, -262.0)
@@ -2619,7 +2621,7 @@ def _render_figure_sprite(
 
     if is_girl_back_view:
         _draw_girl_ponytail_hi(bd, xform_head, body_rgba, sc, local_frame, False, 1, True)
-    elif accessory == "devil" and pose != "wear_mask":
+    elif is_devil and pose != "wear_mask":
         _draw_devil_face_hi(bd, xform_head, emotion, eye_off, sc, is_talking=is_talking, local_frame=local_frame, pose=pose)
     else:
         _draw_facial_features(
@@ -2640,7 +2642,7 @@ def _render_figure_sprite(
 
         mask_pts = [xform_mask(math.cos(a) * 26.0, math.sin(a) * 30.0) for a in [i * math.pi * 2.0 / 28.0 for i in range(29)]]
         bd.polygon(mask_pts, fill=(255, 255, 255, 255))
-        _draw_thick_round_polyline(bd, mask_pts, 4.0 * sc, (*ACCENT_RGB, 255))
+        _draw_thick_round_polyline(bd, mask_pts, 4.0 * sc, (*accent_rgb, 255))
         for ex_m in (-8.0, 8.0):
             epx, epy = xform_mask(ex_m, -7.0)
             er_m = 3.2 * sc
@@ -2661,7 +2663,7 @@ def _render_figure_sprite(
         _draw_thick_round_polyline(bd, chin_pts, arm_w * sc, body_rgba)
         draw_forearm_edges(geo["rightArm"], 0.54)
 
-    _draw_figure_fx_hi(bd, fx, xform_head, sc, local_frame)
+    _draw_figure_fx_hi(bd, fx, xform_head, sc, local_frame, accent_rgb=accent_rgb)
 
     body_1x = body_hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
     shadow_1x = hi.resize((out_w, out_h), Image.Resampling.LANCZOS)
@@ -2908,10 +2910,10 @@ class FastStageRenderer:
         dst = canvas_u8[y0:y1, x0:x1].astype(np.uint16)
         canvas_u8[y0:y1, x0:x1] = ((dst * inv + sp[..., :3].astype(np.uint16) * alpha + 127) // 255).astype(np.uint8)
 
-    def _get_prop_sprite(self, kind: str, target_scale: float):
+    def _get_prop_sprite(self, kind: str, target_scale: float, accent_rgb: Tuple[int, int, int] = ACCENT_RGB):
         from PIL import Image, ImageDraw
 
-        cache_key = f"{kind}_{target_scale:.3f}"
+        cache_key = f"{kind}_{target_scale:.3f}_{accent_rgb[0]}_{accent_rgb[1]}_{accent_rgb[2]}"
         cached = self._prop_base_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -2933,10 +2935,10 @@ class FastStageRenderer:
         # Subtiele warme halo en zachte vulling (geen cirkel achter Like/Subscribe-knop)
         if kind not in ("like", "subscribe"):
             halo_r = 46.0 * sc
-            dr.ellipse((ox - halo_r, oy - halo_r, ox + halo_r, oy + halo_r), fill=(*ACCENT_RGB, 18))
+            dr.ellipse((ox - halo_r, oy - halo_r, ox + halo_r, oy + halo_r), fill=(*accent_rgb, 18))
 
-        stroke = (*ACCENT_RGB, 255)
-        soft_fill = (*ACCENT_RGB, 22)
+        stroke = (*accent_rgb, 255)
+        soft_fill = (*accent_rgb, 22)
         sw = 5.5 * sc
 
         if kind == "lightbulb":
@@ -2970,7 +2972,7 @@ class FastStageRenderer:
             h_pts.extend(p(x, y) for x, y in _sample_cubic_pts((-20, -27), (-9, -34), (0, -22), (0, -16), 8))
             h_pts.extend(p(x, y) for x, y in _sample_cubic_pts((0, -16), (0, -22), (9, -34), (20, -27), 8))
             h_pts.extend(p(x, y) for x, y in _sample_cubic_pts((20, -27), (36, -15), (26, 7), (0, 25), 12))
-            dr.polygon(h_pts, fill=(*ACCENT_RGB, 26))
+            dr.polygon(h_pts, fill=(*accent_rgb, 26))
             _draw_thick_round_polyline(dr, h_pts, sw, stroke)
         elif kind == "eye":
             e_top = [p(x, y) for x, y in _sample_quad_pts((-34, 0), (0, -25), (34, 0), 14)]
@@ -3059,7 +3061,7 @@ class FastStageRenderer:
                 + [p(x, y) for x, y in _sample_cubic_pts((16, -2), (22, -6), (24, -13), (22, -18), 6)]
                 + [p(x, y) for x, y in _sample_cubic_pts((22, -18), (32, 0), (26, 28), (0, 30), 10)]
             )
-            dr.polygon(fl_pts, fill=(*ACCENT_RGB, 30))
+            dr.polygon(fl_pts, fill=(*accent_rgb, 30))
             _draw_thick_round_polyline(dr, fl_pts, sw, stroke)
             in_pts = (
                 [p(x, y) for x, y in _sample_cubic_pts((0, 22), (-8, 18), (-8, 4), (2, -4), 8)]
@@ -3068,12 +3070,12 @@ class FastStageRenderer:
             _draw_thick_round_polyline(dr, in_pts, 4.2 * sc, stroke)
         elif kind == "crown":
             cr_pts = [p(-28, 18), p(-32, -16), p(-14, -2), p(0, -24), p(14, -2), p(32, -16), p(28, 18)]
-            dr.polygon(cr_pts, fill=(*ACCENT_RGB, 28))
+            dr.polygon(cr_pts, fill=(*accent_rgb, 28))
             _draw_thick_round_polyline(dr, cr_pts + [cr_pts[0]], sw, stroke)
             _draw_thick_round_segment(dr, p(-26, 26), p(26, 26), sw, stroke)
         elif kind == "lightning":
             lt_pts = [p(6, -34), p(-18, 4), p(-1, 4), p(-8, 34), p(20, -6), p(3, -6)]
-            dr.polygon(lt_pts, fill=(*ACCENT_RGB, 36))
+            dr.polygon(lt_pts, fill=(*accent_rgb, 36))
             _draw_thick_round_polyline(dr, lt_pts + [lt_pts[0]], sw, stroke)
         elif kind == "lock":
             shk = [p(math.cos(a) * 13.0, -14.0 + math.sin(a) * 13.0) for a in [math.pi + (i / 14.0) * math.pi for i in range(15)]]
@@ -3105,7 +3107,7 @@ class FastStageRenderer:
             _draw_thick_round_segment(dr, p(-16, 4), p(4, 4), 5.0 * sc, stroke)
         elif kind == "warning":
             wr_pts = [p(0, -30), p(31, 24), p(-31, 24)]
-            dr.polygon(wr_pts, fill=(*ACCENT_RGB, 28))
+            dr.polygon(wr_pts, fill=(*accent_rgb, 28))
             _draw_thick_round_polyline(dr, wr_pts + [wr_pts[0]], sw, stroke)
             _draw_thick_round_segment(dr, p(0, -10), p(0, 8), 5.4 * sc, stroke)
             wx, wy = p(0, 16)
@@ -3116,7 +3118,7 @@ class FastStageRenderer:
                 ang = -math.pi / 2.0 + (i * math.pi) / 5.0
                 rr = 31.0 if i % 2 == 0 else 13.0
                 st_pts.append(p(math.cos(ang) * rr, math.sin(ang) * rr))
-            dr.polygon(st_pts, fill=(*ACCENT_RGB, 34))
+            dr.polygon(st_pts, fill=(*accent_rgb, 34))
             _draw_thick_round_polyline(dr, st_pts + [st_pts[0]], sw, stroke)
         elif kind == "scale":
             _draw_thick_round_segment(dr, p(0, -24), p(0, 26), 4.8 * sc, stroke)
@@ -3215,7 +3217,7 @@ class FastStageRenderer:
         elif kind == "moon":
             mn_pts = [p(4 + math.cos(a) * 26.0, math.sin(a) * 26.0) for a in [math.pi * 0.25 + (i / 22.0) * math.pi * 1.5 for i in range(23)]]
             mn_pts.extend(p(x, y) for x, y in _sample_quad_pts((4 + math.cos(math.pi * 1.75) * 26.0, math.sin(math.pi * 1.75) * 26.0), (-14, 0), (4 + math.cos(math.pi * 0.25) * 26.0, math.sin(math.pi * 0.25) * 26.0), 12))
-            dr.polygon(mn_pts, fill=(*ACCENT_RGB, 34))
+            dr.polygon(mn_pts, fill=(*accent_rgb, 34))
             _draw_thick_round_polyline(dr, mn_pts, sw, stroke)
         elif kind == "phone":
             px0, py0 = p(-17, -30)
@@ -3231,7 +3233,7 @@ class FastStageRenderer:
         elif kind == "like":
             px0, py0 = p(-48, -23)
             px1, py1 = p(48, 23)
-            dr.rounded_rectangle((px0, py0, px1, py1), radius=23 * sc, fill=(*ACCENT_RGB, 56), outline=stroke, width=max(1, int(round(4.2 * sc))))
+            dr.rounded_rectangle((px0, py0, px1, py1), radius=23 * sc, fill=(*accent_rgb, 56), outline=stroke, width=max(1, int(round(4.2 * sc))))
             cx0, cy0 = p(-35, -2)
             cx1, cy1 = p(-26.5, 14)
             dr.rounded_rectangle((cx0, cy0, cx1, cy1), radius=2.5 * sc, fill=stroke)
@@ -3246,7 +3248,7 @@ class FastStageRenderer:
         elif kind == "subscribe":
             px0, py0 = p(-66, -23)
             px1, py1 = p(66, 23)
-            dr.rounded_rectangle((px0, py0, px1, py1), radius=23 * sc, fill=(*ACCENT_RGB, 255), outline=(7, 8, 12, 255), width=max(1, int(round(3.2 * sc))))
+            dr.rounded_rectangle((px0, py0, px1, py1), radius=23 * sc, fill=(*accent_rgb, 255), outline=(7, 8, 12, 255), width=max(1, int(round(3.2 * sc))))
             dr.polygon([p(-51, -7.5), p(-51, 7.5), p(-39, 0)], fill=(7, 8, 12, 255))
             fnt_sub = self._get_font(max(11, int(round(15 * sc))))
             tx, ty = p(10, 1)
@@ -3263,6 +3265,7 @@ class FastStageRenderer:
         fig_positions: List[Dict[str, Any]],
         local_frame: int,
         is_first_beat: bool = False,
+        accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
     ) -> None:
         clean_prop = sanitize_prop(beat.get("prop"))
         if clean_prop == "none" or not fig_positions or (not is_first_beat and local_frame < 2):
@@ -3292,7 +3295,7 @@ class FastStageRenderer:
 
         base_scale = 1.58 if self.is_vertical else 1.35
         eff_scale = base_scale * pop_scale
-        sprite = self._get_prop_sprite(clean_prop, eff_scale)
+        sprite = self._get_prop_sprite(clean_prop, eff_scale, accent_rgb=accent_rgb)
 
         if pop_op < 0.999:
             sprite = sprite.copy()
@@ -3304,7 +3307,7 @@ class FastStageRenderer:
         top = int(round((py + float_y) - sh / 2.0))
         self._alpha_paste_np(canvas_u8, sprite, left, top)
 
-    def _draw_arrow_onto(self, canvas_u8: Any, beat: Dict[str, Any], fig_positions: List[Dict[str, Any]], local_frame: int) -> None:
+    def _draw_arrow_onto(self, canvas_u8: Any, beat: Dict[str, Any], fig_positions: List[Dict[str, Any]], local_frame: int, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         from PIL import Image, ImageDraw
 
         arrow = beat.get("arrow")
@@ -3365,7 +3368,7 @@ class FastStageRenderer:
         ss = 2
         ov = Image.new("RGBA", (bw * ss, bh * ss), (0, 0, 0, 0))
         dr = ImageDraw.Draw(ov)
-        col = (*ACCENT_RGB, 255)
+        col = (*accent_rgb, 255)
         for i in range(len(pts) - 1):
             _draw_thick_round_segment(
                 dr,
@@ -3377,7 +3380,7 @@ class FastStageRenderer:
 
         if progress > 0.78:
             h_op = int(round(min(1.0, (progress - 0.78) / 0.22) * 255))
-            hcol = (*ACCENT_RGB, h_op)
+            hcol = (*accent_rgb, h_op)
             tip = ((x2 - bx0) * ss, (y2 - by0) * ss)
             _draw_thick_round_segment(dr, ((hx1 - bx0) * ss, (hy1 - by0) * ss), tip, sw * ss, hcol)
             _draw_thick_round_segment(dr, tip, ((hx2 - bx0) * ss, (hy2 - by0) * ss), sw * ss, hcol)
@@ -3385,7 +3388,7 @@ class FastStageRenderer:
         ov_1x = ov.resize((bw, bh), Image.Resampling.LANCZOS)
         self._alpha_paste_np(canvas_u8, ov_1x, bx0, by0)
 
-    def _draw_title_onto(self, canvas_u8: Any, beat: Dict[str, Any], local_frame: int, is_first_beat: bool = False) -> None:
+    def _draw_title_onto(self, canvas_u8: Any, beat: Dict[str, Any], local_frame: int, is_first_beat: bool = False, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         from PIL import Image, ImageDraw
 
         raw_title = str(beat.get("title") or "").upper().strip()
@@ -3416,11 +3419,11 @@ class FastStageRenderer:
         for idx, line in enumerate(title_lines):
             y_pos = (center_y - by0) + (idx - (len(title_lines) - 1) / 2.0) * line_h
             try:
-                dr.text((self.width / 2.0, y_pos), line, font=font, fill=(*ACCENT_RGB, alpha_val), anchor="mm")
+                dr.text((self.width / 2.0, y_pos), line, font=font, fill=(*accent_rgb, alpha_val), anchor="mm")
             except ValueError:
                 bbox = dr.textbbox((0, 0), line, font=font)
                 tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-                dr.text((self.width / 2.0 - tw / 2.0, y_pos - th / 2.0), line, font=font, fill=(*ACCENT_RGB, alpha_val))
+                dr.text((self.width / 2.0 - tw / 2.0, y_pos - th / 2.0), line, font=font, fill=(*accent_rgb, alpha_val))
 
         self._alpha_paste_np(canvas_u8, img, 0, by0)
 
@@ -3433,6 +3436,7 @@ class FastStageRenderer:
         is_first_beat: bool = False,
         slot_index: int = 0,
         camera: str = "normal",
+        accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
     ) -> None:
         from PIL import Image, ImageDraw
 
@@ -3494,10 +3498,10 @@ class FastStageRenderer:
         lx0, ly0, lx1, ly1 = box_left - sx0, box_top - sy0, box_right - sx0, box_bottom - sy0
         alpha_val = int(round(max(0.0, min(1.0, pop_op)) * 255))
         fill_white = (255, 255, 255, alpha_val)
-        fill_check = (*ACCENT_RGB, alpha_val)
+        fill_check = (*accent_rgb, alpha_val)
         fill_dark = (7, 8, 12, alpha_val)
         if style == "shout":
-            border_col = (*ACCENT_RGB, alpha_val)
+            border_col = (*accent_rgb, alpha_val)
             # Refined kinetic comic burst: sleek controlled alternating spikes with subtle inner ring
             bcx, bcy = (lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0
             base_rx, base_ry = (lx1 - lx0) / 2.0, (ly1 - ly0) / 2.0
@@ -3517,7 +3521,7 @@ class FastStageRenderer:
                 width=2,
             )
         elif style == "thought":
-            border_col = (*ACCENT_RGB, alpha_val)
+            border_col = (*accent_rgb, alpha_val)
             bw_l = lx1 - lx0
             bh_l = ly1 - ly0
 
@@ -3573,7 +3577,7 @@ class FastStageRenderer:
         else:
             is_chk = style == "check"
             bubble_fill = fill_check if is_chk else fill_white
-            border_col = fill_dark if is_chk else (*ACCENT_RGB, alpha_val)
+            border_col = fill_dark if is_chk else (*accent_rgb, alpha_val)
             tb_l = max(lx0 + 34.0, min(lx1 - 62.0, tail_base_l - sx0))
             tb_r = min(lx1 - 34.0, max(tb_l + 22.0, tail_base_r - sx0))
             tip_lx = tail_tip_x - sx0
@@ -3643,13 +3647,14 @@ class FastStageRenderer:
         y: float,
         scale: float,
         opacity: float,
+        accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
     ) -> None:
         from PIL import Image, ImageDraw
 
         if opacity <= 0.04:
             return
         if kind == "kiss_heart":
-            sprite = self._get_prop_sprite("heart", scale)
+            sprite = self._get_prop_sprite("heart", scale, accent_rgb=accent_rgb)
             if opacity < 0.999:
                 sprite = sprite.copy()
                 sprite.putalpha(sprite.getchannel("A").point(lambda p: int(p * opacity)))
@@ -3665,7 +3670,7 @@ class FastStageRenderer:
             hi = Image.new("RGBA", (hi_size, hi_size), (0, 0, 0, 0))
             dr = ImageDraw.Draw(hi)
             alpha_v = int(round(max(0.0, min(1.0, opacity)) * 255))
-            col = (*ACCENT_RGB, alpha_v)
+            col = (*accent_rgb, alpha_v)
             ring_pts = [(cx + math.cos(a) * 42.0 * sc, cy + math.sin(a) * 42.0 * sc) for a in [i * math.pi * 2 / 32 for i in range(33)]]
             _draw_thick_round_polyline(dr, ring_pts, 6.0 * sc, col)
             for i in range(6):
@@ -3692,7 +3697,7 @@ class FastStageRenderer:
             a = int(round((0.08 + ((math.sin(local_frame * 0.08 + seed) + 1.0) * 0.5) * 0.16) * 255))
             dr.ellipse((x + drift - r, y - r, x + drift + r, y + r), fill=(*color_rgb, a))
 
-    def _draw_lighting_onto(self, canvas_u8: Any, lighting: str, local_frame: int, focus_xs: List[float]) -> None:
+    def _draw_lighting_onto(self, canvas_u8: Any, lighting: str, local_frame: int, focus_xs: List[float], accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         from PIL import Image, ImageDraw
 
         clean_l = sanitize_lighting(lighting)
@@ -3705,12 +3710,12 @@ class FastStageRenderer:
             dr = ImageDraw.Draw(ov)
             cx = focus_xs[0] if focus_xs else w * 0.5
             cy = fy - (360.0 if self.is_vertical else 240.0)
-            for rr, col, alpha_v in ((w * 0.44, ACCENT_RGB, 14), (w * 0.28, (255, 255, 255), 8)):
+            for rr, col, alpha_v in ((w * 0.44, accent_rgb, 14), (w * 0.28, (255, 255, 255), 8)):
                 dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*col, alpha_v))
             ov_full = ov.resize((w, h), Image.Resampling.BILINEAR)
             mote_ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
             mdr = ImageDraw.Draw(mote_ov)
-            self._draw_ambient_motes(mdr, local_frame, ACCENT_RGB, count=10)
+            self._draw_ambient_motes(mdr, local_frame, accent_rgb, count=10)
             self._alpha_paste_np(canvas_u8, ov_full, 0, 0)
             self._alpha_paste_np(canvas_u8, mote_ov, 0, 0)
             return
@@ -3731,10 +3736,10 @@ class FastStageRenderer:
                     ((cx + top_w * frac) * sx, 0),
                     ((cx + bot_w * frac) * sx, (fy + 12) * sy),
                     ((cx - bot_w * frac) * sx, (fy + 12) * sy),
-                ], fill=(*ACCENT_RGB, alpha_v))
+                ], fill=(*accent_rgb, alpha_v))
             prx = bot_w * 0.62 * sx
             pry = 18.0 * sy
-            dr.ellipse((cx * sx - prx, (fy + 6) * sy - pry, cx * sx + prx, (fy + 6) * sy + pry), fill=(*ACCENT_RGB, 46))
+            dr.ellipse((cx * sx - prx, (fy + 6) * sy - pry, cx * sx + prx, (fy + 6) * sy + pry), fill=(*accent_rgb, 46))
         elif clean_l == "dual_spot":
             spots = focus_xs[:2] if len(focus_xs) >= 2 else [w * 0.28, w * 0.72]
             for cx in spots:
@@ -3745,26 +3750,26 @@ class FastStageRenderer:
                     ((cx + top_w) * sx, 0),
                     ((cx + bot_w) * sx, (fy + 10) * sy),
                     ((cx - bot_w) * sx, (fy + 10) * sy),
-                ], fill=(*ACCENT_RGB, 32))
+                ], fill=(*accent_rgb, 32))
         elif clean_l == "halo":
             cx = focus_xs[0] if len(focus_xs) == 1 else w * 0.5
             cy = fy - (420.0 if self.is_vertical else 300.0)
             for rr, alpha_v in ((w * 0.40, 18), (w * 0.28, 28), (w * 0.16, 40)):
-                dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*ACCENT_RGB, alpha_v))
+                dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*accent_rgb, alpha_v))
             r1 = (260.0 if self.is_vertical else 225.0) * sx
             r2 = (320.0 if self.is_vertical else 275.0) * sx
-            dr.ellipse((cx * sx - r1, cy * sy - r1, cx * sx + r1, cy * sy + r1), outline=(*ACCENT_RGB, 68), width=2)
-            dr.ellipse((cx * sx - r2, cy * sy - r2, cx * sx + r2, cy * sy + r2), outline=(*ACCENT_RGB, 36), width=1)
+            dr.ellipse((cx * sx - r1, cy * sy - r1, cx * sx + r1, cy * sy + r1), outline=(*accent_rgb, 68), width=2)
+            dr.ellipse((cx * sx - r2, cy * sy - r2, cx * sx + r2, cy * sy + r2), outline=(*accent_rgb, 36), width=1)
         elif clean_l == "dramatic":
             for band in range(6):
                 t0 = band / 6.0
                 y0 = int((fy - h * 0.42 + t0 * h * 0.52) * sy)
                 y1 = int((fy - h * 0.42 + (t0 + 1.0 / 6.0) * h * 0.52) * sy)
                 alpha_v = int(8 + t0 * 28)
-                dr.rectangle((0, y0, dw, min(dh, y1 + 1)), fill=(*ACCENT_RGB, alpha_v))
+                dr.rectangle((0, y0, dw, min(dh, y1 + 1)), fill=(*accent_rgb, alpha_v))
         elif clean_l == "warm_glow":
             cx, cy = w * 0.5, fy - 260.0
-            for rr, col, alpha_v in ((w * 0.48, ACCENT_RGB, 24), (w * 0.34, (255, 255, 255), 14)):
+            for rr, col, alpha_v in ((w * 0.48, accent_rgb, 24), (w * 0.34, (255, 255, 255), 14)):
                 dr.ellipse(((cx - rr) * sx, (cy - rr) * sy, (cx + rr) * sx, (cy + rr) * sy), fill=(*col, alpha_v))
         elif clean_l == "horror":
             flicker = 0.84 + 0.16 * math.sin(local_frame * 0.23) * math.cos(local_frame * 0.09)
@@ -3822,11 +3827,11 @@ class FastStageRenderer:
         ov_full = ov.resize((w, h), Image.Resampling.BILINEAR)
         mote_ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         mdr = ImageDraw.Draw(mote_ov)
-        self._draw_ambient_motes(mdr, local_frame, DEVIL_PURPLE_RGB if clean_l == "horror" else ACCENT_RGB, count=20 if clean_l == "horror" else 12)
+        self._draw_ambient_motes(mdr, local_frame, DEVIL_PURPLE_RGB if clean_l == "horror" else accent_rgb, count=20 if clean_l == "horror" else 12)
         self._alpha_paste_np(canvas_u8, ov_full, 0, 0)
         self._alpha_paste_np(canvas_u8, mote_ov, 0, 0)
 
-    def _draw_scenic_prop_onto(self, canvas_u8: Any, scenic: Dict[str, Any]) -> None:
+    def _draw_scenic_prop_onto(self, canvas_u8: Any, scenic: Dict[str, Any], accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         from PIL import Image, ImageDraw
 
         kind = scenic.get("kind")
@@ -3847,18 +3852,18 @@ class FastStageRenderer:
             ox = bw / 2.0
             oy = bh - 62.0 * sc
             _draw_thick_round_segment(dr, (ox - 92 * sc, oy), (ox + 92 * sc, oy), max(2.0, 5 * sc), (255, 255, 255, 145))
-            frame_fill = (*ACCENT_RGB, 50) if is_open else (7, 8, 12, 255)
+            frame_fill = (*accent_rgb, 50) if is_open else (7, 8, 12, 255)
             dr.rounded_rectangle(
                 (ox - 68 * sc, oy - 346 * sc, ox + 68 * sc, oy),
                 radius=max(2, int(round(8 * sc))),
                 fill=frame_fill,
-                outline=(*ACCENT_RGB, 255),
+                outline=(*accent_rgb, 255),
                 width=max(2, int(round(6 * sc))),
             )
             if is_open:
                 dr.polygon(
                     [(ox - 60 * sc, oy), (ox + 60 * sc, oy), (ox + 132 * sc, oy + 54 * sc), (ox - 96 * sc, oy + 54 * sc)],
-                    fill=(*ACCENT_RGB, 48),
+                    fill=(*accent_rgb, 48),
                 )
             dr.rounded_rectangle(
                 (ox - 60 * sc, oy - 338 * sc, ox + 60 * sc, oy - 2 * sc),
@@ -3889,7 +3894,7 @@ class FastStageRenderer:
                 _draw_thick_round_polyline(dr, pan_poly + [pan_poly[0]], max(1.5, 2.5 * sc), (255, 255, 255, 145))
                 kx = hx + leaf_w * 0.78 * sc
                 ky = oy - (158 + skew * 0.2) * sc
-                dr.ellipse((kx - 7.5 * sc, ky - 7.5 * sc, kx + 7.5 * sc, ky + 7.5 * sc), fill=(*ACCENT_RGB, 255))
+                dr.ellipse((kx - 7.5 * sc, ky - 7.5 * sc, kx + 7.5 * sc, ky + 7.5 * sc), fill=(*accent_rgb, 255))
             else:
                 rattle = math.sin(lf * 2.4) * 2.5 if (p > 0.78 and lf < 26) else 0.0
                 ajar_f = (1.0 - p / 0.78) if p < 0.78 else 0.0
@@ -3918,16 +3923,16 @@ class FastStageRenderer:
                     outline=(255, 255, 255, 175),
                     width=max(1, int(round(3 * sc))),
                 )
-                dr.rectangle((leaf_left - 3 * sc, oy - 290 * sc, leaf_left + 4 * sc, oy - 266 * sc), fill=(*ACCENT_RGB, 255))
-                dr.rectangle((leaf_left - 3 * sc, oy - 95 * sc, leaf_left + 4 * sc, oy - 71 * sc), fill=(*ACCENT_RGB, 255))
+                dr.rectangle((leaf_left - 3 * sc, oy - 290 * sc, leaf_left + 4 * sc, oy - 266 * sc), fill=(*accent_rgb, 255))
+                dr.rectangle((leaf_left - 3 * sc, oy - 95 * sc, leaf_left + 4 * sc, oy - 71 * sc), fill=(*accent_rgb, 255))
                 kx = leaf_left + (leaf_w - max(14.0, leaf_w * 0.2)) * sc
                 ky = oy - 162 * sc
-                dr.ellipse((kx - 7.5 * sc, ky - 7.5 * sc, kx + 7.5 * sc, ky + 7.5 * sc), fill=(*ACCENT_RGB, 255))
-                _draw_thick_round_segment(dr, (kx, ky), (kx - 18 * sc, ky), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
+                dr.ellipse((kx - 7.5 * sc, ky - 7.5 * sc, kx + 7.5 * sc, ky + 7.5 * sc), fill=(*accent_rgb, 255))
+                _draw_thick_round_segment(dr, (kx, ky), (kx - 18 * sc, ky), max(2.0, 5 * sc), (*accent_rgb, 255))
                 if ajar_f <= 0.08:
-                    _draw_thick_round_segment(dr, (ox + 74 * sc, oy - 224 * sc), (ox + 98 * sc, oy - 242 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
-                    _draw_thick_round_segment(dr, (ox + 76 * sc, oy - 168 * sc), (ox + 106 * sc, oy - 168 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
-                    _draw_thick_round_segment(dr, (ox + 74 * sc, oy - 112 * sc), (ox + 98 * sc, oy - 94 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
+                    _draw_thick_round_segment(dr, (ox + 74 * sc, oy - 224 * sc), (ox + 98 * sc, oy - 242 * sc), max(2.0, 5 * sc), (*accent_rgb, 255))
+                    _draw_thick_round_segment(dr, (ox + 76 * sc, oy - 168 * sc), (ox + 106 * sc, oy - 168 * sc), max(2.0, 5 * sc), (*accent_rgb, 255))
+                    _draw_thick_round_segment(dr, (ox + 74 * sc, oy - 112 * sc), (ox + 98 * sc, oy - 94 * sc), max(2.0, 5 * sc), (*accent_rgb, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "stairs":
             bw = int(round(430 * sc))
@@ -3944,7 +3949,7 @@ class FastStageRenderer:
                 pts.append((sx + 95.0 * sc, sy - 48.0 * sc))
             pts.append((ox + 380.0 * sc, oy))
             dr.polygon(pts, fill=(24, 24, 24, 255))
-            _draw_thick_round_polyline(dr, pts + [pts[0]], max(2.0, 6.0 * sc), (*ACCENT_RGB, 255))
+            _draw_thick_round_polyline(dr, pts + [pts[0]], max(2.0, 6.0 * sc), (*accent_rgb, 255))
             for i in range(4):
                 sx = ox + i * 95.0 * sc
                 top_y = oy - (i + 1) * 48.0 * sc
@@ -3976,7 +3981,7 @@ class FastStageRenderer:
                 outline=(255, 255, 255, 255),
                 width=max(2, int(round(4.5 * sc))),
             )
-            _draw_thick_round_segment(dr, (ox - 62 * sc, oy - 74 * sc), (ox + 62 * sc, oy - 74 * sc), max(1.5, 3 * sc), (*ACCENT_RGB, 255))
+            _draw_thick_round_segment(dr, (ox - 62 * sc, oy - 74 * sc), (ox + 62 * sc, oy - 74 * sc), max(1.5, 3 * sc), (*accent_rgb, 255))
             _draw_thick_round_segment(dr, (ox - 48 * sc, oy - 60 * sc), (ox - 48 * sc, oy), max(2.0, 6 * sc), (255, 255, 255, 255))
             _draw_thick_round_segment(dr, (ox + 48 * sc, oy - 60 * sc), (ox + 48 * sc, oy), max(2.0, 6 * sc), (255, 255, 255, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
@@ -4013,8 +4018,8 @@ class FastStageRenderer:
                     er_s = 3.2 * sc
                     dr.ellipse((fx_s + ex_o * sc - er_s, fy_s - 85 * sc - er_s, fx_s + ex_o * sc + er_s, fy_s - 85 * sc + er_s), fill=(7, 8, 12, 255))
                 _draw_thick_round_segment(dr, (fx_s - 9 * sc, fy_s - 73 * sc), (fx_s + 1 * sc, fy_s - 71 * sc), max(1.5, 2 * sc), (7, 8, 12, 255))
-                _draw_thick_round_segment(dr, (fx_s + 22 * sc, fy_s - 98 * sc), (fx_s + 30 * sc, fy_s - 104 * sc), max(1.5, 2.5 * sc), (*ACCENT_RGB, 255))
-                _draw_thick_round_segment(dr, (fx_s + 24 * sc, fy_s - 88 * sc), (fx_s + 34 * sc, fy_s - 89 * sc), max(1.5, 2.5 * sc), (*ACCENT_RGB, 255))
+                _draw_thick_round_segment(dr, (fx_s + 22 * sc, fy_s - 98 * sc), (fx_s + 30 * sc, fy_s - 104 * sc), max(1.5, 2.5 * sc), (*accent_rgb, 255))
+                _draw_thick_round_segment(dr, (fx_s + 24 * sc, fy_s - 88 * sc), (fx_s + 34 * sc, fy_s - 89 * sc), max(1.5, 2.5 * sc), (*accent_rgb, 255))
             dr.rounded_rectangle(
                 (ox - 210 * sc, oy - 112 * sc, ox + 210 * sc, oy - 90 * sc),
                 radius=max(2, int(round(6 * sc))),
@@ -4022,7 +4027,7 @@ class FastStageRenderer:
                 outline=(255, 255, 255, 255),
                 width=max(2, int(round(5 * sc))),
             )
-            _draw_thick_round_segment(dr, (ox - 202 * sc, oy - 108 * sc), (ox + 202 * sc, oy - 108 * sc), max(2.0, 3 * sc), (*ACCENT_RGB, 255))
+            _draw_thick_round_segment(dr, (ox - 202 * sc, oy - 108 * sc), (ox + 202 * sc, oy - 108 * sc), max(2.0, 3 * sc), (*accent_rgb, 255))
             _draw_thick_round_segment(dr, (ox - 175 * sc, oy - 90 * sc), (ox - 175 * sc, oy), max(2.0, 8 * sc), (255, 255, 255, 255))
             _draw_thick_round_segment(dr, (ox + 175 * sc, oy - 90 * sc), (ox + 175 * sc, oy), max(2.0, 8 * sc), (255, 255, 255, 255))
             # Fallen cup on table
@@ -4047,7 +4052,7 @@ class FastStageRenderer:
             bin_poly = [(ox - 48 * sc, oy - 128 * sc), (ox - 36 * sc, oy), (ox + 36 * sc, oy), (ox + 48 * sc, oy - 128 * sc)]
             dr.polygon(bin_poly, fill=(24, 24, 24, 255))
             _draw_thick_round_polyline(dr, bin_poly + [bin_poly[0]], max(2.0, 5 * sc), (255, 255, 255, 255))
-            _draw_thick_round_segment(dr, (ox - 54 * sc, oy - 128 * sc), (ox + 54 * sc, oy - 128 * sc), max(2.0, 6 * sc), (*ACCENT_RGB, 255))
+            _draw_thick_round_segment(dr, (ox - 54 * sc, oy - 128 * sc), (ox + 54 * sc, oy - 128 * sc), max(2.0, 6 * sc), (*accent_rgb, 255))
             _draw_thick_round_segment(dr, (ox - 16 * sc, oy - 104 * sc), (ox - 12 * sc, oy - 18 * sc), max(1.5, 3 * sc), (255, 255, 255, 115))
             _draw_thick_round_segment(dr, (ox + 16 * sc, oy - 104 * sc), (ox + 12 * sc, oy - 18 * sc), max(1.5, 3 * sc), (255, 255, 255, 115))
 
@@ -4072,7 +4077,7 @@ class FastStageRenderer:
                     bounce = (t_fly - 0.7) / 0.3
                     fy_p = -14.0 - math.sin(bounce * math.pi) * 26.0
                 draw_crumpled(fx_p, fy_p, lf * 0.28, 16.0)
-                _draw_thick_round_segment(dr, (ox + (fx_p - 34) * sc, oy + (fy_p - 13) * sc), (ox + (fx_p - 16) * sc, oy + (fy_p - 6) * sc), max(1.5, 3 * sc), (*ACCENT_RGB, 255))
+                _draw_thick_round_segment(dr, (ox + (fx_p - 34) * sc, oy + (fy_p - 13) * sc), (ox + (fx_p - 16) * sc, oy + (fy_p - 6) * sc), max(1.5, 3 * sc), (*accent_rgb, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "phone_glow":
             bw = max(64, int(round(120 * sc)))
@@ -4083,18 +4088,18 @@ class FastStageRenderer:
             oy = bh - 24.0 * sc
             dr.polygon(
                 [(ox - 6 * sc, oy - 8 * sc), (ox - 42 * sc, oy - 92 * sc), (ox + 36 * sc, oy - 92 * sc), (ox + 8 * sc, oy - 8 * sc)],
-                fill=(*ACCENT_RGB, 64),
+                fill=(*accent_rgb, 64),
             )
             dr.rounded_rectangle(
                 (ox - 7 * sc, oy - 20 * sc, ox + 7 * sc, oy + 4 * sc),
                 radius=max(1, int(round(3 * sc))),
                 fill=(255, 255, 255, 255),
-                outline=(*ACCENT_RGB, 255),
+                outline=(*accent_rgb, 255),
                 width=max(1, int(round(3 * sc))),
             )
             dy_p = (lf * 0.9) % 24.0
             dr_p = 3.2 * sc
-            dr.ellipse((ox - dr_p, oy - (34 + dy_p) * sc - dr_p, ox + dr_p, oy - (34 + dy_p) * sc + dr_p), fill=(*ACCENT_RGB, 255))
+            dr.ellipse((ox - dr_p, oy - (34 + dy_p) * sc - dr_p, ox + dr_p, oy - (34 + dy_p) * sc + dr_p), fill=(*accent_rgb, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "puppet_strings":
             tx = float(scenic.get("targetX") or (px + 280.0))
@@ -4112,7 +4117,7 @@ class FastStageRenderer:
                     t0, t1 = seg / 8.0, (seg + 0.65) / 8.0
                     p0 = (hpt[0] + (tpt[0] - hpt[0]) * t0, hpt[1] + (tpt[1] - hpt[1]) * t0)
                     p1 = (hpt[0] + (tpt[0] - hpt[0]) * t1, hpt[1] + (tpt[1] - hpt[1]) * t1)
-                    _draw_thick_round_segment(dr, p0, p1, 3.5, (*ACCENT_RGB, 240))
+                    _draw_thick_round_segment(dr, p0, p1, 3.5, (*accent_rgb, 240))
             _draw_thick_round_segment(dr, (hand_pts[0][0] - 10.0, hand_pts[0][1]), (hand_pts[1][0] + 10.0, hand_pts[1][1]), 6.0, (255, 255, 255, 255))
             self._alpha_paste_np(canvas_u8, ov, 0, 0)
         elif kind == "pedestal":
@@ -4129,12 +4134,12 @@ class FastStageRenderer:
                 outline=(255, 255, 255, 255),
                 width=max(2, int(round(5 * sc))),
             )
-            dr.rectangle((ox - 95 * sc, oy - 96 * sc, ox + 95 * sc, oy - 82 * sc), fill=(*ACCENT_RGB, 255))
+            dr.rectangle((ox - 95 * sc, oy - 96 * sc, ox + 95 * sc, oy - 82 * sc), fill=(*accent_rgb, 255))
             font_num = self._get_font(max(20, int(round(42 * sc))))
             try:
-                dr.text((ox, oy - 42 * sc), "#1", font=font_num, fill=(*ACCENT_RGB, 255), anchor="mm")
+                dr.text((ox, oy - 42 * sc), "#1", font=font_num, fill=(*accent_rgb, 255), anchor="mm")
             except ValueError:
-                dr.text((ox - 24 * sc, oy - 62 * sc), "#1", font=font_num, fill=(*ACCENT_RGB, 255))
+                dr.text((ox - 24 * sc, oy - 62 * sc), "#1", font=font_num, fill=(*accent_rgb, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
         elif kind == "gossip_arcs":
             tx = float(scenic.get("targetX") or (px + 220.0))
@@ -4146,7 +4151,7 @@ class FastStageRenderer:
                 p = ((lf * 0.04) + i / float(count)) % 1.0
                 r = (24.0 + p * min(220.0, abs(dx_g) * 0.9)) * sc
                 alpha_v = int(round((1.0 - p) * 215))
-                col_g = (*ACCENT_RGB, alpha_v) if i % 2 == 0 else (255, 255, 255, alpha_v)
+                col_g = (*accent_rgb, alpha_v) if i % 2 == 0 else (255, 255, 255, alpha_v)
                 a0, a1 = (-0.55, 0.55) if facing > 0 else (math.pi - 0.55, math.pi + 0.55)
                 arc_pts = [(px + math.cos(a0 + (a1 - a0) * (s / 12.0)) * r, py + math.sin(a0 + (a1 - a0) * (s / 12.0)) * r) for s in range(13)]
                 for s_i in range(0, len(arc_pts) - 1, 2):
@@ -4159,7 +4164,7 @@ class FastStageRenderer:
             dr = ImageDraw.Draw(ov)
             ox, oy = bw / 2.0, bh / 2.0
             r_clk = 96.0 * sc
-            dr.ellipse((ox - r_clk, oy - r_clk, ox + r_clk, oy + r_clk), fill=(7, 8, 12, 255), outline=(*ACCENT_RGB, 255), width=max(3, int(round(10 * sc))))
+            dr.ellipse((ox - r_clk, oy - r_clk, ox + r_clk, oy + r_clk), fill=(7, 8, 12, 255), outline=(*accent_rgb, 255), width=max(3, int(round(10 * sc))))
             for i in range(12):
                 ang = (i * math.pi) / 6.0
                 _draw_thick_round_segment(
@@ -4172,12 +4177,12 @@ class FastStageRenderer:
             min_ang = lf * 0.14 - math.pi / 2.0
             hr_ang = lf * 0.025 - math.pi / 2.0
             _draw_thick_round_segment(dr, (ox, oy), (ox + math.cos(hr_ang) * 44 * sc, oy + math.sin(hr_ang) * 44 * sc), max(2.0, 7 * sc), (255, 255, 255, 255))
-            _draw_thick_round_segment(dr, (ox, oy), (ox + math.cos(min_ang) * 68 * sc, oy + math.sin(min_ang) * 68 * sc), max(2.0, 5 * sc), (*ACCENT_RGB, 255))
+            _draw_thick_round_segment(dr, (ox, oy), (ox + math.cos(min_ang) * 68 * sc, oy + math.sin(min_ang) * 68 * sc), max(2.0, 5 * sc), (*accent_rgb, 255))
             c_r = 8.0 * sc
-            dr.ellipse((ox - c_r, oy - c_r, ox + c_r, oy + c_r), fill=(*ACCENT_RGB, 255))
+            dr.ellipse((ox - c_r, oy - c_r, ox + c_r, oy + c_r), fill=(*accent_rgb, 255))
             self._alpha_paste_np(canvas_u8, ov, int(round(px - ox)), int(round(py - oy)))
 
-    def _draw_room_setting_onto(self, canvas_u8: Any, room_setting: str, contrast_tone: str) -> None:
+    def _draw_room_setting_onto(self, canvas_u8: Any, room_setting: str, contrast_tone: str, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         if room_setting != "conversation_room":
             return
         from PIL import Image, ImageDraw
@@ -4185,7 +4190,7 @@ class FastStageRenderer:
         dr = ImageDraw.Draw(ov)
         fy = int(self.floor_y)
         dr.rectangle((-int(self.width * 0.5), fy, int(self.width * 1.5), int(self.height * 1.5)), fill=(255, 255, 255, 18))
-        base_col = (255, 255, 255, 82) if contrast_tone == "wrong" else ((*ACCENT_RGB, 105) if contrast_tone == "right" else (255, 255, 255, 56))
+        base_col = (255, 255, 255, 82) if contrast_tone == "wrong" else ((*accent_rgb, 105) if contrast_tone == "right" else (255, 255, 255, 56))
         dr.line((-int(self.width * 0.5), fy, int(self.width * 1.5), fy), fill=base_col, width=3)
         wall_top = fy - (700 if self.is_vertical else 480)
         pad_x = int(self.width * 0.07)
@@ -4195,13 +4200,13 @@ class FastStageRenderer:
         win_h = 210 if self.is_vertical else 170
         wx = int(self.width * 0.5 - win_w / 2)
         wy = fy - (590 if self.is_vertical else 400)
-        wfill = (0, 0, 0, 115) if contrast_tone == "wrong" else ((*ACCENT_RGB, 30) if contrast_tone == "right" else (255, 255, 255, 15))
+        wfill = (0, 0, 0, 115) if contrast_tone == "wrong" else ((*accent_rgb, 30) if contrast_tone == "right" else (255, 255, 255, 15))
         dr.rounded_rectangle((wx, wy, wx + win_w, wy + win_h), radius=6, fill=wfill, outline=(255, 255, 255, 45), width=3)
         dr.line((wx + win_w // 2, wy, wx + win_w // 2, wy + win_h), fill=(255, 255, 255, 45), width=3)
         dr.line((wx, wy + win_h // 2, wx + win_w, wy + win_h // 2), fill=(255, 255, 255, 45), width=3)
         self._alpha_paste_np(canvas_u8, ov, 0, 0)
 
-    def _draw_barrier_wall_onto(self, canvas_u8: Any, barrier: str, progress: float, local_frame: int) -> None:
+    def _draw_barrier_wall_onto(self, canvas_u8: Any, barrier: str, progress: float, local_frame: int, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         if barrier == "none":
             return
         from PIL import Image, ImageDraw
@@ -4259,10 +4264,10 @@ class FastStageRenderer:
                 (cx + jitter - 16, fy - full_h + cd * 0.78),
                 (cx + jitter + 6, fy - full_h + cd),
             ]
-            dr.line(pts, fill=(*ACCENT_RGB, 255), width=5)
+            dr.line(pts, fill=(*accent_rgb, 255), width=5)
         self._alpha_paste_np(canvas_u8, ov, 0, 0)
 
-    def _draw_contrast_badge_onto(self, canvas_u8: Any, contrast_tone: str) -> None:
+    def _draw_contrast_badge_onto(self, canvas_u8: Any, contrast_tone: str, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         if contrast_tone == "none":
             return
         from PIL import Image, ImageDraw
@@ -4272,8 +4277,8 @@ class FastStageRenderer:
         cx = self.width - (82 if self.is_vertical else 68)
         cy = 148 if self.is_vertical else 88
         is_right = contrast_tone == "right"
-        fill_col = (*ACCENT_RGB, 255) if is_right else (7, 8, 12, 240)
-        outline_col = (*ACCENT_RGB, 255) if is_right else (255, 255, 255, 255)
+        fill_col = (*accent_rgb, 255) if is_right else (7, 8, 12, 240)
+        outline_col = (*accent_rgb, 255) if is_right else (255, 255, 255, 255)
         stroke_col = (7, 8, 12, 255) if is_right else (255, 255, 255, 255)
         dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill_col, outline=outline_col, width=5)
         if contrast_tone == "wrong":
@@ -4297,7 +4302,16 @@ class FastStageRenderer:
         beat_dur_frames = max(1, (beat_item["end_frame"] - beat_item["start_frame"])) if beat_item else 60
         sc = beat.get("sectionCard")
         if isinstance(sc, dict) and str(sc.get("title") or "").strip():
-            return self._render_section_card_rgb_bytes(sc, local_frame, beat_dur_frames)
+            timeline_is_devil = any(
+                sanitize_lighting(it["beat"].get("lighting")) == "horror"
+                or any(
+                    str(f.get("accessory") or "") == "devil"
+                    or sanitize_pose(f.get("pose")) in ("devil_scare", "devil_taunt", "devil_threat")
+                    for f in (it["beat"].get("figures") or [])
+                )
+                for it in self.items
+            )
+            return self._render_section_card_rgb_bytes(sc, local_frame, beat_dur_frames, accent_rgb=DEVIL_PURPLE_RGB if timeline_is_devil else ACCENT_RGB)
         raw_figs = list(beat.get("figures") or [])
         if len(raw_figs) == 1:
             f0 = dict(raw_figs[0])
@@ -4585,6 +4599,12 @@ class FastStageRenderer:
             })
 
         lighting = sanitize_lighting(beat.get("lighting"))
+        is_devil_scene = lighting == "horror" or any(
+            str(f.get("accessory") or "") == "devil"
+            or sanitize_pose(f.get("pose")) in ("devil_scare", "devil_taunt", "devil_threat")
+            for f in figs
+        )
+        accent_rgb = DEVIL_PURPLE_RGB if is_devil_scene else ACCENT_RGB
         room_setting = str(beat.get("roomSetting") or "none")
         contrast_tone = str(beat.get("contrastTone") or "none")
         barrier = str(beat.get("barrier") or "none")
@@ -4602,9 +4622,9 @@ class FastStageRenderer:
         )
         frame_u8 = self.bg_u8.copy()
 
-        self._draw_room_setting_onto(frame_u8, room_setting, contrast_tone)
+        self._draw_room_setting_onto(frame_u8, room_setting, contrast_tone, accent_rgb=accent_rgb)
         if lighting != "default":
-            self._draw_lighting_onto(frame_u8, lighting, local_frame, [fp["x"] for fp in fig_positions])
+            self._draw_lighting_onto(frame_u8, lighting, local_frame, [fp["x"] for fp in fig_positions], accent_rgb=accent_rgb)
 
         if is_table_group_scene and camera != "overhead":
             self._draw_scenic_prop_onto(frame_u8, {
@@ -4614,7 +4634,7 @@ class FastStageRenderer:
                 "scale": 1.18 if self.is_vertical else 1.08,
                 "progress": 1.0,
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif (requested_scenic == "trash_bin" or has_litter_trash) and camera != "overhead":
             thrower = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "litter_trash"), fig_positions[0] if fig_positions else None)
             self._draw_scenic_prop_onto(frame_u8, {
@@ -4626,7 +4646,7 @@ class FastStageRenderer:
                 "localFrame": local_frame,
                 "targetX": (thrower["x"] + thrower["facing"] * 95 * thrower["scale"]) if thrower else self.width * 0.36,
                 "targetY": (thrower["y"] - 165 * thrower["scale"]) if thrower else self.floor_y - 260,
-            })
+            }, accent_rgb=accent_rgb)
         elif (requested_scenic == "puppet_strings" or has_pull_strings) and camera != "overhead":
             puppeteer = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "pull_strings"), fig_positions[0] if fig_positions else None)
             puppet = next((fp for fp in fig_positions if fp is not puppeteer), None)
@@ -4640,7 +4660,7 @@ class FastStageRenderer:
                 "localFrame": local_frame,
                 "targetX": puppet["x"] if puppet else self.width * 0.72,
                 "targetY": (puppet["y"] - 210 * puppet["scale"]) if puppet else self.floor_y - 300,
-            })
+            }, accent_rgb=accent_rgb)
         elif (requested_scenic == "phone_glow" or has_scroll_phone) and camera != "overhead":
             scroller = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "scroll_phone"), fig_positions[0] if fig_positions else None)
             self._draw_scenic_prop_onto(frame_u8, {
@@ -4651,7 +4671,7 @@ class FastStageRenderer:
                 "facing": scroller["facing"] if scroller else 1,
                 "progress": 1.0,
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif is_pedestal_scene and camera != "overhead":
             bragger = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "brag_tall"), fig_positions[0] if fig_positions else None)
             self._draw_scenic_prop_onto(frame_u8, {
@@ -4661,7 +4681,7 @@ class FastStageRenderer:
                 "scale": 1.18 if self.is_vertical else 1.0,
                 "progress": 1.0,
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif (requested_scenic == "gossip_arcs" or has_gossip_whisper) and camera != "overhead":
             gossiper = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "gossip_whisper"), fig_positions[0] if fig_positions else None)
             target = next((fp for fp in fig_positions if fp is not gossiper), None)
@@ -4675,7 +4695,7 @@ class FastStageRenderer:
                 "localFrame": local_frame,
                 "targetX": target["x"] if target else self.width * 0.72,
                 "targetY": (target["y"] - 245 * target["scale"]) if target else self.floor_y - 380,
-            })
+            }, accent_rgb=accent_rgb)
         elif requested_scenic == "clock_giant" and camera != "overhead":
             self._draw_scenic_prop_onto(frame_u8, {
                 "kind": "clock_giant",
@@ -4684,7 +4704,7 @@ class FastStageRenderer:
                 "scale": 1.25 if self.is_vertical else 1.05,
                 "progress": 1.0,
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif has_door_slam:
             self._draw_scenic_prop_onto(frame_u8, {
                 "kind": "door_closed",
@@ -4693,7 +4713,7 @@ class FastStageRenderer:
                 "scale": 1.55 if self.is_vertical else 1.25,
                 "progress": _ease_out_cubic(min(1.0, local_frame / 16.0)),
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif has_open_door:
             self._draw_scenic_prop_onto(frame_u8, {
                 "kind": "door_open",
@@ -4702,7 +4722,7 @@ class FastStageRenderer:
                 "scale": 1.55 if self.is_vertical else 1.25,
                 "progress": _ease_out_cubic(min(1.0, local_frame / 22.0)),
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif has_climb_stairs:
             self._draw_scenic_prop_onto(frame_u8, {
                 "kind": "stairs",
@@ -4711,7 +4731,7 @@ class FastStageRenderer:
                 "scale": 1.10 if self.is_vertical else 0.96,
                 "progress": 1.0,
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
         elif has_sit_think:
             sitter = next((fp for fp in fig_positions if sanitize_pose(fp["fig"].get("pose")) == "sit_think"), fig_positions[0] if fig_positions else None)
             self._draw_scenic_prop_onto(frame_u8, {
@@ -4721,9 +4741,9 @@ class FastStageRenderer:
                 "scale": 1.50 if self.is_vertical else 1.25,
                 "progress": 1.0,
                 "localFrame": local_frame,
-            })
+            }, accent_rgb=accent_rgb)
 
-        self._draw_arrow_onto(frame_u8, beat, fig_positions, local_frame)
+        self._draw_arrow_onto(frame_u8, beat, fig_positions, local_frame, accent_rgb=accent_rgb)
 
         speaking_bubbles = [b for b in active_bubbles if b.get("style") not in ("check", "thought")]
         thinking_bubbles = [b for b in active_bubbles if b.get("style") == "thought"]
@@ -4767,8 +4787,10 @@ class FastStageRenderer:
             slide_off = 0.0 if no_slide else (1.0 - slide_p) * (56.0 if self.is_vertical else 84.0) * sdir
             fig_for_sprite = dict(fig)
             is_devil_pose = pose in ("devil_scare", "devil_taunt", "devil_threat")
-            if not fig_for_sprite.get("accessory") and who_id == "a" and (lighting == "horror" or is_devil_pose):
+            if who_id == "a" and is_devil_scene:
                 fig_for_sprite["accessory"] = "devil"
+            elif who_id == "b" and fig_for_sprite.get("accessory") == "devil":
+                fig_for_sprite["accessory"] = "plain"
             if not fig_for_sprite.get("gender") and beat_girl_ctx:
                 fig_for_sprite["gender"] = "girl" if who_id == "b" else "boy"
             explicit_fx = sanitize_figure_fx(fig.get("fx"))
@@ -4804,13 +4826,14 @@ class FastStageRenderer:
                 eyes_closed=bool(geo.get("eyesClosed")),
                 camera=camera,
                 geo_override=geo,
+                accent_rgb=accent_rgb,
             )
             left = int(round(fp["x"] + slide_off)) - ax
             top = int(round(fp["y"])) - ay
             self._alpha_paste_np(frame_u8, sprite, left, top)
 
         if barrier != "none" and camera != "close_up_eyes":
-            self._draw_barrier_wall_onto(frame_u8, barrier, barrier_progress, local_frame)
+            self._draw_barrier_wall_onto(frame_u8, barrier, barrier_progress, local_frame, accent_rgb=accent_rgb)
 
         if is_kiss_pair and local_frame > 20:
             t_k = min(1.0, (local_frame - 20) / 14.0)
@@ -4822,6 +4845,7 @@ class FastStageRenderer:
                 (765.0 if self.is_vertical else 378.0) - t_k * 24.0 + bob,
                 (0.85 if self.is_vertical else 0.90) * (0.75 + 0.25 * _ease_out_cubic(t_k)),
                 _ease_out_cubic(t_k),
+                accent_rgb=accent_rgb,
             )
         elif is_punch_pair and punch_impact > 0.08:
             attacker_left = figs[0].get("pose") in ("punch", "walk_and_punch")
@@ -4834,6 +4858,7 @@ class FastStageRenderer:
                 impact_y,
                 (1.18 if self.is_vertical else 1.22) * (0.55 + (1.0 - punch_impact) * 0.95),
                 punch_impact * 0.95,
+                accent_rgb=accent_rgb,
             )
         elif has_door_slam and door_slam_impact > 0.08:
             self._draw_interaction_effect_onto(
@@ -4843,6 +4868,7 @@ class FastStageRenderer:
                 1040.0 if self.is_vertical else 600.0,
                 (1.0 if self.is_vertical else 1.08) * (0.65 + (1.0 - door_slam_impact) * 0.80),
                 door_slam_impact * 0.85,
+                accent_rgb=accent_rgb,
             )
 
         if active_bubbles and camera != "close_up_eyes":
@@ -4852,15 +4878,15 @@ class FastStageRenderer:
                 sp_first = fp_by_who.get(active_bubbles[0]["who"]) or fig_positions[0]
                 flank_x = min(self.width - 135.0, self.width * 0.84) if sp_first["x"] < self.width * 0.5 else max(135.0, self.width * 0.16)
                 flank_y = (715.0 if self.is_vertical else 355.0) + math.sin(local_frame * 0.11) * 6.0
-                f_sprite = self._get_prop_sprite(flank_prop, (1.16 if self.is_vertical else 1.00))
+                f_sprite = self._get_prop_sprite(flank_prop, (1.16 if self.is_vertical else 1.00), accent_rgb=accent_rgb)
                 fsw, fsh = f_sprite.size
                 self._alpha_paste_np(frame_u8, f_sprite, int(round(flank_x - fsw / 2.0)), int(round(flank_y - fsh / 2.0)))
             for b_i, b_obj in enumerate(active_bubbles):
                 sp_fp = fp_by_who.get(b_obj["who"]) or (fig_positions[0] if fig_positions else None)
                 if sp_fp is not None:
-                    self._draw_speech_bubble_onto(frame_u8, b_obj, sp_fp, local_frame, is_first_beat=is_first_beat, slot_index=b_i, camera=camera)
+                    self._draw_speech_bubble_onto(frame_u8, b_obj, sp_fp, local_frame, is_first_beat=is_first_beat, slot_index=b_i, camera=camera, accent_rgb=accent_rgb)
         elif camera != "close_up_eyes":
-            self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame, is_first_beat=is_first_beat)
+            self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb)
 
         if camera_zoom > 1.002 or abs(shake_x) > 0.5 or abs(shake_y) > 0.5:
             eff_zoom = max(1.0, camera_zoom)
@@ -4908,16 +4934,16 @@ class FastStageRenderer:
 
         # Draw headline in screen-space so dramatic zooms never clip it
         if not silent_mode:
-            self._draw_title_onto(frame_u8, beat, local_frame, is_first_beat=is_first_beat)
-        self._draw_contrast_badge_onto(frame_u8, contrast_tone)
-        self._draw_negation_cross_onto(frame_u8, frame_idx / float(FPS))
+            self._draw_title_onto(frame_u8, beat, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb)
+        self._draw_contrast_badge_onto(frame_u8, contrast_tone, accent_rgb=accent_rgb)
+        self._draw_negation_cross_onto(frame_u8, frame_idx / float(FPS), accent_rgb=accent_rgb)
 
         vig_mask = self.horror_vig_fp if lighting == "horror" else self.vig_fp
         out_i16 = ((frame_u8.astype(np.uint16) * vig_mask) >> 8).astype(np.int16) + self.grain_i16
         out_u8 = np.clip(out_i16, 0, 255).astype(np.uint8)
         return out_u8.tobytes()
 
-    def _render_section_card_rgb_bytes(self, card: Dict[str, Any], local_frame: int, total_frames: int) -> bytes:
+    def _render_section_card_rgb_bytes(self, card: Dict[str, Any], local_frame: int, total_frames: int, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> bytes:
         import numpy as np
         from PIL import Image, ImageDraw
 
@@ -4984,7 +5010,7 @@ class FastStageRenderer:
             rr = int(glow_r * frac)
             ga = int(round(46 * (1.0 - frac * 0.72) * opacity))
             if ga > 0:
-                dr.ellipse((self.width // 2 - rr, glow_cy - rr, self.width // 2 + rr, glow_cy + rr), fill=(244, 227, 74, ga))
+                dr.ellipse((self.width // 2 - rr, glow_cy - rr, self.width // 2 + rr, glow_cy + rr), fill=(*accent_rgb, ga))
 
         if num_str:
             num_px = max(32, int(round((320 if self.is_vertical else 270) * num_scale)))
@@ -4994,7 +5020,7 @@ class FastStageRenderer:
                 (self.width // 2, num_y),
                 num_str,
                 font=num_font,
-                fill=(244, 227, 74, int(round(255 * opacity))),
+                fill=(*accent_rgb, int(round(255 * opacity))),
                 anchor="mm",
             )
             bar_w = int(round((210 if self.is_vertical else 220) * line_t))
@@ -5003,7 +5029,7 @@ class FastStageRenderer:
                 dr.rounded_rectangle(
                     (self.width // 2 - bar_w // 2, bar_y - 4, self.width // 2 + bar_w // 2, bar_y + 4),
                     radius=4,
-                    fill=(244, 227, 74, int(round(255 * opacity))),
+                    fill=(*accent_rgb, int(round(255 * opacity))),
                 )
             t_px = (58 if len(title_lines) >= 3 else 66 if len(title_lines) == 2 else 74) if self.is_vertical else (62 if len(title_lines) >= 2 else 74)
             t_font = self._get_font(t_px)
@@ -5028,7 +5054,7 @@ class FastStageRenderer:
                     dr.rounded_rectangle(
                         (self.width // 2 - bar_w // 2, by - 3, self.width // 2 + bar_w // 2, by + 3),
                         radius=3,
-                        fill=(244, 227, 74, int(round(255 * opacity))),
+                        fill=(*accent_rgb, int(round(255 * opacity))),
                     )
             for i, ln in enumerate(title_lines):
                 y_off = int(round((i - (len(title_lines) - 1) / 2.0) * t_lh + title_off_y * 0.6))
@@ -5036,13 +5062,13 @@ class FastStageRenderer:
                     (self.width // 2, center_y + y_off),
                     ln,
                     font=t_font,
-                    fill=(244, 227, 74, int(round(255 * title_op))),
+                    fill=(*accent_rgb, int(round(255 * title_op))),
                     anchor="mm",
                 )
 
         return np.asarray(img, dtype=np.uint8).tobytes()
 
-    def _draw_negation_cross_onto(self, frame_u8: Any, current_sec: float) -> None:
+    def _draw_negation_cross_onto(self, frame_u8: Any, current_sec: float, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
         state = evaluate_negation_cross_state(self.negation_cues, current_sec)
         if not state["visible"]:
             return
@@ -5079,10 +5105,10 @@ class FastStageRenderer:
                 r = bg_w * 0.5
                 dr.ellipse((px - r, py - r, px + r, py + r), fill=(0, 0, 0, alpha))
             # Opvallend geel kruis
-            dr.line([(ax1, ay1), (tx, ty)], fill=(244, 227, 74, alpha), width=fg_w, joint="curve")
+            dr.line([(ax1, ay1), (tx, ty)], fill=(*accent_rgb, alpha), width=fg_w, joint="curve")
             for px, py in ((ax1, ay1), (tx, ty)):
                 r = fg_w * 0.5
-                dr.ellipse((px - r, py - r, px + r, py + r), fill=(244, 227, 74, alpha))
+                dr.ellipse((px - r, py - r, px + r, py + r), fill=(*accent_rgb, alpha))
 
         _arm(mid - half, mid - half, mid + half, mid + half, state["stroke1"])
         _arm(mid + half, mid - half, mid - half, mid + half, state["stroke2"])
@@ -5114,7 +5140,7 @@ def render_chunk_pillow_mp4(
     ffmpeg_cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-framerate", str(FPS), "-i", "-",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-g", str(FPS), "-bf", "0", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-g", str(FPS), "-bf", "0", "-pix_fmt", "yuv420p",
         str(out_mp4),
     ]
     ff_proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

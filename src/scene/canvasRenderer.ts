@@ -701,7 +701,7 @@ export function drawCanvasProp(
       ctx.bezierCurveTo(-14, -37, 16, -37, 16, -19);
       ctx.bezierCurveTo(16, -7, 0, -3, 0, 9);
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(0, 24, 4.2, 0, Math.PI * 2);
       ctx.fill();
@@ -713,7 +713,7 @@ export function drawCanvasProp(
       ctx.moveTo(0, -31);
       ctx.lineTo(0, 8);
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(0, 23, 4.5, 0, Math.PI * 2);
       ctx.fill();
@@ -727,7 +727,7 @@ export function drawCanvasProp(
       break;
     }
     case 'heart': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.10)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.10);
       ctx.beginPath();
       ctx.moveTo(0, 25);
       ctx.bezierCurveTo(-26, 7, -36, -15, -20, -27);
@@ -750,7 +750,7 @@ export function drawCanvasProp(
       ctx.beginPath();
       ctx.arc(0, 0, 11, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(0, 0, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -786,7 +786,7 @@ export function drawCanvasProp(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       for (const dx of [-13, 0, 13]) {
         ctx.beginPath();
         ctx.arc(dx, -2, 3.2, 0, Math.PI * 2);
@@ -834,7 +834,7 @@ export function drawCanvasProp(
       break;
     }
     case 'broken_heart': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.08)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.08);
       ctx.beginPath();
       ctx.moveTo(0, 26);
       ctx.bezierCurveTo(-26, 8, -36, -15, -20, -27);
@@ -881,7 +881,7 @@ export function drawCanvasProp(
       break;
     }
     case 'flame': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.12)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.12);
       ctx.beginPath();
       ctx.moveTo(0, 30);
       ctx.bezierCurveTo(-24, 28, -28, 4, -14, -10);
@@ -901,7 +901,7 @@ export function drawCanvasProp(
       break;
     }
     case 'crown': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.11)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.11);
       ctx.beginPath();
       ctx.moveTo(-28, 18);
       ctx.lineTo(-32, -16);
@@ -920,7 +920,7 @@ export function drawCanvasProp(
       break;
     }
     case 'lightning': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.14)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.14);
       ctx.beginPath();
       ctx.moveTo(6, -34);
       ctx.lineTo(-18, 4);
@@ -943,7 +943,7 @@ export function drawCanvasProp(
       drawRoundedRectPath(ctx, -24, -2, 48, 32, 8);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(0, 12, 4.4, 0, Math.PI * 2);
       ctx.fill();
@@ -962,7 +962,7 @@ export function drawCanvasProp(
       ctx.arc(0, 0, 18, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
       ctx.fill();
@@ -994,7 +994,7 @@ export function drawCanvasProp(
       break;
     }
     case 'warning': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.11)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.11);
       ctx.beginPath();
       ctx.moveTo(0, -30);
       ctx.lineTo(31, 24);
@@ -1007,14 +1007,14 @@ export function drawCanvasProp(
       ctx.moveTo(0, -10);
       ctx.lineTo(0, 8);
       ctx.stroke();
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(0, 16, 3.6, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
     case 'star': {
-      ctx.fillStyle = 'rgba(244, 227, 74, 0.13)';
+      ctx.fillStyle = hexToRgba(accentColor, 0.13);
       ctx.beginPath();
       for (let i = 0; i < 10; i++) {
         const ang = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -1893,9 +1893,11 @@ export function drawPictogramFigureToContext(
   const localFrame = opts.localFrame ?? 18;
   const geo = opts.geo ?? getPoseGeometry(opts.pose, localFrame);
   const isMain = opts.isMain ?? (opts.color === STAGE_ACCENT || opts.color === DEVIL_PURPLE);
-  const isDevil = opts.accessory === 'devil';
-  const secondaryColor = opts.secondaryColor ?? (isDevil ? DEVIL_PURPLE : '#FFFFFF');
-  const bodyColor = opts.color ?? (isDevil ? DEVIL_PURPLE : (isMain ? STAGE_ACCENT : secondaryColor));
+  const isDevilPose = opts.pose === 'devil_scare' || opts.pose === 'devil_taunt' || opts.pose === 'devil_threat';
+  const isDevil = isMain && (opts.accessory === 'devil' || isDevilPose || opts.color === DEVIL_PURPLE);
+  const secondaryColor = '#FFFFFF';
+  const defaultBodyColor = isMain ? (isDevil ? DEVIL_PURPLE : STAGE_ACCENT) : '#FFFFFF';
+  const bodyColor = opts.color ?? defaultBodyColor;
   const isGirl = opts.gender === 'girl';
   const isGirlBackView = isGirl && opts.pose === 'turn_away';
   const isGirlSideView = isGirl && !isGirlBackView && GIRL_SIDE_VIEW_POSES.has(opts.pose);
@@ -2081,7 +2083,7 @@ export function drawPictogramFigureToContext(
     }
   } else {
     // Clean floating head for devil (matching reference pictogram), smooth neck otherwise
-    if (opts.accessory !== 'devil') {
+    if (!isDevil) {
       figCtx.fillStyle = bodyColor;
       drawRoundedRectPath(figCtx, -9, -232, 18, 26, 9);
       figCtx.fill();
@@ -2093,7 +2095,7 @@ export function drawPictogramFigureToContext(
     figCtx.fill();
 
     // Devil S-curve tail flowing cleanly out of the lower left hip
-    if (opts.accessory === 'devil') {
+    if (isDevil) {
       drawDevilTail(figCtx, bodyColor, localFrame, opts.pose);
     }
 
@@ -2101,7 +2103,7 @@ export function drawPictogramFigureToContext(
     drawSmoothArm(figCtx, geo.rightArm, handInFront ? false : Boolean(geo.outlineRightArm), armWidth, bodyColor);
 
     // Devil pitchfork/trident gripped firmly in the right hand
-    if (opts.accessory === 'devil') {
+    if (isDevil) {
       const gx = geo.rightArm[4];
       const gy = geo.rightArm[5];
       drawDevilTrident(figCtx, bodyColor, gx, gy, opts.pose, localFrame);
@@ -2125,7 +2127,7 @@ export function drawPictogramFigureToContext(
   figCtx.rotate(isGirlBackView ? 0 : headRot);
   figCtx.translate(0, 254);
 
-  if (opts.accessory === 'devil') {
+  if (isDevil) {
     drawDevilHorns(figCtx, bodyColor);
   }
 
@@ -2237,16 +2239,17 @@ export function drawPictogramFigureToContext(
     ctx.fill();
   } else {
     ctx.globalAlpha = opacity * (isMain ? 0.16 : 0.10);
-    ctx.fillStyle = isMain ? STAGE_ACCENT : secondaryColor;
+    ctx.fillStyle = isMain ? (bodyColor === DEVIL_PURPLE ? DEVIL_PURPLE : STAGE_ACCENT) : '#FFFFFF';
     ctx.beginPath();
     ctx.ellipse(0, 2, 58, 8, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 
-  const secGlow = secondaryColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.42)' : hexToRgba(secondaryColor, 0.28);
-  ctx.shadowColor = opts.glowColor ?? (opts.accessory === 'devil' ? 'rgba(168, 85, 247, 0.56)' : isMain ? 'rgba(244, 227, 74, 0.42)' : secGlow);
-  ctx.shadowBlur = opts.glowBlur ?? (opts.accessory === 'devil' ? 26 : isMain ? 22 : 16);
+  const secGlow = 'rgba(255, 255, 255, 0.22)';
+  const defGlow = isMain ? (bodyColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.52)' : 'rgba(244, 227, 74, 0.42)') : secGlow;
+  ctx.shadowColor = opts.glowColor ?? defGlow;
+  ctx.shadowBlur = opts.glowBlur ?? (isMain ? (bodyColor === DEVIL_PURPLE ? 26 : 22) : 16);
   ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
   ctx.restore();
 }
@@ -2284,18 +2287,19 @@ function drawLightingLayer(
   floorY: number,
   localFrame: number,
   focusXs: number[],
+  accentColor: string = STAGE_ACCENT,
 ): void {
   if (lighting === 'default') {
     ctx.save();
     const cx = focusXs[0] ?? width * 0.5;
     const cy = floorY - (height > width ? 360 : 240);
     const soft = ctx.createRadialGradient(cx, cy, 40, cx, cy, width * 0.52);
-    soft.addColorStop(0, 'rgba(244, 227, 74, 0.08)');
+    soft.addColorStop(0, hexToRgba(accentColor, 0.08));
     soft.addColorStop(0.5, 'rgba(255, 255, 255, 0.03)');
     soft.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = soft;
     ctx.fillRect(0, 0, width, height);
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 10);
+    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 10);
     ctx.restore();
     return;
   }
@@ -2305,9 +2309,9 @@ function drawLightingLayer(
     const topW = width * 0.14;
     const botW = width * 0.42;
     const beam = ctx.createLinearGradient(cx, 0, cx, floorY + 20);
-    beam.addColorStop(0, 'rgba(244, 227, 74, 0.14)');
-    beam.addColorStop(0.65, 'rgba(244, 227, 74, 0.18)');
-    beam.addColorStop(1, 'rgba(244, 227, 74, 0.02)');
+    beam.addColorStop(0, hexToRgba(accentColor, 0.14));
+    beam.addColorStop(0.65, hexToRgba(accentColor, 0.18));
+    beam.addColorStop(1, hexToRgba(accentColor, 0.02));
     ctx.fillStyle = beam;
     ctx.beginPath();
     ctx.moveTo(cx - topW, 0);
@@ -2318,20 +2322,20 @@ function drawLightingLayer(
     ctx.fill();
 
     // Floor spotlight pool
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.18)';
+    ctx.fillStyle = hexToRgba(accentColor, 0.18);
     ctx.beginPath();
     ctx.ellipse(cx, floorY + 6, botW * 0.62, 18, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 12);
+    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 12);
   } else if (lighting === 'dual_spot') {
     const spots = focusXs.length >= 2 ? focusXs : [width * 0.28, width * 0.72];
     for (const cx of spots) {
       const topW = width * 0.09;
       const botW = width * 0.24;
       const beam = ctx.createLinearGradient(cx, 0, cx, floorY + 10);
-      beam.addColorStop(0, 'rgba(244, 227, 74, 0.10)');
-      beam.addColorStop(0.7, 'rgba(244, 227, 74, 0.13)');
-      beam.addColorStop(1, 'rgba(244, 227, 74, 0.01)');
+      beam.addColorStop(0, hexToRgba(accentColor, 0.10));
+      beam.addColorStop(0.7, hexToRgba(accentColor, 0.13));
+      beam.addColorStop(1, hexToRgba(accentColor, 0.01));
       ctx.fillStyle = beam;
       ctx.beginPath();
       ctx.moveTo(cx - topW, 0);
@@ -2341,64 +2345,64 @@ function drawLightingLayer(
       ctx.closePath();
       ctx.fill();
     }
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 10);
+    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 10);
   } else if (lighting === 'halo') {
     const cx = focusXs.length === 1 ? focusXs[0] : width * 0.5;
     const cy = floorY - (height > width ? 420 : 300);
     const rad = ctx.createRadialGradient(cx, cy, 40, cx, cy, width * 0.42);
-    rad.addColorStop(0, 'rgba(244, 227, 74, 0.24)');
-    rad.addColorStop(0.55, 'rgba(244, 227, 74, 0.08)');
+    rad.addColorStop(0, hexToRgba(accentColor, 0.24));
+    rad.addColorStop(0.55, hexToRgba(accentColor, 0.08));
     rad.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = rad;
     ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.26)';
+    ctx.strokeStyle = hexToRgba(accentColor, 0.26);
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(cx, cy, height > width ? 260 : 225, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([14, 18]);
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.14)';
+    ctx.strokeStyle = hexToRgba(accentColor, 0.14);
     ctx.beginPath();
     ctx.arc(cx, cy, height > width ? 320 : 275, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 14);
+    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 14);
   } else if (lighting === 'dramatic') {
     const rad = ctx.createLinearGradient(0, floorY - height * 0.45, 0, height);
     rad.addColorStop(0, 'rgba(7, 8, 12, 0)');
-    rad.addColorStop(0.75, 'rgba(244, 227, 74, 0.16)');
-    rad.addColorStop(1, 'rgba(244, 227, 74, 0.05)');
+    rad.addColorStop(0.75, hexToRgba(accentColor, 0.16));
+    rad.addColorStop(1, hexToRgba(accentColor, 0.05));
     ctx.fillStyle = rad;
     ctx.fillRect(0, 0, width, height);
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 10);
+    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 10);
   } else if (lighting === 'warm_glow') {
     const rad = ctx.createRadialGradient(width * 0.5, floorY - 260, 30, width * 0.5, floorY - 260, width * 0.55);
-    rad.addColorStop(0, 'rgba(244, 227, 74, 0.20)');
+    rad.addColorStop(0, hexToRgba(accentColor, 0.20));
     rad.addColorStop(0.55, 'rgba(255, 255, 255, 0.06)');
     rad.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = rad;
     ctx.fillRect(0, 0, width, height);
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 12);
+    drawAmbientMotes(ctx, width, height, localFrame, accentColor, 12);
   } else if (lighting === 'horror') {
     // Organic eerie horror flicker (slow harmonics, never rapid strobe) using purple instead of white
     const flicker = 0.84 + 0.16 * Math.sin(localFrame * 0.23) * mathCos(localFrame);
     const cx = focusXs[0] ?? width * 0.5;
     const cy = floorY - (height > width ? 420 : 280);
 
-    // Backlit purple + yellow eclipse halo looming behind the devil figure
+    // Backlit purple eclipse halo looming behind the devil figure
     const halo = ctx.createRadialGradient(cx, cy, 40, cx, cy, width * 0.48);
-    halo.addColorStop(0, `rgba(244, 227, 74, ${(0.20 * flicker).toFixed(3)})`);
-    halo.addColorStop(0.45, hexToRgba(DEVIL_PURPLE, 0.16 * flicker));
+    halo.addColorStop(0, hexToRgba(DEVIL_PURPLE, 0.24 * flicker));
+    halo.addColorStop(0.45, hexToRgba(DEVIL_PURPLE, 0.12 * flicker));
     halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = halo;
     ctx.fillRect(0, 0, width, height);
 
-    // Sharp eerie overhead purple-yellow horror beam cutting down through darkness
+    // Sharp eerie overhead purple horror beam cutting down through darkness
     const topW = width * 0.08;
     const botW = width * 0.34;
     const beam = ctx.createLinearGradient(cx, 0, cx, floorY + 20);
-    beam.addColorStop(0, hexToRgba(DEVIL_PURPLE, 0.18 * flicker));
-    beam.addColorStop(0.55, `rgba(244, 227, 74, ${(0.10 * flicker).toFixed(3)})`);
+    beam.addColorStop(0, hexToRgba(DEVIL_PURPLE, 0.22 * flicker));
+    beam.addColorStop(0.55, hexToRgba(DEVIL_PURPLE, 0.11 * flicker));
     beam.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = beam;
     ctx.beginPath();
@@ -2410,13 +2414,13 @@ function drawLightingLayer(
     ctx.fill();
 
     // Jagged dark eclipse ring + purple inner aura ring behind figure A
-    ctx.strokeStyle = `rgba(244, 227, 74, ${(0.24 * flicker).toFixed(3)})`;
+    ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.30 * flicker);
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(cx, cy, height > width ? 235 : 195, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.28 * flicker);
+    ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.20 * flicker);
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(cx, cy, height > width ? 270 : 225, 0, Math.PI * 2);
@@ -2428,15 +2432,15 @@ function drawLightingLayer(
       const fx = width * (0.18 + i * 0.22) + (i % 2 === 0 ? fogShift : -fogShift);
       const fy = floorY + 12 + (i % 2) * 18;
       const fg = ctx.createRadialGradient(fx, fy, 12, fx, fy, width * 0.26);
-      fg.addColorStop(0, hexToRgba(DEVIL_PURPLE, 0.16));
-      fg.addColorStop(0.6, 'rgba(244, 227, 74, 0.03)');
+      fg.addColorStop(0, hexToRgba(DEVIL_PURPLE, 0.18));
+      fg.addColorStop(0.6, hexToRgba(DEVIL_PURPLE, 0.05));
       fg.addColorStop(1, 'rgba(7, 8, 12, 0)');
       ctx.fillStyle = fg;
       ctx.fillRect(fx - width * 0.28, fy - 70, width * 0.56, 140);
     }
 
     // Creeping jagged ground crack / shadow shards radiating outward from devil
-    ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.26);
+    ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.32);
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(cx - 28, floorY + 2);
@@ -2452,7 +2456,7 @@ function drawLightingLayer(
     // Subtle vintage horror film vertical scratch lines in purple
     const s1 = ((localFrame * 173 + 91) % Math.max(1, width - 40)) + 20;
     if (localFrame % 7 < 3) {
-      ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.11);
+      ctx.strokeStyle = hexToRgba(DEVIL_PURPLE, 0.14);
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(s1, 0);
@@ -2460,8 +2464,7 @@ function drawLightingLayer(
       ctx.stroke();
     }
 
-    drawAmbientMotes(ctx, width, height, localFrame, STAGE_ACCENT, 12);
-    drawAmbientMotes(ctx, width, height, localFrame + 37, DEVIL_PURPLE, 10);
+    drawAmbientMotes(ctx, width, height, localFrame, DEVIL_PURPLE, 18);
   }
   ctx.restore();
 }
@@ -2474,11 +2477,12 @@ export function drawScenicProp(
   ctx: CanvasRenderingContext2D,
   prop: ComputedScenicProp,
   secondaryColor = '#FFFFFF',
+  accentColor: string = STAGE_ACCENT,
 ): void {
   ctx.save();
   ctx.translate(prop.x, prop.y);
   ctx.scale(prop.facing * prop.scale, prop.scale);
-  ctx.strokeStyle = STAGE_ACCENT;
+  ctx.strokeStyle = accentColor;
   ctx.lineWidth = 6;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -2496,15 +2500,15 @@ export function drawScenicProp(
     ctx.stroke();
 
     // Doorframe interior & architectural casing
-    ctx.fillStyle = isOpen ? 'rgba(244, 227, 74, 0.20)' : '#07080c';
+    ctx.fillStyle = isOpen ? (accentColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.20)' : 'rgba(244, 227, 74, 0.20)') : '#07080c';
     drawRoundedRectPath(ctx, -68, -346, 136, 346, 8);
     ctx.fill();
 
     if (isOpen) {
-      // Bright yellow light spill across the threshold so opening reads immediately
+      // Light spill across the threshold so opening reads immediately
       const spill = ctx.createLinearGradient(0, -10, 0, 56);
-      spill.addColorStop(0, 'rgba(244, 227, 74, 0.22)');
-      spill.addColorStop(1, 'rgba(244, 227, 74, 0)');
+      spill.addColorStop(0, accentColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.22)' : 'rgba(244, 227, 74, 0.22)');
+      spill.addColorStop(1, accentColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0)' : 'rgba(244, 227, 74, 0)');
       ctx.fillStyle = spill;
       ctx.beginPath();
       ctx.moveTo(-60, 0);
@@ -2516,7 +2520,7 @@ export function drawScenicProp(
     }
 
     // Outer casing highlight
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 6;
     drawRoundedRectPath(ctx, -68, -346, 136, 346, 8);
     ctx.stroke();
@@ -2558,7 +2562,7 @@ export function drawScenicProp(
       ctx.stroke();
 
       // Bright yellow handle
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.arc(hx + leafW * 0.78, -158 - skew * 0.2, 7.5, 0, Math.PI * 2);
       ctx.fill();
@@ -2591,14 +2595,14 @@ export function drawScenicProp(
       ctx.stroke();
 
       // Visible hinges on left edge & yellow lever handle on latch edge
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.fillRect(leafLeft - 3, -290, 7, 24);
       ctx.fillRect(leafLeft - 3, -95, 7, 24);
       const knobX = leafLeft + leafW - Math.max(14, leafW * 0.2);
       ctx.beginPath();
       ctx.arc(knobX, -162, 7.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.strokeStyle = accentColor;
       ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(knobX, -162);
@@ -2607,7 +2611,7 @@ export function drawScenicProp(
 
       // Slam motion swoosh & impact lines at the latch edge
       if (ajarFactor > 0.08) {
-        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.strokeStyle = accentColor;
         ctx.lineWidth = 4;
         ctx.setLineDash([10, 7]);
         ctx.beginPath();
@@ -2615,7 +2619,7 @@ export function drawScenicProp(
         ctx.stroke();
         ctx.setLineDash([]);
       } else {
-        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.strokeStyle = accentColor;
         ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.moveTo(74, -224);
@@ -2629,7 +2633,7 @@ export function drawScenicProp(
     }
   } else if (prop.kind === 'stairs') {
     ctx.fillStyle = '#181818';
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -2678,7 +2682,7 @@ export function drawScenicProp(
     drawRoundedRectPath(ctx, -70, -78, 140, 18, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-62, -74);
@@ -2741,7 +2745,7 @@ export function drawScenicProp(
       ctx.lineTo(1, -71);
       ctx.stroke();
       // Nervous sweat tick beside head
-      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.strokeStyle = accentColor;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(22, -98);
@@ -2759,7 +2763,7 @@ export function drawScenicProp(
     ctx.fill();
     ctx.stroke();
     // Subtle yellow top edge accent line
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-202, -108);
@@ -2803,7 +2807,7 @@ export function drawScenicProp(
     ctx.fill();
     ctx.stroke();
     // Yellow rim & vertical bin ribs
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(-54, -128);
@@ -2856,7 +2860,7 @@ export function drawScenicProp(
       }
       drawCrumpledPaper(x, y, lf * 0.28, 16);
       // Motion trail dashes
-      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.strokeStyle = accentColor;
       ctx.lineWidth = 3;
       ctx.setLineDash([8, 8]);
       ctx.beginPath();
@@ -2870,9 +2874,9 @@ export function drawScenicProp(
     const f = prop.facing || 1;
     // Soft upward light cone illuminating the bowed face
     const cone = ctx.createLinearGradient(0, -18, 0, -124);
-    cone.addColorStop(0, 'rgba(244, 227, 74, 0.34)');
-    cone.addColorStop(0.55, 'rgba(244, 227, 74, 0.12)');
-    cone.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    cone.addColorStop(0, hexToRgba(accentColor, 0.34));
+    cone.addColorStop(0.55, hexToRgba(accentColor, 0.12));
+    cone.addColorStop(1, hexToRgba(accentColor, 0));
     ctx.fillStyle = cone;
     ctx.beginPath();
     ctx.moveTo(-12, -18);
@@ -2894,7 +2898,7 @@ export function drawScenicProp(
     ctx.stroke();
     // Glowing inner screen
     ctx.fillStyle = '#181818';
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 2.0;
     drawRoundedRectPath(ctx, -12, -24, 24, 44, 3.5);
     ctx.fill();
@@ -2903,13 +2907,13 @@ export function drawScenicProp(
     ctx.fillStyle = secondaryColor;
     ctx.fillRect(-5, -27.5, 10, 2);
     const scrollOff = (lf * 0.6) % 14;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     drawRoundedRectPath(ctx, -8.5, -18 + scrollOff * 0.4, 17, 6, 1.5);
     ctx.fill();
     ctx.fillStyle = hexToRgba(secondaryColor, 0.72);
     ctx.fillRect(-8.5, -8 + scrollOff * 0.3, 13, 2.5);
     ctx.fillRect(-8.5, -3 + scrollOff * 0.3, 16, 2.5);
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     drawRoundedRectPath(ctx, -8.5, 4, 11, 5, 1.5);
     ctx.fill();
     // Side thumb silhouette gripping the bezel
@@ -2921,7 +2925,7 @@ export function drawScenicProp(
 
     // Subtle rising unread notification pulse above phone
     const dy = (lf * 0.85) % 26;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     ctx.globalAlpha = Math.max(0, 1 - dy / 26);
     ctx.beginPath();
     ctx.arc(f * 2, -40 - dy, 3.4, 0, Math.PI * 2);
@@ -2933,7 +2937,7 @@ export function drawScenicProp(
     const dx = (prop.targetX ?? prop.x + 280) - prop.x;
     const dy = (prop.targetY ?? prop.y + 180) - prop.y;
     const sway = Math.sin(lf * 0.24) * 10;
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 3.5;
     ctx.setLineDash([10, 6]);
     const handOffsets = [
@@ -2971,10 +2975,10 @@ export function drawScenicProp(
     ctx.fill();
     ctx.stroke();
     // Bold yellow top trim stripe
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     ctx.fillRect(-95, -96, 190, 14);
     // Bold "#1" emblem on front
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     ctx.font = '900 42px "Plus Jakarta Sans", "Liberation Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2988,7 +2992,7 @@ export function drawScenicProp(
       const p = ((lf * 0.04) + i / count) % 1;
       const r = 24 + p * Math.min(220, Math.abs(tx) * 0.9);
       ctx.globalAlpha = (1 - p) * 0.85;
-      ctx.strokeStyle = i % 2 === 0 ? STAGE_ACCENT : secondaryColor;
+      ctx.strokeStyle = i % 2 === 0 ? accentColor : secondaryColor;
       ctx.lineWidth = 5;
       ctx.setLineDash([10, 8]);
       ctx.beginPath();
@@ -3001,7 +3005,7 @@ export function drawScenicProp(
     // Towering ticking clock above procrastinating/anxious figure
     const lf = prop.localFrame ?? 0;
     ctx.fillStyle = '#07080c';
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 10;
     ctx.beginPath();
     ctx.arc(0, 0, 96, 0, Math.PI * 2);
@@ -3026,13 +3030,13 @@ export function drawScenicProp(
     ctx.moveTo(0, 0);
     ctx.lineTo(Math.cos(hrAng) * 44, Math.sin(hrAng) * 44);
     ctx.stroke();
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(Math.cos(minAng) * 68, Math.sin(minAng) * 68);
     ctx.stroke();
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     ctx.beginPath();
     ctx.arc(0, 0, 8, 0, Math.PI * 2);
     ctx.fill();
@@ -3046,13 +3050,13 @@ export function drawScenicProp(
     ctx.stroke();
 
     // Royal gold trim accents around the throne backrest
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 4;
     drawRoundedRectPath(ctx, -66, -300, 132, 290, 14);
     ctx.stroke();
 
     // High golden crown emblem carved at the very top of the throne
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     ctx.beginPath();
     ctx.moveTo(-24, -310);
     ctx.lineTo(-30, -342);
@@ -3074,11 +3078,11 @@ export function drawScenicProp(
     ctx.stroke();
   } else if (prop.kind === 'grand_doorway') {
     // Majestic open doorway for walking fast through doorways
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.22)';
+    ctx.fillStyle = hexToRgba(accentColor, 0.22);
     drawRoundedRectPath(ctx, -90, -370, 180, 370, 16);
     ctx.fill();
 
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 8;
     drawRoundedRectPath(ctx, -90, -370, 180, 370, 16);
     ctx.stroke();
@@ -3088,10 +3092,10 @@ export function drawScenicProp(
     drawRoundedRectPath(ctx, -78, -358, 156, 356, 10);
     ctx.stroke();
 
-    // Bright yellow light rays streaming through doorway
+    // Bright accent light rays streaming through doorway
     const ray = ctx.createLinearGradient(0, -20, 0, 80);
-    ray.addColorStop(0, 'rgba(244, 227, 74, 0.35)');
-    ray.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    ray.addColorStop(0, hexToRgba(accentColor, 0.35));
+    ray.addColorStop(1, hexToRgba(accentColor, 0));
     ctx.fillStyle = ray;
     ctx.beginPath();
     ctx.moveTo(-80, 0);
@@ -3116,10 +3120,12 @@ function drawOverheadFigure(
   isMain = true,
   gender: FigureGender = 'neutral',
   secondaryColor = '#FFFFFF',
+  primaryColor = STAGE_ACCENT,
 ): void {
   const breath = Math.sin(localFrame * 0.1) * 2.5;
-  const resolvedSecondary = secondaryColor === '#FFFFFF' && accessory === 'devil' ? DEVIL_PURPLE : secondaryColor;
-  const bodyColor = isMain ? STAGE_ACCENT : resolvedSecondary;
+  const isDevil = isMain && accessory === 'devil';
+  const resolvedPrimary = isDevil ? DEVIL_PURPLE : primaryColor;
+  const bodyColor = isMain ? resolvedPrimary : secondaryColor;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale * facing, scale);
@@ -3130,8 +3136,8 @@ function drawOverheadFigure(
   ctx.ellipse(0, 14, 72, 42, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle floor ring around figure: warm yellow for main, soft white or purple for others
-  ctx.strokeStyle = isMain ? 'rgba(244, 227, 74, 0.35)' : hexToRgba(resolvedSecondary, 0.24);
+  // Subtle floor ring around figure: warm yellow/purple for main, soft white for others
+  ctx.strokeStyle = isMain ? (bodyColor === DEVIL_PURPLE ? 'rgba(168, 85, 247, 0.45)' : 'rgba(244, 227, 74, 0.35)') : 'rgba(255, 255, 255, 0.22)';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.ellipse(0, 6, 98, 56, 0, 0, Math.PI * 2);
@@ -3195,7 +3201,7 @@ function drawOverheadFigure(
   }
 
   // Devil horns and tail visible from overhead perspective
-  if (accessory === 'devil') {
+  if (isDevil) {
     const sway = Math.sin(localFrame * 0.14) * 8;
     ctx.strokeStyle = bodyColor;
     ctx.lineWidth = 7;
@@ -3218,7 +3224,7 @@ function drawOverheadFigure(
   ctx.arc(0, -4, 34, 0, Math.PI * 2);
   ctx.fill();
 
-  if (accessory === 'devil') {
+  if (isDevil) {
     for (const side of [-1, 1] as const) {
       ctx.fillStyle = bodyColor;
       ctx.beginPath();
@@ -3247,11 +3253,12 @@ function drawRoomSetting(
   floorY: number,
   contrastTone: ContrastTone,
   secondaryColor = '#FFFFFF',
+  accentHex: string = STAGE_ACCENT,
 ): void {
   if (roomSetting === 'none') return;
   ctx.save();
 
-  const accentColor = contrastTone === 'right' ? 'rgba(244, 227, 74, 0.45)' : hexToRgba(secondaryColor, 0.25);
+  const accentColor = contrastTone === 'right' ? hexToRgba(accentHex, 0.45) : hexToRgba(secondaryColor, 0.25);
 
   if (roomSetting === 'office_desk') {
     const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.5);
@@ -3311,7 +3318,7 @@ function drawRoomSetting(
     const doorY = floorY - doorH;
 
     const beam = ctx.createRadialGradient(width * 0.5, floorY - doorH * 0.5, 20, width * 0.5, floorY, doorW * 1.6);
-    beam.addColorStop(0, 'rgba(244, 227, 74, 0.30)');
+    beam.addColorStop(0, hexToRgba(accentHex, 0.30));
     beam.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = beam;
     ctx.fillRect(doorX - 120, doorY, doorW + 240, doorH);
@@ -3330,18 +3337,18 @@ function drawRoomSetting(
     ctx.stroke();
   } else if (roomSetting === 'throne_room') {
     const floorGrad = ctx.createLinearGradient(0, floorY, 0, floorY + height * 0.5);
-    floorGrad.addColorStop(0, 'rgba(244, 227, 74, 0.12)');
+    floorGrad.addColorStop(0, hexToRgba(accentHex, 0.12));
     floorGrad.addColorStop(1, 'rgba(7, 8, 12, 0.95)');
     ctx.fillStyle = floorGrad;
     ctx.fillRect(-width * 0.5, floorY, width * 2, height);
 
-    ctx.fillStyle = 'rgba(244, 227, 74, 0.16)';
+    ctx.fillStyle = hexToRgba(accentHex, 0.16);
     ctx.fillRect(width * 0.32, floorY, width * 0.36, height * 0.4);
 
     const tX = width * 0.5;
     const tY = floorY - 260;
     ctx.fillStyle = hexToRgba(secondaryColor, 0.15);
-    ctx.strokeStyle = '#F4E34A';
+    ctx.strokeStyle = accentHex;
     ctx.lineWidth = 3;
     ctx.fillRect(tX - 80, tY, 160, 260);
     ctx.strokeRect(tX - 80, tY, 160, 260);
@@ -3372,7 +3379,7 @@ function drawRoomSetting(
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = '#F4E34A';
+    ctx.strokeStyle = accentHex;
     ctx.lineWidth = 3;
     ctx.setLineDash([20, 15]);
     ctx.beginPath();
@@ -3442,8 +3449,8 @@ function drawContrastWash(
     ctx.fillRect(0, 0, width, height);
   } else if (contrastTone === 'right') {
     const grad = ctx.createRadialGradient(width * 0.5, height * 0.54, width * 0.12, width * 0.5, height * 0.54, width * 0.82);
-    grad.addColorStop(0, 'rgba(244, 227, 74, 0.12)');
-    grad.addColorStop(0.6, 'rgba(244, 227, 74, 0.05)');
+    grad.addColorStop(0, hexToRgba(accentColor, 0.12));
+    grad.addColorStop(0.6, hexToRgba(accentColor, 0.05));
     grad.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
@@ -3457,14 +3464,15 @@ function drawContrastBadge(
   width: number,
   isVertical: boolean,
   secondaryColor = '#FFFFFF',
+  accentColor: string = STAGE_ACCENT,
 ): void {
   if (contrastTone === 'none') return;
   const r = isVertical ? 32 : 24;
   const cx = width - (isVertical ? 82 : 68);
   const cy = isVertical ? 148 : 88;
   ctx.save();
-  ctx.fillStyle = contrastTone === 'right' ? STAGE_ACCENT : STAGE_BG_COLOR;
-  ctx.strokeStyle = contrastTone === 'right' ? STAGE_ACCENT : secondaryColor;
+  ctx.fillStyle = contrastTone === 'right' ? accentColor : STAGE_BG_COLOR;
+  ctx.strokeStyle = contrastTone === 'right' ? accentColor : secondaryColor;
   ctx.lineWidth = isVertical ? 5 : 4;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -3511,6 +3519,7 @@ function drawBarrierWall(
   isVertical: boolean,
   localFrame: number,
   isOverhead = false,
+  accentColor: string = STAGE_ACCENT,
 ): void {
   if (barrier === 'none') return;
   const cx = width * 0.5;
@@ -3655,11 +3664,11 @@ function drawBarrierWall(
 
   if (barrier === 'cracking') {
     const crackDepth = fullH * (0.35 + 0.65 * progress);
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.shadowColor = STAGE_ACCENT;
+    ctx.shadowColor = accentColor;
     ctx.shadowBlur = 12;
     ctx.beginPath();
     ctx.moveTo(cx + 2, floorY - fullH);
@@ -3703,6 +3712,7 @@ export function drawFigureFx(
   facing: 1 | -1,
   localFrame: number,
   secondaryColor = '#FFFFFF',
+  accentColor: string = STAGE_ACCENT,
 ): void {
   const headX = x + facing * 6 * scale;
   const headY = y - 260 * scale;
@@ -3725,7 +3735,7 @@ export function drawFigureFx(
       }
     }
   } else if (fx === 'dragon_shout') {
-    // Strictly monochrome: roaring white/purple + yellow shockwave cone + expanding blast arcs + angular sparks
+    // Strictly monochrome: roaring white/purple + accent shockwave cone + expanding blast arcs + angular sparks
     const mouthX = headX + facing * 34 * scale;
     const mouthY = headY + 14 * scale;
     const pulse = 0.92 + Math.sin(localFrame * 0.7) * 0.14;
@@ -3734,8 +3744,8 @@ export function drawFigureFx(
 
     const grad = ctx.createLinearGradient(mouthX, mouthY, mouthX + facing * len, mouthY);
     grad.addColorStop(0, hexToRgba(secondaryColor, 0.95));
-    grad.addColorStop(0.45, 'rgba(244, 227, 74, 0.85)');
-    grad.addColorStop(1, 'rgba(244, 227, 74, 0)');
+    grad.addColorStop(0.45, hexToRgba(accentColor, 0.85));
+    grad.addColorStop(1, hexToRgba(accentColor, 0));
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(mouthX, mouthY - 8 * scale);
@@ -3752,7 +3762,7 @@ export function drawFigureFx(
       const p = ((localFrame * 0.1 + i * 0.33) % 1);
       const r = (24 + p * 145) * scale;
       ctx.globalAlpha = (1 - p) * 0.95;
-      ctx.strokeStyle = i % 2 === 0 ? STAGE_ACCENT : secondaryColor;
+      ctx.strokeStyle = i % 2 === 0 ? accentColor : secondaryColor;
       ctx.lineWidth = (5 - p * 2.5) * scale;
       ctx.beginPath();
       if (facing === 1) ctx.arc(mouthX, mouthY, r, -0.52, 0.52);
@@ -3761,7 +3771,7 @@ export function drawFigureFx(
     }
     ctx.globalAlpha = 1;
     // Sharp yellow angular sparks
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     for (let i = 0; i < 6; i++) {
       const p = ((localFrame * 0.14 + i * 0.19) % 1);
       const sx = mouthX + facing * (20 + p * 155) * scale;
@@ -3786,7 +3796,7 @@ export function drawFigureFx(
       ctx.translate(hx, hy);
       ctx.scale(hs, hs);
       ctx.globalAlpha = Math.max(0.28, Math.sin(p * Math.PI) * 0.96);
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = accentColor;
       ctx.strokeStyle = STAGE_BG_COLOR;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -3798,7 +3808,7 @@ export function drawFigureFx(
       ctx.restore();
     }
   } else if (fx === 'shock_burst') {
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 4 * scale;
     ctx.lineCap = 'round';
     for (let i = 0; i < 8; i++) {
@@ -3843,7 +3853,7 @@ export function drawFigureFx(
     const cx = headX;
     const cy = headY - 62 * scale;
     const spin = localFrame * 0.14;
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 3.2 * scale;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -3878,7 +3888,7 @@ export function drawFigureFx(
       const p = ((localFrame * 0.08 + i * 0.33) % 1);
       const r = (22 + p * 84) * scale;
       ctx.globalAlpha = (1 - p) * 0.9;
-      ctx.strokeStyle = i % 2 === 0 ? secondaryColor : STAGE_ACCENT;
+      ctx.strokeStyle = i % 2 === 0 ? secondaryColor : accentColor;
       ctx.lineWidth = 4 * scale;
       ctx.beginPath();
       if (facing === 1) ctx.arc(ox, oy, r, -0.65, 0.65);
@@ -3892,7 +3902,7 @@ export function drawFigureFx(
       const sx = headX + Math.cos(ang) * 58 * scale;
       const sy = headY - 12 * scale + Math.sin(ang) * 44 * scale;
       const sz = (5 + p * 9) * scale;
-      ctx.fillStyle = i % 2 === 0 ? STAGE_ACCENT : secondaryColor;
+      ctx.fillStyle = i % 2 === 0 ? accentColor : secondaryColor;
       ctx.beginPath();
       ctx.moveTo(sx, sy - sz);
       ctx.lineTo(sx + sz * 0.25, sy - sz * 0.25);
@@ -3915,6 +3925,7 @@ function drawNegationCross(
   width: number,
   height: number,
   isVertical: boolean,
+  accentColor: string = STAGE_ACCENT,
 ): void {
   if (!state.visible || state.opacity <= 0.02) return;
   const cx = width * (isVertical ? 0.8 : 0.82);
@@ -3937,16 +3948,16 @@ function drawNegationCross(
     // Crisp black backing stroke for sharp contrast against lights/icons
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = bgWidth;
-    ctx.shadowColor = 'rgba(244, 227, 74, 0.38)';
+    ctx.shadowColor = hexToRgba(accentColor, 0.38);
     ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(tx, ty);
     ctx.stroke();
 
-    // Eye-catching yellow foreground stroke
+    // Eye-catching accent foreground stroke
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = fgWidth;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -3973,23 +3984,24 @@ function drawSectionCard(
   isVertical: boolean,
   localFrame: number,
   durationFrames: number,
+  accentColor: string = STAGE_ACCENT,
 ): void {
   const anim = evaluateSectionCardAnim(localFrame, durationFrames);
   ctx.save();
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle golden radial spotlight behind the yellow step number
+  // Subtle radial spotlight behind the step number
   const centerY = isVertical ? height * 0.45 : height * 0.47;
   const glowR = (isVertical ? 430 : 380) * anim.glowScale;
   const grad = ctx.createRadialGradient(width / 2, centerY - (card.number ? 40 : 0), 10, width / 2, centerY - (card.number ? 40 : 0), glowR);
-  grad.addColorStop(0, `rgba(244, 227, 74, ${(0.20 * anim.opacity).toFixed(3)})`);
-  grad.addColorStop(0.55, `rgba(244, 227, 74, ${(0.05 * anim.opacity).toFixed(3)})`);
+  grad.addColorStop(0, hexToRgba(accentColor, 0.20 * anim.opacity));
+  grad.addColorStop(0.55, hexToRgba(accentColor, 0.05 * anim.opacity));
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Thin crisp yellow accent frame corners
+  // Thin crisp accent frame corners
   const marginX = isVertical ? 84 : 140;
   const maxTitleChars = isVertical ? 19 : 28;
   const titleLines = wrapSectionCardTitle(card.title, maxTitleChars);
@@ -3999,7 +4011,7 @@ function drawSectionCard(
   const titleLineH = Math.round(titleFontSize * 1.16);
 
   if (card.number) {
-    // Big bold yellow step number
+    // Big bold step number
     const numFontSize = isVertical ? 320 : 270;
     const numY = centerY - (isVertical ? 140 : 120);
     ctx.save();
@@ -4009,18 +4021,18 @@ function drawSectionCard(
     ctx.font = `900 ${numFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(244, 227, 74, 0.35)';
+    ctx.shadowColor = hexToRgba(accentColor, 0.35);
     ctx.shadowBlur = 42;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     ctx.fillText(card.number, 0, 0);
     ctx.restore();
 
-    // Expanding yellow divider bar
+    // Expanding divider bar
     const barW = (isVertical ? 210 : 220) * anim.lineProgress;
     const barY = centerY + (isVertical ? 44 : 38);
     ctx.save();
     ctx.globalAlpha = anim.opacity;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     drawRoundedRectPath(ctx, width / 2 - barW / 2, barY - 4, barW, 8, 4);
     ctx.fill();
     ctx.restore();
@@ -4038,14 +4050,14 @@ function drawSectionCard(
     }
     ctx.restore();
   } else {
-    // Unnumbered section card (e.g. [Conclusion]): crisp yellow heading + golden accent bars
+    // Unnumbered section card (e.g. [Conclusion]): crisp heading + accent bars
     const barTopW = (isVertical ? 140 : 160) * anim.lineProgress;
     const blockH = titleLines.length * titleLineH;
     const topBarY = centerY - blockH / 2 - 48;
     const botBarY = centerY + blockH / 2 + 48;
     ctx.save();
     ctx.globalAlpha = anim.opacity;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     drawRoundedRectPath(ctx, width / 2 - barTopW / 2, topBarY - 3, barTopW, 6, 3);
     ctx.fill();
     drawRoundedRectPath(ctx, width / 2 - barTopW / 2, botBarY - 3, barTopW, 6, 3);
@@ -4059,9 +4071,9 @@ function drawSectionCard(
     ctx.font = `900 ${isVertical ? 96 : 92}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(244, 227, 74, 0.28)';
+    ctx.shadowColor = hexToRgba(accentColor, 0.28);
     ctx.shadowBlur = 32;
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = accentColor;
     for (let i = 0; i < titleLines.length; i++) {
       const yOff = (i - (titleLines.length - 1) / 2) * titleLineH;
       ctx.fillText(titleLines[i], 0, yOff, width - marginX * 2);
@@ -4084,6 +4096,17 @@ export function renderStageToCanvas(
     const isVert = format === '9:16';
     const w = isVert ? 1080 : 1920;
     const h = isVert ? 1920 : 1080;
+    const timelineIsDevil = timeline.items.some(
+      (it) =>
+        it.beat.lighting === 'horror' ||
+        it.beat.figures.some(
+          (f) =>
+            f.accessory === 'devil' ||
+            f.pose === 'devil_scare' ||
+            f.pose === 'devil_taunt' ||
+            f.pose === 'devil_threat',
+        ),
+    );
     drawSectionCard(
       ctx,
       activeHit.item.beat.sectionCard,
@@ -4092,6 +4115,7 @@ export function renderStageToCanvas(
       isVert,
       activeHit.localFrame,
       activeHit.item.durationFrames,
+      timelineIsDevil ? DEVIL_PURPLE : STAGE_ACCENT,
     );
     return;
   }
@@ -4099,8 +4123,17 @@ export function renderStageToCanvas(
   const data = computeStageFrame(format, timeline, frame);
   const { width, height, floorY } = data;
   const { bgCanvas, overlayCanvas } = getStaticCanvasLayers(width, height, floorY);
-  const isDevilScene = data.lighting === 'horror' || data.figures.some((f) => f.accessory === 'devil');
-  const stageSecondary = isDevilScene ? DEVIL_PURPLE : '#FFFFFF';
+  const isDevilScene =
+    data.lighting === 'horror' ||
+    data.figures.some(
+      (f) =>
+        f.accessory === 'devil' ||
+        f.fig.pose === 'devil_scare' ||
+        f.fig.pose === 'devil_taunt' ||
+        f.fig.pose === 'devil_threat',
+    );
+  const stageAccent = isDevilScene ? DEVIL_PURPLE : STAGE_ACCENT;
+  const stageSecondary = '#FFFFFF';
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -4138,7 +4171,7 @@ export function renderStageToCanvas(
     ctx.fillRect(-width * 0.25, floorY, width * 1.5, 2);
   }
 
-  drawRoomSetting(ctx, data.roomSetting, width, height, floorY, data.contrastTone, stageSecondary);
+  drawRoomSetting(ctx, data.roomSetting, width, height, floorY, data.contrastTone, stageSecondary, stageAccent);
 
   drawLightingLayer(
     ctx,
@@ -4148,14 +4181,17 @@ export function renderStageToCanvas(
     floorY,
     data.localFrame,
     data.figures.map((f) => f.x),
+    stageAccent,
   );
 
   if (data.scenicProp && data.camera !== 'overhead') {
-    drawScenicProp(ctx, data.scenicProp, stageSecondary);
+    drawScenicProp(ctx, data.scenicProp, stageSecondary, stageAccent);
   }
 
   for (const fp of data.figures) {
     const drawX = fp.x + fp.slideOffset;
+    const isDevilFigure = fp.isMain && (isDevilScene || fp.accessory === 'devil');
+    const figureColor = fp.isMain ? stageAccent : '#FFFFFF';
     if (data.camera === 'overhead') {
       drawOverheadFigure(
         ctx,
@@ -4165,10 +4201,11 @@ export function renderStageToCanvas(
         fp.facing,
         fp.emotion,
         data.localFrame,
-        fp.accessory,
+        isDevilFigure ? 'devil' : 'plain',
         fp.isMain,
         fp.gender,
-        stageSecondary,
+        '#FFFFFF',
+        figureColor,
       );
     } else {
       const eyeOff = fp.geo.eyeOffsetX !== undefined ? fp.geo.eyeOffsetX : fp.partnerBiasX;
@@ -4176,7 +4213,7 @@ export function renderStageToCanvas(
         pose: fp.fig.pose,
         geo: fp.geo,
         emotion: fp.emotion,
-        accessory: fp.accessory,
+        accessory: isDevilFigure ? 'devil' : (fp.accessory === 'devil' ? 'plain' : fp.accessory),
         leftHand: fp.leftHand,
         rightHand: fp.rightHand,
         x: drawX,
@@ -4189,22 +4226,23 @@ export function renderStageToCanvas(
         eyesClosed: fp.eyesClosed,
         localFrame: data.localFrame,
         isMain: fp.isMain,
-        secondaryColor: stageSecondary,
+        color: figureColor,
+        secondaryColor: '#FFFFFF',
         gender: fp.gender,
       });
     }
     if (fp.fx) {
-      drawFigureFx(ctx, fp.fx, drawX, data.camera === 'overhead' ? (data.isVertical ? 1050 : 590) + 260 * fp.scale : fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary);
+      drawFigureFx(ctx, fp.fx, drawX, data.camera === 'overhead' ? (data.isVertical ? 1050 : 590) + 260 * fp.scale : fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'angry') {
-      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary);
+      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'in_love') {
-      drawFigureFx(ctx, 'love_hearts', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary);
+      drawFigureFx(ctx, 'love_hearts', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'sad') {
-      drawFigureFx(ctx, 'gloom_lines', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary);
+      drawFigureFx(ctx, 'gloom_lines', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'anxious' || fp.emotion === 'ashamed') {
-      drawFigureFx(ctx, 'sweat_drops', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary);
+      drawFigureFx(ctx, 'sweat_drops', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'overwhelmed') {
-      drawFigureFx(ctx, 'overthink_spiral', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary);
+      drawFigureFx(ctx, 'overthink_spiral', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
     }
   }
 
@@ -4219,6 +4257,7 @@ export function renderStageToCanvas(
       data.isVertical,
       data.localFrame,
       data.camera === 'overhead',
+      stageAccent,
     );
   }
 
@@ -4231,13 +4270,13 @@ export function renderStageToCanvas(
         y: eff.y,
         scale: eff.scale,
         opacity: eff.opacity,
-      }, STAGE_ACCENT, stageSecondary);
+      }, stageAccent, stageSecondary);
     } else if (eff.kind === 'impact_ring') {
       ctx.save();
       ctx.globalAlpha = eff.opacity;
       ctx.translate(eff.x, eff.y);
       ctx.scale(eff.scale, eff.scale);
-      ctx.strokeStyle = STAGE_ACCENT;
+      ctx.strokeStyle = stageAccent;
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(0, 0, 42, 0, Math.PI * 2);
@@ -4267,7 +4306,7 @@ export function renderStageToCanvas(
         y: flankY + Math.sin(data.localFrame * 0.11) * 6,
         scale: data.prop.scale * 0.72,
         opacity: Math.min(0.88, data.prop.opacity * 0.92),
-      }, STAGE_ACCENT, stageSecondary);
+      }, stageAccent, stageSecondary);
     }
 
     for (const b of data.bubbles) {
@@ -4309,13 +4348,13 @@ export function renderStageToCanvas(
           }
           ctx.closePath();
         };
-        ctx.shadowColor = 'rgba(244, 227, 74, 0.28)';
+        ctx.shadowColor = hexToRgba(stageAccent, 0.28);
         ctx.shadowBlur = 18;
         drawBurst(22, 2);
         ctx.fillStyle = STAGE_BG_COLOR;
         ctx.fill();
         ctx.shadowBlur = 0;
-        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.strokeStyle = stageAccent;
         ctx.lineWidth = 5.5;
         ctx.stroke();
         // Subtle crisp white inner ring for depth
@@ -4372,9 +4411,9 @@ export function renderStageToCanvas(
         }
         ctx.restore();
 
-        // Crisp yellow outer rim on lobes
+        // Crisp accent outer rim on lobes
         ctx.lineWidth = 8.5;
-        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.strokeStyle = stageAccent;
         for (const [bx, by, br] of bumps) {
           ctx.beginPath();
           ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -4403,7 +4442,7 @@ export function renderStageToCanvas(
         const trailEndY = Math.max(trailStartY + 38, b.tailTipY);
         ctx.save();
         ctx.lineWidth = 4;
-        ctx.strokeStyle = STAGE_ACCENT;
+        ctx.strokeStyle = stageAccent;
         ctx.fillStyle = stageSecondary;
         for (const [tDot, rad] of [
           [0.18, 12.5],
@@ -4447,14 +4486,14 @@ export function renderStageToCanvas(
         ctx.closePath();
 
         ctx.save();
-        ctx.shadowColor = isCheck ? 'rgba(244, 227, 74, 0.32)' : 'rgba(7, 8, 12, 0.58)';
+        ctx.shadowColor = isCheck ? hexToRgba(stageAccent, 0.32) : 'rgba(7, 8, 12, 0.58)';
         ctx.shadowBlur = 20;
         ctx.shadowOffsetY = 7;
-        ctx.fillStyle = isCheck ? STAGE_ACCENT : stageSecondary;
+        ctx.fillStyle = isCheck ? stageAccent : stageSecondary;
         ctx.fill();
         ctx.restore();
 
-        ctx.strokeStyle = isCheck ? STAGE_BG_COLOR : STAGE_ACCENT;
+        ctx.strokeStyle = isCheck ? STAGE_BG_COLOR : stageAccent;
         ctx.lineWidth = 5;
         ctx.stroke();
 
@@ -4490,13 +4529,13 @@ export function renderStageToCanvas(
       ctx.restore();
     }
   } else if (data.prop && data.camera !== 'close_up_eyes') {
-    drawCanvasProp(ctx, data.prop, STAGE_ACCENT, stageSecondary);
+    drawCanvasProp(ctx, data.prop, stageAccent, stageSecondary);
   }
 
   if (data.arrow && data.arrow.visible) {
     const a = data.arrow;
     ctx.save();
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = stageAccent;
     ctx.lineWidth = a.strokeWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -4523,7 +4562,7 @@ export function renderStageToCanvas(
   if (!data.pickupFlight && data.topicArcs.length > 0 && data.camera !== 'close_up_eyes') {
     const firstArc = data.topicArcs[0];
     ctx.save();
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.28)';
+    ctx.strokeStyle = hexToRgba(stageAccent, 0.28);
     ctx.lineWidth = 2.6;
     ctx.setLineDash([8, 9]);
     ctx.lineCap = 'round';
@@ -4541,7 +4580,7 @@ export function renderStageToCanvas(
         y: arc.y,
         scale: arc.scale,
         opacity: arc.opacity,
-      }, STAGE_ACCENT, stageSecondary);
+      }, stageAccent, stageSecondary);
     }
   }
 
@@ -4550,7 +4589,7 @@ export function renderStageToCanvas(
     const pf = data.pickupFlight;
     ctx.save();
     // Glowing curved trajectory behind the flying pickup badge
-    ctx.strokeStyle = 'rgba(244, 227, 74, 0.34)';
+    ctx.strokeStyle = hexToRgba(stageAccent, 0.34);
     ctx.lineWidth = 3.2;
     ctx.setLineDash([7, 8]);
     ctx.beginPath();
@@ -4563,13 +4602,13 @@ export function renderStageToCanvas(
     ctx.translate(pf.x, pf.y);
     ctx.scale(pf.scale, pf.scale);
     // Soft lit halo expanding as detail lifts off the speech bubble
-    ctx.fillStyle = hexToRgba(STAGE_ACCENT, 0.22 * pf.lit);
+    ctx.fillStyle = hexToRgba(stageAccent, 0.22 * pf.lit);
     ctx.beginPath();
     ctx.arc(0, 0, 32, 0, Math.PI * 2);
     ctx.fill();
-    // Crisp dark medallion badge with yellow frame
+    // Crisp dark medallion badge with accent frame
     ctx.fillStyle = STAGE_BG_COLOR;
-    ctx.strokeStyle = STAGE_ACCENT;
+    ctx.strokeStyle = stageAccent;
     ctx.lineWidth = 3.8;
     ctx.beginPath();
     ctx.arc(0, 0, 21, 0, Math.PI * 2);
@@ -4591,7 +4630,7 @@ export function renderStageToCanvas(
       ctx.fill();
     } else {
       // Morphed into crisp next-question mark for listener
-      ctx.fillStyle = STAGE_ACCENT;
+      ctx.fillStyle = stageAccent;
       ctx.font = '900 28px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -4607,7 +4646,7 @@ export function renderStageToCanvas(
     ctx.globalAlpha = data.titleAnim.opacity;
     ctx.translate(width / 2, data.titleCenterY);
     ctx.scale(data.titleAnim.scale, data.titleAnim.scale);
-    ctx.fillStyle = STAGE_ACCENT;
+    ctx.fillStyle = stageAccent;
     ctx.font = `800 ${data.titleFontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -4621,7 +4660,7 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
-  drawContrastBadge(ctx, data.contrastTone, width, data.isVertical, stageSecondary);
+  drawContrastBadge(ctx, data.contrastTone, width, data.isVertical, stageSecondary, stageAccent);
 
   const beats = timeline.items.map((it) => it.beat);
   const beatStarts = timeline.items.map((it) => it.startFrame / 30);
@@ -4629,7 +4668,7 @@ export function renderStageToCanvas(
   const currentSec = typeof opts?.exactSec === 'number' ? opts.exactSec : frame / 30;
   const negCues = computeNegationCrossPlan(beats, beatStarts, beatDurs, opts?.whisperWords);
   const negState = evaluateNegationCrossState(negCues, currentSec);
-  drawNegationCross(ctx, negState, width, height, data.isVertical);
+  drawNegationCross(ctx, negState, width, height, data.isVertical, stageAccent);
 
   // Heavy oppressive horror-film vignette wrapping the edges tightly on 'horror' beats
   if (data.lighting === 'horror') {
