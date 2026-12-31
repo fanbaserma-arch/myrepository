@@ -4,13 +4,28 @@ import {
   ComputedProp,
   ComputedScenicProp,
   DEVIL_PURPLE,
+  easeOutCubic,
   GRAIN_DOTS,
+  LEGACY_ANIMATED_ROOMS,
   STAGE_ACCENT,
   STAGE_BG_COLOR,
+  wrapBubbleLines,
 } from './stageLayout';
 import { computeNegationCrossPlan, evaluateNegationCrossState, NegationCrossVisualState } from './negationCue';
 import { evaluateSectionCardAnim, SectionCard, wrapSectionCardTitle } from './sectionCard';
 import { findBeatAtFrame, SceneTimeline } from './timeline';
+import {
+  AMBER_GOLD,
+  drawNoirBackgroundCached,
+  getNoirRoomMeta,
+  pickNoirRoomForBeat,
+  shouldDesaturateBeat,
+} from './noirBackgrounds';
+import {
+  computeKenBurnsTransform,
+  evaluateCinematicFx,
+  planBeatCinematicFx,
+} from './cinematicFx';
 import {
   BarrierState,
   BeatEmotion,
@@ -2259,22 +2274,22 @@ export function drawPictogramFigureToContext(
   const isPurple = bodyColor === DEVIL_PURPLE;
   const outerBloom = isMain
     ? isPurple
-      ? 'rgba(168, 85, 247, 0.42)'
-      : 'rgba(244, 227, 74, 0.34)'
-    : 'rgba(255, 255, 255, 0.30)';
+      ? 'rgba(168, 85, 247, 0.28)'
+      : 'rgba(244, 227, 74, 0.18)'
+    : 'rgba(255, 255, 255, 0.14)';
   const rimGlow = isMain
     ? isPurple
-      ? 'rgba(168, 85, 247, 0.68)'
-      : 'rgba(244, 227, 74, 0.58)'
-    : 'rgba(255, 255, 255, 0.55)';
-  const baseBlur = opts.glowBlur ?? (isMain ? (isPurple ? 44 : 40) : 34);
-  // Layer 1: wide atmospheric halo
+      ? 'rgba(168, 85, 247, 0.48)'
+      : 'rgba(244, 227, 74, 0.34)'
+    : 'rgba(255, 255, 255, 0.26)';
+  const baseBlur = opts.glowBlur ?? (isMain ? (isPurple ? 26 : 18) : 14);
+  // Layer 1: restrained atmospheric halo (never washes out crisp vector silhouette)
   ctx.shadowColor = opts.glowColor ?? outerBloom;
   ctx.shadowBlur = baseBlur;
   ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
-  // Layer 2: tighter bright neon rim glow
+  // Layer 2: tight warm rim edge
   ctx.shadowColor = opts.glowColor ?? rimGlow;
-  ctx.shadowBlur = Math.max(10, baseBlur * 0.38);
+  ctx.shadowBlur = Math.max(5, baseBlur * 0.32);
   ctx.drawImage(figCanvas, -figOriginX, -figOriginY);
   // Layer 3: razor-sharp un-blurred foreground silhouette
   ctx.shadowColor = 'transparent';
@@ -2903,8 +2918,8 @@ export function drawScenicProp(
     const f = prop.facing || 1;
     // Soft upward light cone illuminating the bowed face
     const cone = ctx.createLinearGradient(0, -18, 0, -124);
-    cone.addColorStop(0, hexToRgba(accentColor, 0.34));
-    cone.addColorStop(0.55, hexToRgba(accentColor, 0.12));
+    cone.addColorStop(0, hexToRgba(accentColor, 0.30));
+    cone.addColorStop(0.55, hexToRgba(accentColor, 0.10));
     cone.addColorStop(1, hexToRgba(accentColor, 0));
     ctx.fillStyle = cone;
     ctx.beginPath();
@@ -2915,9 +2930,9 @@ export function drawScenicProp(
     ctx.closePath();
     ctx.fill();
 
-    // Realistic handheld smartphone sized clearly relative to character's hands
+    // Realistic angled handheld smartphone held crisply in both hands
     ctx.save();
-    ctx.rotate(f * -0.18);
+    ctx.rotate(f * -0.22);
     // Outer metallic frame
     ctx.fillStyle = '#07080c';
     ctx.strokeStyle = secondaryColor;
@@ -2932,34 +2947,162 @@ export function drawScenicProp(
     drawRoundedRectPath(ctx, -12, -24, 24, 44, 3.5);
     ctx.fill();
     ctx.stroke();
-    // Top speaker notch & subtle screen UI feed lines
+    // Top speaker notch & crisp mini chat bubbles on the phone screen itself
     ctx.fillStyle = secondaryColor;
     ctx.fillRect(-5, -27.5, 10, 2);
-    const scrollOff = (lf * 0.6) % 14;
-    ctx.fillStyle = accentColor;
-    drawRoundedRectPath(ctx, -8.5, -18 + scrollOff * 0.4, 17, 6, 1.5);
+    ctx.fillStyle = hexToRgba(secondaryColor, 0.78);
+    drawRoundedRectPath(ctx, -9, -18, 13, 5, 1.5);
     ctx.fill();
-    ctx.fillStyle = hexToRgba(secondaryColor, 0.72);
-    ctx.fillRect(-8.5, -8 + scrollOff * 0.3, 13, 2.5);
-    ctx.fillRect(-8.5, -3 + scrollOff * 0.3, 16, 2.5);
     ctx.fillStyle = accentColor;
-    drawRoundedRectPath(ctx, -8.5, 4, 11, 5, 1.5);
+    drawRoundedRectPath(ctx, -4, -10, 13, 5, 1.5);
     ctx.fill();
-    // Side thumb silhouette gripping the bezel
+    ctx.fillStyle = hexToRgba(secondaryColor, 0.70);
+    drawRoundedRectPath(ctx, -9, -2, 12, 5, 1.5);
+    ctx.fill();
+    ctx.fillStyle = accentColor;
+    drawRoundedRectPath(ctx, -3, 6, 12, 5, 1.5);
+    ctx.fill();
+    // Steady two-thumb grip silhouettes on left & right bezel (no nervous jitter)
     ctx.fillStyle = secondaryColor;
     ctx.beginPath();
-    ctx.ellipse(f * 15, 6 + Math.sin(lf * 0.35) * 3, 4.2, 6.2, f * -0.3, 0, Math.PI * 2);
+    ctx.ellipse(-15, 7, 3.8, 5.8, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(15, 7, 3.8, 5.8, -0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Subtle rising unread notification pulse above phone
-    const dy = (lf * 0.85) % 26;
-    ctx.fillStyle = accentColor;
-    ctx.globalAlpha = Math.max(0, 1 - dy / 26);
-    ctx.beginPath();
-    ctx.arc(f * 2, -40 - dy, 3.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    // Projected holographic Chat Conversation Card showing the real app-gesprek cleanly on stage
+    if (prop.chatThread) {
+      const ct = prop.chatThread;
+      const enterP = easeOutCubic(Math.min(1, lf / 12));
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.05, enterP);
+
+      const cardLeft = ct.cardX - ct.cardW * 0.5;
+      const cardTop = ct.cardY - ct.cardH * 0.5;
+      const cardRight = ct.cardX + ct.cardW * 0.5;
+      const cardBottom = ct.cardY + ct.cardH * 0.5;
+      const isCardAbovePhone = prop.y - cardBottom > 40;
+      const beamAttachX = isCardAbovePhone ? ct.cardX : (ct.cardX >= prop.x ? cardLeft + 6 : cardRight - 6);
+
+      // Diagonal or upward editorial projection beam linking handheld screen to the visible Chat Card
+      const beamGrad = ctx.createLinearGradient(prop.x, prop.y, beamAttachX, isCardAbovePhone ? cardBottom : ct.cardY);
+      beamGrad.addColorStop(0, hexToRgba(accentColor, 0.24));
+      beamGrad.addColorStop(1, hexToRgba(accentColor, 0.02));
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      if (isCardAbovePhone) {
+        ctx.moveTo(prop.x - 16 * prop.scale, prop.y - 10 * prop.scale);
+        ctx.lineTo(cardLeft + 44, cardBottom);
+        ctx.lineTo(cardRight - 44, cardBottom);
+        ctx.lineTo(prop.x + 16 * prop.scale, prop.y - 10 * prop.scale);
+      } else {
+        ctx.moveTo(prop.x, prop.y - 16 * prop.scale);
+        ctx.lineTo(beamAttachX, cardTop + 26);
+        ctx.lineTo(beamAttachX, cardBottom - 26);
+        ctx.lineTo(prop.x, prop.y + 16 * prop.scale);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Card container (Obsidian Glass #07080c with warm amber notification halo matching reference)
+      const isWrongCard = ct.contrastTone === 'wrong';
+      const isRightCard = ct.contrastTone === 'right';
+      ctx.save();
+      ctx.shadowColor = hexToRgba(isWrongCard ? secondaryColor : AMBER_GOLD, isWrongCard ? 0.22 : 0.42);
+      ctx.shadowBlur = 40;
+      ctx.fillStyle = 'rgba(7, 8, 12, 0.94)';
+      drawRoundedRectPath(ctx, cardLeft, cardTop, ct.cardW, ct.cardH, 20);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = isRightCard
+        ? accentColor
+        : isWrongCard
+          ? hexToRgba(secondaryColor, 0.68)
+          : hexToRgba(AMBER_GOLD, 0.78);
+      ctx.lineWidth = isRightCard ? 3.5 : 2.6;
+      drawRoundedRectPath(ctx, cardLeft, cardTop, ct.cardW, ct.cardH, 20);
+      ctx.stroke();
+
+      // Chat header bar
+      const headerH = 56;
+      ctx.fillStyle = '#181818';
+      drawRoundedRectPath(ctx, cardLeft + 2, cardTop + 2, ct.cardW - 4, headerH, 14);
+      ctx.fill();
+      ctx.fillRect(cardLeft + 2, cardTop + headerH - 12, ct.cardW - 4, 14);
+
+      // Avatar circle in header
+      ctx.fillStyle = '#262626';
+      ctx.strokeStyle = secondaryColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cardLeft + 34, cardTop + headerH * 0.5, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = secondaryColor;
+      ctx.font = '800 22px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ct.contactLabel, cardLeft + 58, cardTop + headerH * 0.5);
+
+      // Status pill in header
+      ctx.font = '800 16px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
+      const statusW = Math.min(270, ctx.measureText(ct.statusLabel).width + 32);
+      const statusLeft = cardRight - statusW - 14;
+      const statusTop = cardTop + 13;
+      ctx.fillStyle = isRightCard ? accentColor : '#262626';
+      drawRoundedRectPath(ctx, statusLeft, statusTop, statusW, 30, 8);
+      ctx.fill();
+      ctx.fillStyle = isRightCard ? STAGE_BG_COLOR : isWrongCard ? accentColor : secondaryColor;
+      ctx.textAlign = 'center';
+      ctx.fillText(ct.statusLabel, statusLeft + statusW * 0.5, cardTop + headerH * 0.5 + 0.5);
+
+      // Message bubbles stacked cleanly with staggered subtle entrance
+      let curY = cardTop + headerH + 20;
+      const msgPadX = 24;
+      const maxBubbleW = ct.cardW - 76;
+      ct.messages.forEach((msg, mIdx) => {
+        const msgStart = 3 + mIdx * 7;
+        const msgP = easeOutCubic(Math.max(0, Math.min(1, (lf - msgStart) / 10)));
+        if (msgP <= 0.01) return;
+
+        ctx.save();
+        ctx.globalAlpha = enterP * msgP;
+        ctx.translate(0, (1 - msgP) * 14);
+        ctx.font = '700 24px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
+        const wrapped = wrapBubbleLines(msg.text, 26, 2);
+        const longestLineW = wrapped.reduce((mx, ln) => Math.max(mx, ctx.measureText(ln).width), 0);
+        const bW = Math.min(maxBubbleW, Math.max(132, Math.round(longestLineW + 40)));
+        const bH = 22 + wrapped.length * 29;
+        const isOutgoing = msg.who === 'a';
+        const bLeft = isOutgoing ? cardRight - msgPadX - bW : cardLeft + msgPadX;
+
+        if (isOutgoing) {
+          ctx.fillStyle = accentColor;
+          drawRoundedRectPath(ctx, bLeft, curY, bW, bH, 14);
+          ctx.fill();
+          ctx.fillStyle = STAGE_BG_COLOR;
+        } else {
+          ctx.fillStyle = '#181818';
+          ctx.strokeStyle = hexToRgba(secondaryColor, 0.55);
+          ctx.lineWidth = 2;
+          drawRoundedRectPath(ctx, bLeft, curY, bW, bH, 14);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = secondaryColor;
+        }
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        wrapped.forEach((ln, li) => {
+          ctx.fillText(ln, bLeft + 20, curY + 11 + (li + 0.5) * 29);
+        });
+        ctx.restore();
+        curY += bH + 14;
+      });
+    }
   } else if (prop.kind === 'puppet_strings') {
     // Draw diagonal yellow control strings from puppeteer's hands down to puppet
     const lf = prop.localFrame ?? 0;
@@ -3478,8 +3621,8 @@ function drawContrastWash(
     ctx.fillRect(0, 0, width, height);
   } else if (contrastTone === 'right') {
     const grad = ctx.createRadialGradient(width * 0.5, height * 0.54, width * 0.12, width * 0.5, height * 0.54, width * 0.82);
-    grad.addColorStop(0, hexToRgba(accentColor, 0.12));
-    grad.addColorStop(0.6, hexToRgba(accentColor, 0.05));
+    grad.addColorStop(0, hexToRgba(STAGE_ACCENT, 0.12));
+    grad.addColorStop(0.6, hexToRgba(STAGE_ACCENT, 0.05));
     grad.addColorStop(1, 'rgba(7, 8, 12, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
@@ -4186,14 +4329,83 @@ export function renderStageToCanvas(
     );
   const stageAccent = isDevilScene ? DEVIL_PURPLE : STAGE_ACCENT;
   const stageSecondary = '#FFFFFF';
+  const useNoirBackdrop = !LEGACY_ANIMATED_ROOMS.has(data.roomSetting);
+  const activeBeatItem = timeline.items[data.beatIndex];
+  const activeBeat = activeBeatItem?.beat;
+  const beatDurSec = Math.max(0.6, (activeBeatItem?.durationFrames ?? 60) / 30);
+  const localSec = data.localFrame / 30;
+  const beatProgress01 = Math.max(0, Math.min(1, data.localFrame / Math.max(1, activeBeatItem?.durationFrames ?? 60)));
+  const prevBeatRoom =
+    data.beatIndex > 0 && timeline.items[data.beatIndex - 1]?.beat
+      ? pickNoirRoomForBeat({
+          roomSetting: timeline.items[data.beatIndex - 1].beat.roomSetting,
+          scenicAction: timeline.items[data.beatIndex - 1].beat.scenicAction,
+          poses: timeline.items[data.beatIndex - 1].beat.figures.map((f) => f.pose),
+          say: timeline.items[data.beatIndex - 1].beat.say,
+          beatIndex: data.beatIndex - 1,
+        })
+      : null;
+  const activeNoirRoom = useNoirBackdrop
+    ? pickNoirRoomForBeat({
+        roomSetting: data.roomSetting,
+        scenicAction: activeBeat?.scenicAction,
+        poses: data.figures.map((f) => f.fig.pose),
+        say: activeBeat?.say || '',
+        beatIndex: data.beatIndex,
+        prevRoom: prevBeatRoom,
+      })
+    : null;
+  const fxPlan = useNoirBackdrop
+    ? planBeatCinematicFx({
+        say: activeBeat?.say || '',
+        poses: data.figures.map((f) => f.fig.pose),
+        prop: activeBeat?.prop,
+        scenicAction: activeBeat?.scenicAction,
+        roomSetting: activeNoirRoom ?? data.roomSetting,
+        contrastTone: data.contrastTone,
+        lighting: data.lighting,
+        beatIndex: data.beatIndex,
+        totalBeats: timeline.items.length,
+        durationSec: beatDurSec,
+      })
+    : null;
+  const fxState = evaluateCinematicFx(fxPlan, localSec, beatDurSec);
+  const isDesaturatedBeat =
+    useNoirBackdrop &&
+    !isDevilScene &&
+    shouldDesaturateBeat(
+      activeBeat?.say || '',
+      data.contrastTone,
+      data.beatIndex,
+      timeline.items.length,
+    );
+  const activeDesatAmount = isDesaturatedBeat
+    ? (fxPlan?.transition === 'desat_drain' ? fxState.desatProgress : 1)
+    : 0;
+  const noirMeta = activeNoirRoom ? getNoirRoomMeta(activeNoirRoom, width, height, floorY, isDevilScene ? DEVIL_PURPLE : AMBER_GOLD) : null;
+  const kb = activeNoirRoom && fxPlan
+    ? computeKenBurnsTransform(fxPlan.kenBurns, beatProgress01, width, height)
+    : { zoom: 1, panX: 0, panY: 0 };
+  const useKenBurnsCam = Boolean(activeNoirRoom && data.camera !== 'close_up_eyes');
+  const stageCamZoom = (useKenBurnsCam ? kb.zoom : data.cameraZoom) + fxState.zoomOffset;
+  const stagePanX = useKenBurnsCam ? kb.panX : 0;
+  const stagePanY = useKenBurnsCam ? kb.panY : 0;
+  const bgParallaxZoom = useKenBurnsCam ? 1.0 + (stageCamZoom - 1.0) * 0.72 : data.cameraZoom;
+  const bgParallaxPanX = useKenBurnsCam ? stagePanX * 0.70 : 0;
+  const bgParallaxPanY = useKenBurnsCam ? stagePanY * 0.70 : 0;
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = STAGE_BG_COLOR;
+  if (activeDesatAmount > 0.02 && 'filter' in ctx) {
+    ctx.filter = `grayscale(${(activeDesatAmount * 0.94).toFixed(3)}) contrast(${(1 + activeDesatAmount * 0.07).toFixed(3)})`;
+  }
+  ctx.fillStyle = useNoirBackdrop ? '#000000' : STAGE_BG_COLOR;
   ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(bgCanvas, 0, 0);
-  if (isDevilScene) {
+  if (!useNoirBackdrop) {
+    ctx.drawImage(bgCanvas, 0, 0);
+  }
+  if (isDevilScene && !useNoirBackdrop) {
     // Replace white floor hairline with subtle purple glow floor line in devil/horror scenes
     ctx.fillStyle = STAGE_BG_COLOR;
     ctx.fillRect(width * 0.1, floorY, width * 0.8, 2);
@@ -4207,43 +4419,109 @@ export function renderStageToCanvas(
   }
   drawContrastWash(ctx, data.contrastTone, width, height, stageSecondary);
 
-  // Camera zoom anchored cleanly at focal point (pan + push-in/punch-in/wide shot; captions remain screen-space)
-  ctx.translate(width / 2 + data.cameraShakeX, height / 2 + data.cameraShakeY);
-  ctx.scale(data.cameraZoom, data.cameraZoom);
-  ctx.translate(-data.cameraFocusX, -data.cameraFocusY);
-
-  // Extended floor hairline so wide shots & camera pans never clip the floor line
-  if (data.cameraZoom < 0.99 || Math.abs(data.cameraFocusX - width * 0.5) > 20) {
-    const extFloorGrad = ctx.createLinearGradient(-width * 0.25, floorY, width * 1.25, floorY);
-    extFloorGrad.addColorStop(0, hexToRgba(stageSecondary, 0));
-    extFloorGrad.addColorStop(0.25, hexToRgba(stageSecondary, isDevilScene ? 0.22 : 0.14));
-    extFloorGrad.addColorStop(0.75, hexToRgba(stageSecondary, isDevilScene ? 0.22 : 0.14));
-    extFloorGrad.addColorStop(1, hexToRgba(stageSecondary, 0));
-    ctx.fillStyle = extFloorGrad;
-    ctx.fillRect(-width * 0.25, floorY, width * 1.5, 2);
+  // Subtle multi-plane parallax background for Ken Burns still-photo depth
+  if (activeNoirRoom) {
+    ctx.save();
+    ctx.translate(width / 2 + data.cameraShakeX + bgParallaxPanX, height / 2 + data.cameraShakeY + bgParallaxPanY);
+    ctx.scale(bgParallaxZoom, bgParallaxZoom);
+    ctx.translate(-data.cameraFocusX, -data.cameraFocusY);
+    drawNoirBackgroundCached(
+      ctx,
+      activeNoirRoom,
+      width,
+      height,
+      floorY,
+      data.lighting,
+      isDevilScene,
+      activeDesatAmount > 0.5,
+      isDevilScene ? DEVIL_PURPLE : AMBER_GOLD,
+    );
+    ctx.restore();
   }
 
-  drawRoomSetting(ctx, data.roomSetting, width, height, floorY, data.contrastTone, stageSecondary, stageAccent);
+  // Camera zoom anchored cleanly at focal point (Ken Burns smooth pan+zoom in noir mode; captions remain screen-space)
+  ctx.translate(width / 2 + data.cameraShakeX + stagePanX, height / 2 + data.cameraShakeY + stagePanY);
+  ctx.scale(stageCamZoom, stageCamZoom);
+  ctx.translate(-data.cameraFocusX, -data.cameraFocusY);
 
-  drawLightingLayer(
-    ctx,
-    data.lighting,
-    width,
-    height,
-    floorY,
-    data.localFrame,
-    data.figures.map((f) => f.x),
-    stageAccent,
-  );
+  if (!activeNoirRoom) {
+    // Extended floor hairline so wide shots & camera pans never clip the floor line
+    if (data.cameraZoom < 0.99 || Math.abs(data.cameraFocusX - width * 0.5) > 20) {
+      const extFloorGrad = ctx.createLinearGradient(-width * 0.25, floorY, width * 1.25, floorY);
+      extFloorGrad.addColorStop(0, hexToRgba(stageSecondary, 0));
+      extFloorGrad.addColorStop(0.25, hexToRgba(stageSecondary, isDevilScene ? 0.22 : 0.14));
+      extFloorGrad.addColorStop(0.75, hexToRgba(stageSecondary, isDevilScene ? 0.22 : 0.14));
+      extFloorGrad.addColorStop(1, hexToRgba(stageSecondary, 0));
+      ctx.fillStyle = extFloorGrad;
+      ctx.fillRect(-width * 0.25, floorY, width * 1.5, 2);
+    }
+    drawRoomSetting(ctx, data.roomSetting, width, height, floorY, data.contrastTone, stageSecondary, stageAccent);
+  }
 
-  if (data.scenicProp && data.camera !== 'overhead') {
+  // Practical amber lamps/windows/streetlamps own the lighting in architectural noir scenes
+  if (!activeNoirRoom) {
+    drawLightingLayer(
+      ctx,
+      data.lighting,
+      width,
+      height,
+      floorY,
+      data.localFrame,
+      data.figures.map((f) => f.x),
+      stageAccent,
+    );
+  } else if (data.lighting === 'horror' || isDevilScene) {
+    drawLightingLayer(
+      ctx,
+      'horror',
+      width,
+      height,
+      floorY,
+      data.localFrame,
+      data.figures.map((f) => f.x),
+      stageAccent,
+    );
+  }
+
+  if (data.scenicProp && data.scenicProp.kind !== 'phone_glow' && data.camera !== 'overhead') {
     drawScenicProp(ctx, data.scenicProp, stageSecondary, stageAccent);
   }
 
+  const stillSampleFrame = useNoirBackdrop ? 18 : data.localFrame;
   for (const fp of data.figures) {
     const drawX = fp.x + fp.slideOffset;
     const isDevilFigure = fp.isMain && (isDevilScene || fp.accessory === 'devil');
     const figureColor = fp.isMain ? stageAccent : '#FFFFFF';
+    // Grounded contact shadow & directional warm amber rim glow tying our stickman into the noir environment
+    if (useNoirBackdrop && data.camera !== 'overhead') {
+      const shRx = 74 * fp.scale;
+      const shRy = 14 * fp.scale;
+      ctx.save();
+      const shadowG = ctx.createRadialGradient(drawX, fp.y + 4, 4, drawX, fp.y + 4, shRx);
+      shadowG.addColorStop(0, 'rgba(0,0,0,0.78)');
+      shadowG.addColorStop(0.6, 'rgba(0,0,0,0.34)');
+      shadowG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = shadowG;
+      ctx.beginPath();
+      ctx.ellipse(drawX, fp.y + 4, shRx, shRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (noirMeta && noirMeta.lightAnchors.length > 0 && !isDesaturatedBeat && !isDevilScene) {
+        const l0 = noirMeta.lightAnchors[0];
+        const rimDir = l0.x < drawX ? -1 : 1;
+        const rimX = drawX + rimDir * 18 * fp.scale;
+        const rimY = fp.y - 170 * fp.scale;
+        const rimG = ctx.createRadialGradient(rimX, rimY, 12, rimX, rimY, 195 * fp.scale);
+        rimG.addColorStop(0, 'rgba(255, 200, 96, 0.22)');
+        rimG.addColorStop(0.55, 'rgba(255, 165, 52, 0.08)');
+        rimG.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rimG;
+        ctx.beginPath();
+        ctx.arc(rimX, rimY, 195 * fp.scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     if (data.camera === 'overhead') {
       drawOverheadFigure(
         ctx,
@@ -4252,7 +4530,7 @@ export function renderStageToCanvas(
         fp.scale,
         fp.facing,
         fp.emotion,
-        data.localFrame,
+        stillSampleFrame,
         isDevilFigure ? 'devil' : 'plain',
         fp.isMain,
         fp.gender,
@@ -4276,7 +4554,7 @@ export function renderStageToCanvas(
         opacity: fp.opacity,
         isTalking: fp.isTalking,
         eyesClosed: fp.eyesClosed,
-        localFrame: data.localFrame,
+        localFrame: stillSampleFrame,
         isMain: fp.isMain,
         color: figureColor,
         secondaryColor: '#FFFFFF',
@@ -4284,18 +4562,23 @@ export function renderStageToCanvas(
       });
     }
     if (fp.fx) {
-      drawFigureFx(ctx, fp.fx, drawX, data.camera === 'overhead' ? (data.isVertical ? 1050 : 590) + 260 * fp.scale : fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, fp.fx, drawX, data.camera === 'overhead' ? (data.isVertical ? 1050 : 590) + 260 * fp.scale : fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'angry') {
-      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'in_love') {
-      drawFigureFx(ctx, 'love_hearts', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'love_hearts', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'sad') {
-      drawFigureFx(ctx, 'gloom_lines', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'gloom_lines', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'anxious' || fp.emotion === 'ashamed') {
-      drawFigureFx(ctx, 'sweat_drops', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'sweat_drops', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'overwhelmed') {
-      drawFigureFx(ctx, 'overthink_spiral', drawX, fp.y, fp.scale, fp.facing, data.localFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'overthink_spiral', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     }
+  }
+
+  // Draw handheld phone + projected Chat Conversation Card cleanly over foreground hands & stage
+  if (data.scenicProp && data.scenicProp.kind === 'phone_glow' && data.camera !== 'close_up_eyes') {
+    drawScenicProp(ctx, data.scenicProp, stageSecondary, stageAccent);
   }
 
   // Animated causal barrier wall between Figure A and Figure B
@@ -4618,6 +4901,14 @@ export function renderStageToCanvas(
   ctx.restore();
 
   if (!opts?.silentMode && data.titleLines.length > 0) {
+    if (useNoirBackdrop) {
+      const topScrim = ctx.createLinearGradient(0, 0, 0, data.titleCenterY + data.titleLineHeight * 1.4 + 40);
+      topScrim.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+      topScrim.addColorStop(0.68, 'rgba(0, 0, 0, 0.48)');
+      topScrim.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = topScrim;
+      ctx.fillRect(0, 0, width, data.titleCenterY + data.titleLineHeight * 1.4 + 40);
+    }
     ctx.save();
     ctx.globalAlpha = data.titleAnim.opacity;
     ctx.translate(width / 2, data.titleCenterY);
@@ -4713,4 +5004,61 @@ export function renderStageToCanvas(
   }
 
   ctx.drawImage(overlayCanvas, 0, 0);
+
+  // Synced cinematic FX overlays (phone notification ripple, thinking vignette focus, golden bloom, 0.30s smooth dip-to-black on finger snap)
+  if (fxState.phonePulseProgress > 0) {
+    const px = data.scenicProp?.kind === 'phone_glow' ? (data.scenicProp.targetX ?? width * 0.5) : width * 0.5;
+    const py = data.scenicProp?.kind === 'phone_glow' ? (data.scenicProp.targetY ?? height * 0.34) : height * 0.36;
+    const p = fxState.phonePulseProgress;
+    const radius = (data.isVertical ? 90 : 72) + p * (data.isVertical ? 280 : 220);
+    const alpha = (1 - p) * 0.58;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 200, 96, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(2, (1 - p) * 8);
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 165, 52, ${(alpha * 0.45).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.5, (1 - p) * 4);
+    ctx.beginPath();
+    ctx.arc(px, py, radius * 0.68, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (fxState.vignetteStrength > 0.01) {
+    const fv = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.48,
+      Math.min(width, height) * (0.38 - fxState.vignetteStrength * 0.16),
+      width * 0.5,
+      height * 0.5,
+      Math.max(width, height) * 0.72,
+    );
+    fv.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    fv.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.88, fxState.vignetteStrength * 1.45).toFixed(3)})`);
+    ctx.fillStyle = fv;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  if (fxState.bloomAlpha > 0.008) {
+    const bl = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.46,
+      Math.min(width, height) * 0.06,
+      width * 0.5,
+      height * 0.46,
+      Math.max(width, height) * 0.62,
+    );
+    bl.addColorStop(0, `rgba(255, 200, 96, ${fxState.bloomAlpha.toFixed(3)})`);
+    bl.addColorStop(0.55, `rgba(255, 165, 52, ${(fxState.bloomAlpha * 0.42).toFixed(3)})`);
+    bl.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = bl;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  if (fxState.blackoutAlpha > 0.005) {
+    ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, fxState.blackoutAlpha).toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
+  }
 }

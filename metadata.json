@@ -1,5 +1,8 @@
 {
   "name": "AI Video Paneel",
   "description": "Control panel for AI video generation jobs, autopilot, viral series, and YouTube uploads.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

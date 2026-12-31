@@ -525,7 +525,7 @@ SMART_TOPIC_BLUEPRINTS: List[Dict[str, Any]] = [
 _THEME_CHOREOGRAPHY: Dict[str, List[Dict[str, Any]]] = {
     "liefde": [
         {"prop": "heart", "lighting": "spotlight", "figures": [{"who": "a", "pose": "walk_toward", "at": "left", "emotion": "curious", "gender": "boy"}, {"who": "b", "pose": "idle", "at": "right", "emotion": "neutral", "gender": "girl"}]},
-        {"prop": "phone", "lighting": "dramatic", "figures": [{"who": "a", "pose": "check_watch", "at": "center", "emotion": "tense", "gender": "boy"}]},
+        {"prop": "phone", "lighting": "dramatic", "scenicAction": "phone_glow", "figures": [{"who": "a", "pose": "scroll_phone", "at": "center", "emotion": "tense", "gender": "boy"}]},
         {"prop": "broken_heart", "lighting": "dramatic", "figures": [{"who": "a", "pose": "step_back", "at": "left", "emotion": "shocked", "gender": "boy"}, {"who": "b", "pose": "walk_away", "at": "right", "emotion": "neutral", "gender": "girl"}]},
         {"prop": "magnet", "lighting": "dual_spot", "figures": [{"who": "a", "pose": "whisper", "at": "left", "emotion": "confident", "gender": "boy"}, {"who": "b", "pose": "lean_in", "at": "right", "emotion": "curious", "gender": "girl"}]},
         {"prop": "heart", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "hug", "at": "left", "emotion": "happy", "gender": "boy"}, {"who": "b", "pose": "hug", "at": "right", "emotion": "happy", "gender": "girl"}]},
@@ -538,7 +538,7 @@ _THEME_CHOREOGRAPHY: Dict[str, List[Dict[str, Any]]] = {
         {"prop": "lightbulb", "lighting": "spotlight", "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "curious"}]},
         {"prop": "mic", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "talk", "at": "left", "emotion": "happy"}, {"who": "b", "pose": "nod", "at": "right", "emotion": "curious"}]},
         {"prop": "magnet", "lighting": "dual_spot", "figures": [{"who": "a", "pose": "lean_in", "at": "left", "emotion": "confident"}, {"who": "b", "pose": "listen", "at": "right", "emotion": "happy"}]},
-        {"prop": "star", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "celebrate", "at": "left", "emotion": "happy"}, {"who": "b", "pose": "clap", "at": "right", "emotion": "happy"}]},
+        {"prop": "star", "lighting": "warm_glow", "figures": [{"who": "a", "pose": "explain", "at": "left", "emotion": "confident"}, {"who": "b", "pose": "listen", "at": "right", "emotion": "curious"}]},
         {"prop": "key", "lighting": "halo", "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "confident"}]},
     ],
     "respect": [
@@ -1327,7 +1327,7 @@ def run_quality_check(
 
 def build_viral_short_payload(
     topic: str,
-    locked_voice: str = "en-US-AndrewNeural",
+    locked_voice: str = "en-GB-RyanNeural",
     language: str = "en",
     loop_endings: bool = True,
     music_mode: str = "auto:auto",
@@ -1592,6 +1592,8 @@ def build_viral_short_payload(
                 "lighting": "spotlight" if is_first else ("halo" if is_last else preset["lighting"]),
                 "figures": figs,
             }
+            if preset.get("scenicAction"):
+                beat_obj["scenicAction"] = preset["scenicAction"]
             if is_last and loop_endings:
                 beat_obj["loopEnding"] = True
             # Zet alleen de geciteerde woorden in het tekstwolkje (zonder aanloopzin!)

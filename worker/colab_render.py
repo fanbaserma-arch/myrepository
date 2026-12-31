@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 import time
@@ -80,6 +81,8 @@ def render_project_to_mp4(
         beat_trim_leads: List[float] = []
         beat_gaps: List[float] = []
         tts_voice_remap: Dict[str, str] = {}
+        allow_dialogue_switch = os.environ.get("ALLOW_DIALOGUE_VOICE_SWITCH", "0").strip() == "1"
+        narrator_pitch = worker.get_narrator_pitch(voice)
         synthesized_count = 0
         for idx, beat in enumerate(beats):
             if isinstance(beat.get("sectionCard"), dict):
@@ -90,21 +93,26 @@ def render_project_to_mp4(
                 beat_gaps.append(worker.SECTION_CARD_DURATION_SEC)
                 continue
             prof = profiles[idx]
-            speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
-            spoken_text = worker._prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else prof["text"]
-            if is_char:
-                print(f"[Colab] Beat {idx + 1}: personagedialoog -> stemwissel {speaker_voice} + tekstwolkje.", flush=True)
+            if allow_dialogue_switch:
+                speaker_voice, is_char, clean_spoken = worker.resolve_beat_speaker_voice(beat, voice)
+                spoken_text = worker._prepare_expressive_tts_text(clean_spoken, "neutral") if is_char else prof["text"]
+                if is_char:
+                    print(f"[Colab] Beat {idx + 1}: personagedialoog -> stemwissel {speaker_voice} + tekstwolkje.", flush=True)
+            else:
+                speaker_voice = voice
+                is_char = False
+                spoken_text = prof["text"]
             mp3_p = work / f"beat_{idx:03d}.mp3"
             wav_p = work / f"beat_{idx:03d}.wav"
-            if synthesized_count > 0 and worker.TTS_REQUEST_DELAY_SEC > 0:
-                time.sleep(worker.TTS_REQUEST_DELAY_SEC)
+            if synthesized_count > 0:
+                time.sleep(0.25)
             synthesized_count += 1
             bounds = worker.generate_beat_tts_mp3(
                 spoken_text,
                 speaker_voice,
                 prof["rate"],
                 mp3_p,
-                pitch="+0Hz",
+                pitch=narrator_pitch,
                 volume="+0%",
                 voice_remap=tts_voice_remap,
             )

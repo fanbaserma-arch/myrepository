@@ -40,7 +40,7 @@ MAX_CHUNK_SECONDS = 35.0
 RUN_SOFT_LIMIT_SECONDS = 16 * 60
 TTS_MAX_RETRIES = 8
 TTS_FALLBACK_AFTER_ATTEMPT = 4
-TTS_REQUEST_DELAY_SEC = 2.0
+TTS_REQUEST_DELAY_SEC = float(os.environ.get("TTS_REQUEST_DELAY_SEC", "0.25"))
 TTS_STREAM_TIMEOUT_SEC = 45.0
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
@@ -144,7 +144,17 @@ ALLOWED_SCENIC_ACTIONS = {
 ALLOWED_ACCESSORIES = {"yellow_scarf", "plain", "devil"}
 ALLOWED_BARRIERS = {"none", "growing", "tall", "cracking", "breaking", "gone"}
 ALLOWED_CONTRAST_TONES = {"none", "wrong", "pause", "right"}
-ALLOWED_ROOM_SETTINGS = {"none", "conversation_room"}
+ALLOWED_ROOM_SETTINGS = {
+    "none",
+    "conversation_room",
+    "living_room_couch",
+    "bedroom_night",
+    "courtyard_gate",
+    "dining_room",
+    "cafe_patio",
+    "night_alley",
+    "street_cafe",
+}
 ALLOWED_STORY_STAGES = {"problem", "reaction", "turning_point", "new_behaviour", "result"}
 
 ALLOWED_PROPS = {
@@ -224,9 +234,21 @@ _DUTCH_MARKERS = {
     "rustig", "echt", "precies", "daarom", "eigenlijk", "meteen", "direct", "elkaar", "deur", "trap",
 }
 
+_EUROPEAN_DEEP_VOICES = {
+    "en-GB-RyanNeural",
+    "en-GB-ThomasNeural",
+    "en-IE-ConnorNeural",
+    "en-GB-AlfieNeural",
+}
+DEFAULT_EUROPEAN_NARRATOR_VOICE = "en-GB-RyanNeural"
+
 _MALE_VOICES = {
     "nl-NL-MaartenNeural",
     "nl-BE-ArnaudNeural",
+    "en-GB-RyanNeural",
+    "en-GB-ThomasNeural",
+    "en-IE-ConnorNeural",
+    "en-GB-AlfieNeural",
     "en-US-AndrewNeural",
     "en-US-AndrewMultilingualNeural",
     "en-US-SteffanNeural",
@@ -236,6 +258,16 @@ _MALE_VOICES = {
     "en-US-BrianNeural",
     "en-US-DavisNeural",
 }
+
+
+def get_narrator_pitch(voice: Optional[str]) -> str:
+    """Vaste diepe toonhoogte voor consistente zware Europese vertelstem (overschrijfbaar via NARRATOR_PITCH)."""
+    override = os.environ.get("NARRATOR_PITCH", "").strip()
+    if re.fullmatch(r"[+-]\d{1,2}Hz", override):
+        return override
+    if str(voice or "").strip() in _EUROPEAN_DEEP_VOICES:
+        return "-10Hz"
+    return "+0Hz"
 
 
 def detect_text_language(text: str, fallback: str = "en") -> str:
@@ -261,13 +293,17 @@ def ensure_voice_matches_script_language(
     preferred_voice: Optional[str] = None,
     fallback_lang: str = "en",
 ) -> Tuple[str, str, bool]:
-    """Zorgt dat de Edge-TTS stem altijd 100% klopt met de taal van het script en normaliseert legacy voice IDs."""
+    """Zorgt dat de Edge-TTS stem altijd 100% klopt met de taal van het script en ondersteunt Europese diepe vertelstemmen."""
     raw_voice = str(preferred_voice or "").strip()
     lang = detect_text_language(text, fallback_lang)
     prefer_male = raw_voice in _MALE_VOICES
 
     if lang == "en":
         if raw_voice in (
+            "en-GB-RyanNeural",
+            "en-GB-ThomasNeural",
+            "en-IE-ConnorNeural",
+            "en-GB-AlfieNeural",
             "en-US-AndrewNeural",
             "en-US-AvaNeural",
             "en-US-EmmaNeural",
@@ -280,9 +316,9 @@ def ensure_voice_matches_script_language(
         ):
             return raw_voice, "en", False
         if raw_voice.startswith("nl-"):
-            next_voice = "en-US-AndrewNeural" if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-AvaNeural"
+            next_voice = DEFAULT_EUROPEAN_NARRATOR_VOICE if ("Maarten" in raw_voice or "Arnaud" in raw_voice) else "en-US-AvaNeural"
         else:
-            next_voice = "en-US-AndrewNeural"
+            next_voice = DEFAULT_EUROPEAN_NARRATOR_VOICE
         return next_voice, "en", raw_voice != next_voice
 
     if raw_voice.startswith("nl-"):
@@ -1547,6 +1583,10 @@ def _stitch_segment_wavs_and_boundaries(
 
 
 _EN_MALE_TTS_FALLBACKS = (
+    "en-GB-RyanNeural",
+    "en-GB-ThomasNeural",
+    "en-IE-ConnorNeural",
+    "en-GB-AlfieNeural",
     "en-US-AndrewNeural",
     "en-US-BrianNeural",
     "en-US-SteffanNeural",
@@ -1894,15 +1934,16 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str, is_devil: bool = 
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
-    # 16:9: helder zichtbaar zonder te overheersen (48px op 1080p); 9:16: 62px binnen Shorts safe zone
-    font_size = 62 if is_vert else 48
-    outline_w = 5.5 if is_vert else 4.2
-    # Binnen YouTube Shorts safe zone: links 72px, rechts 132px vrijhouden voor knoppen, onderkant 540px boven titel/UI
+    # 16:9: helder zichtbaar zonder te overheersen (48px op 1080p); 9:16: 60px strak binnen Shorts safe zone
+    font_size = 60 if is_vert else 48
+    outline_w = 5.0 if is_vert else 4.0
+    shadow_w = 2.0 if is_vert else 1.5
+    # Binnen YouTube Shorts safe zone: links 72px, rechts 132px vrijhouden voor knoppen, onderkant 520px boven titel/UI
     margin_l = 72 if is_vert else 140
     margin_r = 132 if is_vert else 140
-    margin_v = 540 if is_vert else 56
+    margin_v = 520 if is_vert else 56
 
-    # 3–5 woorden tegelijk in beeld: actief gesproken woord paars (#A855F7 = &H00F755A8&) bij duivel/horror, anders geel (#F4E34A = &H004AE3F4&); ongezegde woorden wit (#FFFFFF = &H00FFFFFF&), zwarte rand (#00000000)
+    # Strakke 2–4 woorden tegelijk: actief woord warm goudgeel (#F4E34A), overige woorden helder wit met zwarte rand + subtiele schaduw
     active_ass = "&H00F755A8&" if is_devil else "&H004AE3F4&"
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -1913,7 +1954,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,{active_ass},&H00000000&,&H00000000,-1,0,0,0,100,100,0,0,1,{outline_w},0,2,{margin_l},{margin_r},{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF&,{active_ass},&H00000000&,&H80000000,-1,0,0,0,100,100,0,0,1,{outline_w},{shadow_w},2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1937,7 +1978,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not norm:
         return header
 
-    chunks = group_caption_chunks(norm, max_words=5)
+    chunks = group_caption_chunks(norm, max_words=4)
     lines: List[str] = []
     prev_end_cs = 0
     for c_idx, chunk in enumerate(chunks):
@@ -1978,6 +2019,18 @@ _ROMANTIC_GIRL_RE = re.compile(
 
 _POSITIVE_WARMTH_RE = re.compile(
     r"\b(warm\s+up|warmed\s+up|warms?\s+up|warmth|more\s+likeable|like\s+(?:you|her|him|them|someone|each\s+other)\s+better|liked\s+(?:them|you|him|her|better)|enjoy(?:ed|ing|s)?|feel(?:s|ing)?\s+(?:human|closer|safe|warm|heard|seen|valued)|rub\s+off|kind(?:ly|ness)?|generous|positive|friendly|smile[sd]?|smiling|trust(?:s|ed|ing)?|open(?:s|ed|ing)?\s+up|closer\s+to\s+you|warmer|appreciat\w*|positie\w*|warmte|warm\s+word\w*|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|glimlach\w*|dichterbij|openstellen|vertrouwen)\b",
+    re.IGNORECASE,
+)
+_BENEFIT_FOR_A_ONLY_RE = re.compile(
+    r"\b(?:works?\s+(?:really\s+)?well\s+for\s+you|good\s+for\s+you|better\s+for\s+you|your\s+(?:benefit|advantage|win|edge|confidence|peace|turn)|gives?\s+you\s+(?:the\s+)?(?:advantage|edge|leverage|clarity)|helps?\s+you\b|werkt\s+(?:heel\s+)?goed\s+voor\s+jou|goed\s+voor\s+jou|in\s+jouw\s+voordeel|jouw\s+(?:voordeel|rust|kracht|voorsprong)|helpt\s+jou\b)\b",
+    re.IGNORECASE,
+)
+_OTHER_PERSON_WARM_RE = re.compile(
+    r"\b(?:she|he|her|him|they|them|partner|girl|woman|man|friend|zij|ze|hij|haar|hem|ander|anderen|vrouw|meisje|man|gesprekspartner)\s+(?:\w+\s+){0,3}(?:smile[sd]?|smiling|warm(?:s|ed)?\s+up|open(?:s|ed)?\s+up|laugh\w*|cheer\w*|applaud\w*|clap\w*|trusts?\s+you|glimlach\w*|lacht|juicht|klapt|opklaart)\b",
+    re.IGNORECASE,
+)
+_PHONE_CHAT_RE = re.compile(
+    r"\b(app[- ]?gesprek|appje|whatsapp|sms|dm|chat(?:gesprek|ten|ting)?|text(?:ing|ed|s)?|bericht(?:je|en)?|telefoon|phone|smartphone|left\s+on\s+read|on\s+read|op\s+gelezen|seen\s+at|no\s+reply|geen\s+reactie|ghost(?:ed|ing)?|blue\s+ticks|blauwe\s+vinkjes|double\s+text\w*)\b",
     re.IGNORECASE,
 )
 _EXPLICIT_RETREAT_RE = re.compile(
@@ -2026,7 +2079,37 @@ def _align_beat_choreography_to_sentence(
                 else:
                     fobj["gender"] = "boy"
 
-    is_positive_warm = bool(_POSITIVE_WARMTH_RE.search(say)) and (
+    is_phone_chat = (
+        bool(_PHONE_CHAT_RE.search(say))
+        or item.get("prop") == "phone"
+        or item.get("scenicAction") == "phone_glow"
+    )
+    if is_phone_chat:
+        item["scenicAction"] = "phone_glow"
+        if not item.get("prop") or item.get("prop") == "none":
+            item["prop"] = "phone"
+        fig_a_phone = next((f for f in figs if f.get("who") != "b"), None)
+        fig_b_phone = next((f for f in figs if f.get("who") == "b"), None)
+        if fig_a_phone:
+            fig_a_phone["pose"] = "scroll_phone"
+            fig_a_phone["at"] = "left" if fig_b_phone else "center"
+        if fig_b_phone:
+            fig_b_phone["at"] = "right"
+            if fig_b_phone.get("pose") in ("idle", "celebrate", "clap", "smile", "hands_up", "check_watch"):
+                fig_b_phone["pose"] = "listen"
+            if fig_b_phone.get("emotion") in ("happy", "shocked"):
+                fig_b_phone["emotion"] = "curious"
+
+    a_benefit_only = bool(_BENEFIT_FOR_A_ONLY_RE.search(say)) and not bool(_OTHER_PERSON_WARM_RE.search(say))
+    if a_benefit_only:
+        for fobj in figs:
+            if fobj.get("who") == "b":
+                if fobj.get("pose") in ("celebrate", "clap", "smile"):
+                    fobj["pose"] = "listen"
+                if fobj.get("emotion") == "happy":
+                    fobj["emotion"] = "curious"
+
+    is_positive_warm = (not a_benefit_only) and bool(_POSITIVE_WARMTH_RE.search(say)) and (
         not _EXPLICIT_RETREAT_RE.search(say) or bool(_NEGATED_RETREAT_RE.search(say)) or bool(_NEGATED_WALK_AWAY_RE.search(say))
     )
     if is_positive_warm:
@@ -2491,7 +2574,7 @@ def run_pre_export_quality_gate(
 
 # ---------------- STAPPEN (ÉÉN STAP PER RUN) ----------------
 
-def step_voicing(video: Dict[str, Any]) -> None:
+def step_voicing(video: Dict[str, Any], copy_vo_to: Optional[Path] = None) -> Dict[str, Any]:
     vid = video["id"]
     uid = video["user_id"]
     default_char_b = (video.get("render_progress") or {}).get("default_character_b")
@@ -2551,174 +2634,257 @@ def step_voicing(video: Dict[str, Any]) -> None:
         loop_meta: Optional[Dict[str, Any]] = None
 
         allow_dialogue_switch = os.environ.get("ALLOW_DIALOGUE_VOICE_SWITCH", "0").strip() == "1"
-        tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
-        beat_segments_map: Dict[int, List[Dict[str, Any]]] = {}
-        narrator_count = 0
-        for idx, b in enumerate(beats):
-            if isinstance(b.get("sectionCard"), dict):
-                continue
-            if allow_dialogue_switch:
-                segs = split_beat_tts_segments(b, voice)
-            else:
-                raw_say = str(b.get("say") or "").strip()
-                clean_say = _prepare_expressive_tts_text(raw_say, "neutral") if raw_say else ""
-                segs = [{
-                    "text": clean_say,
-                    "voice": voice,
-                    "pitch": "+0Hz",
-                    "is_char": False,
-                    "who": "narrator",
-                }] if clean_say else []
-            if not segs:
-                continue
-            beat_segments_map[idx] = segs
-            is_loop_target = loop_active and idx == last_spoken_idx and len(segs) == 1
-            if len(segs) == 1:
-                seg0 = segs[0]
-                synth_text = seg0["text"]
-                if is_loop_target:
-                    l_synth, l_real, l_lead = prepare_loop_bridge_tts_text(b.get("say") or "", beats[first_spoken_idx].get("say") or "")
-                    if l_lead:
-                        synth_text = l_synth
-                        loop_meta = {"idx": idx, "real_text": l_real, "lead": l_lead, "voice": seg0["voice"], "pitch": seg0["pitch"], "rate": profiles[idx]["rate"]}
-                        print(f"[Worker] Naadloze loop actief op beat {idx + 1}: co-articulatie richting '{l_lead}'.", flush=True)
-                if seg0["is_char"]:
-                    print(
-                        f"[Worker] Beat {idx + 1} (personage '{seg0['who']}'): stemwissel -> {seg0['voice']} (pitch={seg0['pitch']}) + tekstwolkje.",
-                        flush=True,
-                    )
-                else:
-                    narrator_count += 1
-                tts_jobs.append((
-                    idx * 1000,
-                    seg0["voice"],
-                    synth_text,
-                    profiles[idx]["rate"],
-                    seg0["pitch"],
-                    "+0%",
-                    work / f"beat_{idx:03d}.mp3",
-                ))
-            else:
-                char_roles = [f"{s['who']}->{s['voice']}" for s in segs if s["is_char"]]
-                print(
-                    f"[Worker] Beat {idx + 1} (inline dialoog): {', '.join(char_roles)}.",
-                    flush=True,
-                )
-                for s_i, seg in enumerate(segs):
-                    tts_jobs.append((
-                        idx * 1000 + s_i,
-                        seg["voice"],
-                        seg["text"],
-                        profiles[idx]["rate"],
-                        seg["pitch"],
-                        "+0%",
-                        work / f"beat_{idx:03d}_s{s_i:02d}.mp3",
-                    ))
-        print(
-            f"[Worker] Strikte stemvergrendeling actief: {narrator_count}/{len(beats)} beats met één vaste stem ({voice}, rate={profiles[0]['rate']}, pitch=+0Hz).",
-            flush=True,
-        )
-        # Strikt sequentieel (concurrency=1 + 2s pauze) en lock_strict_voice voorkomt stemwisselingen halverwege
+        narrator_pitch = get_narrator_pitch(voice)
         tts_voice_remap: Dict[str, str] = {}
-        raw_bounds_map = (
-            asyncio.run(
-                _tts_batch_async(
-                    tts_jobs,
-                    concurrency=1,
-                    request_delay_sec=TTS_REQUEST_DELAY_SEC,
-                    voice_remap=tts_voice_remap,
-                    lock_strict_voice=not allow_dialogue_switch,
-                )
-            )
-            if tts_jobs
-            else {}
-        )
-
         bounds_map: Dict[int, List[Dict[str, Any]]] = {}
         beat_trim_leads: List[float] = []
         beat_gaps: List[float] = []
-        for idx, b in enumerate(beats):
-            if isinstance(b.get("sectionCard"), dict):
-                concat_parts.append(silence_card_wav)
-                beat_trim_leads.append(0.0)
-                beat_durations.append(SECTION_CARD_DURATION_SEC)
-                beat_gaps.append(SECTION_CARD_DURATION_SEC)
-                continue
-            segs = beat_segments_map.get(idx) or []
-            wav_p = work / f"beat_{idx:03d}.wav"
-            if len(segs) > 1:
-                seg_paths = [work / f"beat_{idx:03d}_s{s_i:02d}.mp3" for s_i in range(len(segs))]
-                seg_bounds = [raw_bounds_map.get(idx * 1000 + s_i, []) for s_i in range(len(segs))]
-                bounds_map[idx] = _stitch_segment_wavs_and_boundaries(seg_paths, seg_bounds, wav_p)
-                beat_trim_leads.append(0.0)
-            else:
-                mp3_p = work / f"beat_{idx:03d}.mp3"
-                raw_b = raw_bounds_map.get(idx * 1000, [])
-                if loop_meta and idx == loop_meta["idx"]:
-                    cut_sec, real_b = compute_loop_cut_sec(raw_b, loop_meta["real_text"])
-                    if cut_sec is not None:
-                        trim_lead = convert_beat_mp3_to_wav(
-                            mp3_p, wav_p, "", cut_after_sec=cut_sec, fade_out_sec=0.012, trail_pad_sec=0.0,
-                        )
-                        bounds_map[idx] = real_b
-                    else:
-                        # Veilige fallback: spreek alleen de echte laatste zin in zonder dummy-woorden
-                        fb_mp3 = work / f"beat_{idx:03d}_loopfb.mp3"
-                        fb_bounds_map = asyncio.run(_tts_batch_async([(
-                            idx * 1000, tts_voice_remap.get(loop_meta["voice"], loop_meta["voice"]), loop_meta["real_text"],
-                            loop_meta["rate"], loop_meta["pitch"], "+0%", fb_mp3,
-                        )], concurrency=1, request_delay_sec=TTS_REQUEST_DELAY_SEC, voice_remap=tts_voice_remap))
-                        trim_lead = convert_beat_mp3_to_wav(
-                            fb_mp3, wav_p, "", fade_out_sec=0.012, trail_pad_sec=0.0,
-                        )
-                        bounds_map[idx] = fb_bounds_map.get(idx * 1000, [])
-                    beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
-                else:
-                    trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
-                    beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
-                    bounds_map[idx] = raw_b
-            info = ffprobe_info(wav_p)
-            speech_dur = info["duration"]
-            if speech_dur <= 0:
-                raise RuntimeError(f"Beat {idx + 1} leverde een audio-duur van 0s op.")
 
-            concat_parts.append(wav_p)
-            if idx < len(beats) - 1 and not isinstance(beats[idx + 1].get("sectionCard"), dict):
-                use_dramatic = bool(profiles[idx + 1]["pause_before"])
-                gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
-                concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
-                beat_durations.append(round(speech_dur + gap_sec, 4))
-                beat_gaps.append(gap_sec)
-            else:
-                beat_durations.append(round(speech_dur, 4))
-                beat_gaps.append(0.0)
-
-        beat_boundaries = [bounds_map.get(i, []) for i in range(len(beats))]
-        exact_words = build_fallback_whisper_words(
-            beats,
-            beat_durations,
-            beat_boundaries=beat_boundaries,
-            beat_trim_leads=beat_trim_leads,
-            beat_gaps=beat_gaps,
+        # Snelle single-pass full-script synthese: 1 vaste verteller, 100% constante toon & klemtoon én ~10x sneller
+        use_single_pass = (
+            (not allow_dialogue_switch)
+            and (not loop_active)
+            and all(not isinstance(b.get("sectionCard"), dict) for b in beats)
+            and len(spoken_indices) >= 1
         )
+        single_pass_ok = False
+        if use_single_pass:
+            beat_texts = [
+                _prepare_expressive_tts_text(str(b.get("say") or "").strip(), "neutral")
+                for b in beats
+            ]
+            full_text = " ".join(t for t in beat_texts if t)
+            full_mp3 = work / "full_narration.mp3"
+            full_wav = work / "voiceover.wav"
+            try:
+                t_sp = time.time()
+                print(
+                    f"[Worker] Single-pass vertelstem synthese ({voice}, rate={profiles[0]['rate']}, pitch={narrator_pitch})...",
+                    flush=True,
+                )
+                sp_bounds = asyncio.run(
+                    _tts_to_mp3(full_text, voice, profiles[0]["rate"], full_mp3, pitch=narrator_pitch, volume="+0%")
+                )
+                if full_mp3.exists() and full_mp3.stat().st_size > 0 and sp_bounds:
+                    trim_lead = convert_beat_mp3_to_wav(full_mp3, full_wav, "")
+                    safe_lead = float(trim_lead) if isinstance(trim_lead, (int, float)) else 0.0
+                    full_dur = max(0.5, ffprobe_info(full_wav)["duration"])
+                    aligned_all = align_word_boundaries_to_script(
+                        full_text, sp_bounds, beat_start=0.0, speech_dur=full_dur, trim_lead=safe_lead
+                    )
+                    # Verdeel de exacte woordtijden terug over elke beat zodat visuele cuts exact op de stem vallen
+                    cursor_w = 0
+                    for idx, b_txt in enumerate(beat_texts):
+                        n_tok = len([t for t in re.sub(r"\s+", " ", b_txt).split(" ") if t.strip()])
+                        seg_words = aligned_all[cursor_w : cursor_w + n_tok]
+                        cursor_w += n_tok
+                        b_start = seg_words[0]["start"] if seg_words else (sum(beat_durations) if beat_durations else 0.0)
+                        b_end = seg_words[-1]["end"] if seg_words else b_start + 0.5
+                        if idx < len(beat_texts) - 1:
+                            nxt_tok_idx = cursor_w
+                            if nxt_tok_idx < len(aligned_all):
+                                b_end = max(b_end, aligned_all[nxt_tok_idx]["start"])
+                        else:
+                            b_end = max(b_end, full_dur)
+                        bd = max(0.25, round(b_end - b_start, 4))
+                        beat_durations.append(bd)
+                        beat_gaps.append(0.0)
+                        beat_trim_leads.append(0.0)
+                        bounds_map[idx] = [
+                            {"text": w["word"], "offset": max(0.0, w["start"] - b_start), "duration": max(0.06, w["end"] - w["start"])}
+                            for w in seg_words
+                        ]
+                    # Normaliseer totale duur exact op full_dur
+                    sum_bd = sum(beat_durations)
+                    if sum_bd > 0 and abs(sum_bd - full_dur) > 0.01:
+                        beat_durations[-1] = max(0.25, round(beat_durations[-1] + (full_dur - sum_bd), 4))
+                    single_pass_ok = True
+                    exact_words = aligned_all
+                    vo_wav = full_wav
+                    print(
+                        f"[Worker] Single-pass vertelstem klaar in {time.time() - t_sp:.1f}s ({full_dur:.2f}s, {len(exact_words)} woorden, 100% constante toon).",
+                        flush=True,
+                    )
+            except Exception as sp_exc:
+                print(f"[Worker] Single-pass TTS overgeslagen, schakel over op parallelle beat-synthese: {sp_exc}", flush=True)
+                beat_durations.clear()
+                beat_gaps.clear()
+                beat_trim_leads.clear()
+                bounds_map.clear()
 
-        concat_txt = work / "vo_concat.txt"
-        concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
-        vo_wav = work / "voiceover.wav"
-        run_cmd([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-            "-c:a", "pcm_s16le", str(vo_wav),
-        ])
+        if not single_pass_ok:
+            tts_jobs: List[Tuple[int, str, str, str, str, str, Path]] = []
+            beat_segments_map: Dict[int, List[Dict[str, Any]]] = {}
+            narrator_count = 0
+            for idx, b in enumerate(beats):
+                if isinstance(b.get("sectionCard"), dict):
+                    continue
+                if allow_dialogue_switch:
+                    segs = split_beat_tts_segments(b, voice)
+                else:
+                    raw_say = str(b.get("say") or "").strip()
+                    clean_say = _prepare_expressive_tts_text(raw_say, "neutral") if raw_say else ""
+                    segs = [{
+                        "text": clean_say,
+                        "voice": voice,
+                        "pitch": narrator_pitch,
+                        "is_char": False,
+                        "who": "narrator",
+                    }] if clean_say else []
+                if not segs:
+                    continue
+                beat_segments_map[idx] = segs
+                is_loop_target = loop_active and idx == last_spoken_idx and len(segs) == 1
+                if len(segs) == 1:
+                    seg0 = segs[0]
+                    synth_text = seg0["text"]
+                    if is_loop_target:
+                        l_synth, l_real, l_lead = prepare_loop_bridge_tts_text(b.get("say") or "", beats[first_spoken_idx].get("say") or "")
+                        if l_lead:
+                            synth_text = l_synth
+                            loop_meta = {"idx": idx, "real_text": l_real, "lead": l_lead, "voice": seg0["voice"], "pitch": seg0["pitch"], "rate": profiles[idx]["rate"]}
+                            print(f"[Worker] Naadloze loop actief op beat {idx + 1}: co-articulatie richting '{l_lead}'.", flush=True)
+                    if seg0["is_char"]:
+                        print(
+                            f"[Worker] Beat {idx + 1} (personage '{seg0['who']}'): stemwissel -> {seg0['voice']} (pitch={seg0['pitch']}) + tekstwolkje.",
+                            flush=True,
+                        )
+                    else:
+                        narrator_count += 1
+                    tts_jobs.append((
+                        idx * 1000,
+                        seg0["voice"],
+                        synth_text,
+                        profiles[idx]["rate"],
+                        seg0["pitch"],
+                        "+0%",
+                        work / f"beat_{idx:03d}.mp3",
+                    ))
+                else:
+                    char_roles = [f"{s['who']}->{s['voice']}" for s in segs if s["is_char"]]
+                    print(
+                        f"[Worker] Beat {idx + 1} (inline dialoog): {', '.join(char_roles)}.",
+                        flush=True,
+                    )
+                    for s_i, seg in enumerate(segs):
+                        tts_jobs.append((
+                            idx * 1000 + s_i,
+                            seg["voice"],
+                            seg["text"],
+                            profiles[idx]["rate"],
+                            seg["pitch"],
+                            "+0%",
+                            work / f"beat_{idx:03d}_s{s_i:02d}.mp3",
+                        ))
+            print(
+                f"[Worker] Strikte stemvergrendeling actief: {narrator_count}/{len(beats)} beats met één vaste stem ({voice}, rate={profiles[0]['rate']}, pitch={narrator_pitch}).",
+                flush=True,
+            )
+            # Begrensde parallelle synthese (concurrency=3) met lock_strict_voice voorkomt stemwisselingen én wint ~25s+ per video
+            raw_bounds_map = (
+                asyncio.run(
+                    _tts_batch_async(
+                        tts_jobs,
+                        concurrency=3 if not allow_dialogue_switch else 1,
+                        request_delay_sec=TTS_REQUEST_DELAY_SEC,
+                        voice_remap=tts_voice_remap,
+                        lock_strict_voice=not allow_dialogue_switch,
+                    )
+                )
+                if tts_jobs
+                else {}
+            )
+
+        if not single_pass_ok:
+            bounds_map = {}
+            beat_trim_leads = []
+            beat_gaps = []
+            for idx, b in enumerate(beats):
+                if isinstance(b.get("sectionCard"), dict):
+                    concat_parts.append(silence_card_wav)
+                    beat_trim_leads.append(0.0)
+                    beat_durations.append(SECTION_CARD_DURATION_SEC)
+                    beat_gaps.append(SECTION_CARD_DURATION_SEC)
+                    continue
+                segs = beat_segments_map.get(idx) or []
+                wav_p = work / f"beat_{idx:03d}.wav"
+                if len(segs) > 1:
+                    seg_paths = [work / f"beat_{idx:03d}_s{s_i:02d}.mp3" for s_i in range(len(segs))]
+                    seg_bounds = [raw_bounds_map.get(idx * 1000 + s_i, []) for s_i in range(len(segs))]
+                    bounds_map[idx] = _stitch_segment_wavs_and_boundaries(seg_paths, seg_bounds, wav_p)
+                    beat_trim_leads.append(0.0)
+                else:
+                    mp3_p = work / f"beat_{idx:03d}.mp3"
+                    raw_b = raw_bounds_map.get(idx * 1000, [])
+                    if loop_meta and idx == loop_meta["idx"]:
+                        cut_sec, real_b = compute_loop_cut_sec(raw_b, loop_meta["real_text"])
+                        if cut_sec is not None:
+                            trim_lead = convert_beat_mp3_to_wav(
+                                mp3_p, wav_p, "", cut_after_sec=cut_sec, fade_out_sec=0.012, trail_pad_sec=0.0,
+                            )
+                            bounds_map[idx] = real_b
+                        else:
+                            # Veilige fallback: spreek alleen de echte laatste zin in zonder dummy-woorden
+                            fb_mp3 = work / f"beat_{idx:03d}_loopfb.mp3"
+                            fb_bounds_map = asyncio.run(_tts_batch_async([(
+                                idx * 1000, tts_voice_remap.get(loop_meta["voice"], loop_meta["voice"]), loop_meta["real_text"],
+                                loop_meta["rate"], loop_meta["pitch"], "+0%", fb_mp3,
+                            )], concurrency=1, request_delay_sec=TTS_REQUEST_DELAY_SEC, voice_remap=tts_voice_remap))
+                            trim_lead = convert_beat_mp3_to_wav(
+                                fb_mp3, wav_p, "", fade_out_sec=0.012, trail_pad_sec=0.0,
+                            )
+                            bounds_map[idx] = fb_bounds_map.get(idx * 1000, [])
+                        beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
+                    else:
+                        trim_lead = convert_beat_mp3_to_wav(mp3_p, wav_p, "")
+                        beat_trim_leads.append(trim_lead if isinstance(trim_lead, (int, float)) else 0.0)
+                        bounds_map[idx] = raw_b
+                info = ffprobe_info(wav_p)
+                speech_dur = info["duration"]
+                if speech_dur <= 0:
+                    raise RuntimeError(f"Beat {idx + 1} leverde een audio-duur van 0s op.")
+
+                concat_parts.append(wav_p)
+                if idx < len(beats) - 1 and not isinstance(beats[idx + 1].get("sectionCard"), dict):
+                    use_dramatic = bool(profiles[idx + 1]["pause_before"])
+                    gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
+                    concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
+                    beat_durations.append(round(speech_dur + gap_sec, 4))
+                    beat_gaps.append(gap_sec)
+                else:
+                    beat_durations.append(round(speech_dur, 4))
+                    beat_gaps.append(0.0)
+
+            beat_boundaries = [bounds_map.get(i, []) for i in range(len(beats))]
+            exact_words = build_fallback_whisper_words(
+                beats,
+                beat_durations,
+                beat_boundaries=beat_boundaries,
+                beat_trim_leads=beat_trim_leads,
+                beat_gaps=beat_gaps,
+            )
+
+            concat_txt = work / "vo_concat.txt"
+            concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in concat_parts), encoding="utf-8")
+            vo_wav = work / "voiceover.wav"
+            run_cmd([
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                "-c:a", "pcm_s16le", str(vo_wav),
+            ])
 
         vo_dur = ffprobe_info(vo_wav)["duration"]
+        vo_bytes = vo_wav.read_bytes()
+        if copy_vo_to is not None:
+            copy_vo_to.parent.mkdir(parents=True, exist_ok=True)
+            copy_vo_to.write_bytes(vo_bytes)
         vo_path = sb_upload_private(
             f"{uid}/{vid}/voiceover.wav",
-            vo_wav.read_bytes(),
+            vo_bytes,
             "audio/wav",
         )
 
-        sb_patch(f"explainer_videos?id=eq.{vid}", {
+        vo_patch = {
             "beat_durations": beat_durations,
             "whisper_words": exact_words,
             "voiceover_path": vo_path,
@@ -2726,15 +2892,21 @@ def step_voicing(video: Dict[str, Any]) -> None:
             "last_completed_step": "voicing",
             "status": "voicing",
             "error_message": None,
-        })
+        }
+        sb_patch(f"explainer_videos?id=eq.{vid}", vo_patch)
         print(f"[Worker] Voicing afgerond ({vo_dur:.2f}s, {len(exact_words)} exacte scriptwoorden).", flush=True)
+        return {**video, **vo_patch}
 
 
-def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
+def step_rendering(
+    video: Dict[str, Any],
+    run_start_ts: float,
+    local_vo_wav: Optional[Path] = None,
+) -> None:
     vid = video["id"]
     uid = video["user_id"]
     vo_path = video.get("voiceover_path")
-    if not vo_path:
+    if not vo_path and (local_vo_wav is None or not local_vo_wav.exists()):
         raise RuntimeError("Voice-over WAV ontbreekt; zet video terug naar 'queued'.")
 
     default_char_b = (video.get("render_progress") or {}).get("default_character_b")
@@ -2756,8 +2928,11 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
 
     with tempfile.TemporaryDirectory(prefix="ren_") as tmp:
         work = Path(tmp)
-        vo_wav = work / "voiceover.wav"
-        sb_download_private(vo_path, vo_wav)
+        if local_vo_wav is not None and local_vo_wav.exists():
+            vo_wav = local_vo_wav
+        else:
+            vo_wav = work / "voiceover.wav"
+            sb_download_private(vo_path, vo_wav)
 
         whisper_words = video.get("whisper_words") or []
         spoken_from_beats = sum(
@@ -2789,6 +2964,7 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         done_chunks: List[Dict[str, Any]] = list(progress.get("chunks") or [])
         done_indices = {int(c["index"]) for c in done_chunks if "index" in c}
 
+        local_chunk_map: Dict[int, Path] = {}
         for chunk in chunks_plan:
             idx = chunk["index"]
             if idx in done_indices:
@@ -2815,13 +2991,16 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
                 start_frame=chunk["start_frame"],
                 end_frame=chunk["end_frame"],
                 out_mp4=chunk_mp4,
-                whisper_words=video.get("whisper_words") or [],
+                whisper_words=whisper_words,
             )
-            remote_chunk, _ = upload_mp4_with_size_limit(
-                f"{uid}/{vid}/chunks/chunk_{idx:03d}.mp4",
-                chunk_mp4,
-                work,
-            )
+            local_chunk_map[idx] = chunk_mp4
+            remote_chunk = ""
+            if len(chunks_plan) > 1:
+                remote_chunk, _ = upload_mp4_with_size_limit(
+                    f"{uid}/{vid}/chunks/chunk_{idx:03d}.mp4",
+                    chunk_mp4,
+                    work,
+                )
             done_chunks.append({
                 "index": idx,
                 "path": remote_chunk,
@@ -2829,20 +3008,25 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
                 "end_beat": chunk["end_beat"],
             })
             done_chunks.sort(key=lambda c: int(c["index"]))
-            sb_patch(f"explainer_videos?id=eq.{vid}", {
-                "render_progress": {
-                    "chunks": done_chunks,
-                    "completed_chunks": len(done_chunks),
-                    "total_chunks": len(chunks_plan),
-                }
-            })
+            if len(chunks_plan) > 1:
+                sb_patch(f"explainer_videos?id=eq.{vid}", {
+                    "render_progress": {
+                        "chunks": done_chunks,
+                        "completed_chunks": len(done_chunks),
+                        "total_chunks": len(chunks_plan),
+                    }
+                })
 
-        # Alle chunks gereed -> samenvoegen + voice-over eraan koppelen
+        # Alle chunks gereed -> hergebruik lokale chunks direct (geen onnodige re-download)
         local_chunks: List[Path] = []
         for c in sorted(done_chunks, key=lambda x: int(x["index"])):
-            lp = work / f"dl_chunk_{int(c['index']):03d}.mp4"
-            sb_download_private(c["path"], lp)
-            local_chunks.append(lp)
+            c_idx = int(c["index"])
+            if c_idx in local_chunk_map and local_chunk_map[c_idx].exists():
+                local_chunks.append(local_chunk_map[c_idx])
+            else:
+                lp = work / f"dl_chunk_{c_idx:03d}.mp4"
+                sb_download_private(c["path"], lp)
+                local_chunks.append(lp)
 
         if len(local_chunks) == 1:
             stitched_silent = local_chunks[0]
@@ -2870,7 +3054,6 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         # Voer direct checking + final mix uit op de lokale rendered_mp4 (zodat we hem niet hoeven te uploaden naar Supabase Storage)
         fmt = "16:9" if video.get("format") == "16:9" else "9:16"
         vo_dur = max(1.0, ffprobe_info(vo_wav)["duration"])
-        whisper_words = video.get("whisper_words") or []
         script_text = str(video.get("script") or "")
         music_path = video.get("music_path")
 
@@ -2885,28 +3068,34 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         ass_path = work / "subs.ass"
         ass_path.write_text(build_ass_subtitles(whisper_words, fmt, is_devil=_is_devil_video(video)), encoding="utf-8")
 
-        bgm_path: Optional[Path] = None
-        if isinstance(music_path, str) and music_path.strip() and not music_path.startswith("auto:"):
-            bgm_path = work / f"music_input{Path(music_path).suffix or '.mp3'}"
-            sb_download_private(music_path, bgm_path)
-        else:
-            t_bgm = time.time()
-            bgm_path, bgm_desc = resolve_background_music(music_path, script_text, vo_dur, work)
-            print(f"[Worker] Achtergrondmuziek gekozen ({time.time() - t_bgm:.1f}s): {bgm_desc}", flush=True)
+        def _prepare_bgm() -> Tuple[Optional[Path], str]:
+            if isinstance(music_path, str) and music_path.strip() and not music_path.startswith("auto:"):
+                bp = work / f"music_input{Path(music_path).suffix or '.mp3'}"
+                sb_download_private(music_path, bp)
+                return bp, "custom"
+            return resolve_background_music(music_path, script_text, vo_dur, work)
 
-        sfx_path: Optional[Path] = None
-        if music_path != "auto:none":
+        def _prepare_sfx() -> Optional[Path]:
+            if music_path == "auto:none":
+                return None
             from music_selector import generate_subtle_sfx_wav
             beats_raw = sanitize_beats(video.get("beats"))
             bd_raw = video.get("beat_durations") or []
-            if beats_raw and bd_raw:
-                t_sfx = time.time()
-                print("[Worker] Subtiele geluidseffecten genereren...", flush=True)
-                sfx_path = generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
-                print(
-                    f"[Worker] Geluidseffecten {'klaar' if sfx_path else 'overgeslagen'} ({time.time() - t_sfx:.1f}s).",
-                    flush=True,
-                )
+            if not beats_raw or not bd_raw:
+                return None
+            return generate_subtle_sfx_wav(beats_raw, bd_raw, vo_dur, work / "sfx_subtle.wav")
+
+        t_audio_prep = time.time()
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_bgm = pool.submit(_prepare_bgm)
+            f_sfx = pool.submit(_prepare_sfx)
+            bgm_path, bgm_desc = f_bgm.result()
+            sfx_path = f_sfx.result()
+        print(
+            f"[Worker] BGM + SFX parallel gereed ({time.time() - t_audio_prep:.1f}s): {bgm_desc}, sfx={'ja' if sfx_path else 'nee'}",
+            flush=True,
+        )
 
         final_mp4 = work / "final.mp4"
         beats_for_loop = sanitize_beats(video.get("beats"))
@@ -2919,9 +3108,11 @@ def step_rendering(video: Dict[str, Any], run_start_ts: float) -> None:
         chunk_paths = [
             c.get("path")
             for c in done_chunks
-            if isinstance(c, dict)
+            if isinstance(c, dict) and c.get("path")
         ]
-        sb_delete_private([vo_path, *chunk_paths])
+        to_delete = [p for p in (vo_path, *chunk_paths) if p]
+        if to_delete:
+            sb_delete_private(to_delete)
 
         sb_patch(f"explainer_videos?id=eq.{vid}", {
             "final_video_path": final_path,
@@ -3020,36 +3211,42 @@ def mix_final_video(
     seamless_loop: bool = False,
     max_bytes: Optional[int] = MAX_STORAGE_FILE_BYTES,
 ) -> None:
-    """Normaliseert stem (-16 LUFS), subtiele muziek (-27 LUFS) en optionele zachte SFX vóór amix en brandt ASS-ondertiteling in."""
+    """Parallelle audionormalisatie: zware constante vertelstem (-14.5 LUFS / LRA 4.0 zoals referentie), subtiele muziek (-27 LUFS) en zachte SFX."""
+    from concurrent.futures import ThreadPoolExecutor
+
     vo_dur = max(0.5, ffprobe_info(vo_wav)["duration"])
     src_info = ffprobe_info(ren_mp4)
     orig_w = int(src_info.get("width") or 1080)
     orig_h = int(src_info.get("height") or 1920)
 
     t_norm = time.time()
-    print(f"[Worker] Audio normaliseren (voice-over, {vo_dur:.1f}s)...", flush=True)
+    print(f"[Worker] Parallelle audionormalisatie (voice-over warm & constant, {vo_dur:.1f}s)...", flush=True)
     vo_norm = work / "voice_norm.wav"
-    run_cmd([
-        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-        "-i", str(vo_wav),
-        "-af",
-        "aresample=44100,aformat=channel_layouts=stereo,"
-        "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,"
-        "loudnorm=I=-16:TP=-1.5:LRA=9",
-        "-c:a", "pcm_s16le", str(vo_norm),
-    ])
-
     ass_filter_path = ass_path.as_posix().replace(":", "\\:").replace("'", "\\'")
     use_music = bgm_path is not None and bgm_path.exists() and ffprobe_info(bgm_path)["has_audio"]
     use_sfx = sfx_path is not None and sfx_path.exists() and ffprobe_info(sfx_path)["has_audio"]
 
-    inputs: List[str] = ["-i", str(ren_mp4), "-i", str(vo_norm)]
-    mix_labels = ["[1:a]"]
-    next_idx = 2
+    bgm_norm = work / "music_norm.wav"
+    sfx_norm = work / "sfx_norm.wav"
 
-    if use_music and bgm_path is not None:
-        print("[Worker] Audio normaliseren (achtergrondmuziek)...", flush=True)
-        bgm_norm = work / "music_norm.wav"
+    def _norm_voice() -> None:
+        # Diepe Europese vertelstem warmte-EQ + stabiele compressie/loudnorm (matcht referentie -14.2 LUFS / LRA 2.6)
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(vo_wav),
+            "-af",
+            "aresample=44100,aformat=channel_layouts=stereo,"
+            "highpass=f=60,"
+            "equalizer=f=115:t=q:w=1.2:g=3.2,"
+            "equalizer=f=240:t=q:w=1.4:g=1.4,"
+            "equalizer=f=3100:t=q:w=1.5:g=1.6,"
+            "acompressor=threshold=-20dB:ratio=3.5:attack=8:release=110:makeup=2dB,"
+            "loudnorm=I=-14.5:TP=-1.2:LRA=4.0",
+            "-c:a", "pcm_s16le", str(vo_norm),
+        ])
+
+    def _norm_music() -> None:
+        assert bgm_path is not None
         fade_in_d = 0.03 if seamless_loop else min(0.9, vo_dur * 0.25)
         fade_out_d = 0.03 if seamless_loop else min(1.2, vo_dur * 0.30)
         fade_out_st = max(fade_in_d + 0.05, vo_dur - fade_out_d)
@@ -3059,24 +3256,40 @@ def mix_final_video(
             "-t", f"{vo_dur + 0.5:.3f}",
             "-af",
             "aresample=44100,aformat=channel_layouts=stereo,"
-            "lowpass=f=2400,"
-            "loudnorm=I=-27:TP=-3.0:LRA=7,"
+            "lowpass=f=4800,"
+            "loudnorm=I=-24.5:TP=-2.5:LRA=6,"
             f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}",
             "-c:a", "pcm_s16le", str(bgm_norm),
         ])
-        inputs.extend(["-i", str(bgm_norm)])
-        mix_labels.append(f"[{next_idx}:a]")
-        next_idx += 1
 
-    if use_sfx and sfx_path is not None:
-        print("[Worker] Audio normaliseren (SFX)...", flush=True)
-        sfx_norm = work / "sfx_norm.wav"
+    def _norm_sfx() -> None:
+        assert sfx_path is not None
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(sfx_path),
-            "-af", "aresample=44100,aformat=channel_layouts=stereo,lowpass=f=2000,volume=0.45",
+            "-af", "aresample=44100,aformat=channel_layouts=stereo,lowpass=f=8500,volume=0.72",
             "-c:a", "pcm_s16le", str(sfx_norm),
         ])
+
+    tasks = [_norm_voice]
+    if use_music and bgm_path is not None:
+        tasks.append(_norm_music)
+    if use_sfx and sfx_path is not None:
+        tasks.append(_norm_sfx)
+
+    with ThreadPoolExecutor(max_workers=len(tasks)) as ex:
+        futs = [ex.submit(fn) for fn in tasks]
+        for fut in futs:
+            fut.result()
+
+    inputs: List[str] = ["-i", str(ren_mp4), "-i", str(vo_norm)]
+    mix_labels = ["[1:a]"]
+    next_idx = 2
+    if use_music and bgm_path is not None:
+        inputs.extend(["-i", str(bgm_norm)])
+        mix_labels.append(f"[{next_idx}:a]")
+        next_idx += 1
+    if use_sfx and sfx_path is not None:
         inputs.extend(["-i", str(sfx_norm)])
         mix_labels.append(f"[{next_idx}:a]")
         next_idx += 1
@@ -3257,7 +3470,13 @@ def run_single_step() -> Tuple[int, bool]:
 
     try:
         if status == "queued":
-            step_voicing(video)
+            # Fast-path: draai voicing + rendering + checking + eindmix direct door in 1 cyclus zonder WAV re-download
+            with tempfile.TemporaryDirectory(prefix="fastjob_") as ftmp:
+                local_vo = Path(ftmp) / "voiceover.wav"
+                updated_video = step_voicing(video, copy_vo_to=local_vo)
+                status = "voicing"
+                if (time.time() - run_start_ts) < RUN_SOFT_LIMIT_SECONDS:
+                    step_rendering(updated_video, run_start_ts, local_vo_wav=local_vo)
         elif status == "voicing":
             step_rendering(video, run_start_ts)
         elif status == "rendering":
@@ -3311,12 +3530,20 @@ def main() -> int:
         rc, _ = run_single_step()
         return rc
 
+    idle_streak = 0
     while True:
         rc, worked = run_single_step()
         if worked:
-            time.sleep(0.4)
+            idle_streak = 0
+            time.sleep(0.05)
+        elif rc != 0:
+            idle_streak = 0
+            time.sleep(5.0)
         else:
-            time.sleep(10 if rc != 0 else 8)
+            idle_streak = min(idle_streak + 1, 10)
+            # Adaptieve snelle polling: direct oppakken (1.5s), zachtjes terugschalen bij lange stilte (max 5s)
+            wait_s = min(5.0, 1.5 + idle_streak * 0.35)
+            time.sleep(wait_s)
 
 
 if __name__ == "__main__":

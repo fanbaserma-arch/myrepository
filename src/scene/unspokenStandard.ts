@@ -31,6 +31,7 @@ import {
   BeatProp,
   ExplainerVideoRow,
   SceneLighting,
+  ScenicAction,
   VideoFormat,
   VideoTempo,
 } from './types';
@@ -972,17 +973,18 @@ function buildChoreographyStep(
 ): {
   prop: BeatProp;
   lighting: SceneLighting;
+  scenicAction?: ScenicAction;
   figures: BeatFigure[];
   arrow?: { from: 'a' | 'b'; to: 'a' | 'b' };
 } {
   const palettes: Record<
     PsychologyThemeId,
-    Array<{ prop: BeatProp; lighting: SceneLighting; figures: BeatFigure[]; arrow?: { from: 'a' | 'b'; to: 'a' | 'b' } }>
+    Array<{ prop: BeatProp; lighting: SceneLighting; scenicAction?: ScenicAction; figures: BeatFigure[]; arrow?: { from: 'a' | 'b'; to: 'a' | 'b' } }>
   > = {
     liefde: [
       { prop: 'broken_heart', lighting: 'spotlight', figures: [{ who: 'a', pose: 'lean_in', at: 'left', emotion: 'tense', gender: 'boy' }, { who: 'b', pose: 'step_back', at: 'right', emotion: 'neutral', gender: 'girl' }] },
       { prop: 'question', lighting: 'dual_spot', figures: [{ who: 'a', pose: 'think', at: 'left', emotion: 'curious', gender: 'boy' }, { who: 'b', pose: 'arms_crossed', at: 'right', emotion: 'tense', gender: 'girl' }], arrow: { from: 'a', to: 'b' } },
-      { prop: 'phone', lighting: 'dramatic', figures: [{ who: 'a', pose: 'facepalm', at: 'center', emotion: 'tense', gender: 'boy' }] },
+      { prop: 'phone', lighting: 'dramatic', scenicAction: 'phone_glow', figures: [{ who: 'a', pose: 'scroll_phone', at: 'center', emotion: 'tense', gender: 'boy' }] },
       { prop: 'warning', lighting: 'spotlight', figures: [{ who: 'a', pose: 'walk_toward', at: 'left', emotion: 'tense', gender: 'boy' }, { who: 'b', pose: 'walk_away', at: 'right', emotion: 'tense', gender: 'girl' }] },
       { prop: 'lightbulb', lighting: 'warm_glow', figures: [{ who: 'a', pose: 'explain', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'listen', at: 'right', emotion: 'curious', gender: 'girl' }] },
       { prop: 'speech', lighting: 'spotlight', figures: [{ who: 'a', pose: 'listen', at: 'left', emotion: 'confident', gender: 'boy' }, { who: 'b', pose: 'talk', at: 'right', emotion: 'confident', gender: 'girl' }], arrow: { from: 'b', to: 'a' } },
@@ -1055,6 +1057,7 @@ function buildChoreographyStep(
   return {
     prop: safeProp,
     lighting: section === 'hook' ? 'spotlight' : section === 'payoff' ? 'halo' : base.lighting,
+    ...(base.scenicAction ? { scenicAction: base.scenicAction } : {}),
     figures: base.figures.map((f) => ({ ...f })),
     ...(base.arrow ? { arrow: { ...base.arrow } } : {}),
   };
@@ -1350,6 +1353,16 @@ export function buildUnspokenStandardPackage(params: {
             figs[otherIdx].pose = 'listen';
           }
         }
+        const isPhoneScene =
+          choreo.prop === 'phone' ||
+          choreo.scenicAction === 'phone_glow' ||
+          /\b(text|texting|txt|dm|sms|appje|app-gesprek|whatsapp|chat|message|bericht|left\s+on\s+read|seen\s+at|ghost(?:ed|ing)?)\b/i.test(sentenceText);
+        const resolvedScenicAction: ScenicAction | undefined = isPhoneScene
+          ? 'phone_glow'
+          : choreo.scenicAction;
+        if (isPhoneScene && figs[0]) {
+          figs[0].pose = 'scroll_phone';
+        }
         builtBeats.push({
           say: sentenceText,
           title: ci === 0 ? normalizeBeatTitle(sec.beatTitle) : normalizeBeatTitle(
@@ -1361,8 +1374,9 @@ export function buildUnspokenStandardPackage(params: {
                   ? (lang === 'nl' ? 'NAADLOZE LOOP' : 'THE LOOP')
                   : sec.beatTitle,
           ),
-          prop: choreo.prop,
+          prop: isPhoneScene ? 'phone' : choreo.prop,
           lighting: choreo.lighting,
+          ...(resolvedScenicAction ? { scenicAction: resolvedScenicAction } : {}),
           figures: figs,
           ...(quoteCue
             ? {

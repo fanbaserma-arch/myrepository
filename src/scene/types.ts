@@ -171,6 +171,13 @@ export type ContrastTone = 'none' | 'wrong' | 'pause' | 'right';
 export const ALLOWED_ROOM_SETTINGS = [
   'none',
   'conversation_room',
+  'living_room_couch',
+  'bedroom_night',
+  'courtyard_gate',
+  'dining_room',
+  'cafe_patio',
+  'night_alley',
+  'street_cafe',
   'office_desk',
   'kitchen',
   'grand_doorway',
@@ -356,14 +363,18 @@ export interface VoiceOption {
 }
 
 export const EDGE_TTS_VOICES: VoiceOption[] = [
-  { id: 'nl-NL-FennaNeural', label: 'Nederlands · Fenna (helder, standaard)' },
-  { id: 'nl-NL-ColetteNeural', label: 'Nederlands · Colette (rustig)' },
-  { id: 'nl-NL-MaartenNeural', label: 'Nederlands · Maarten (mannelijk)' },
-  { id: 'nl-BE-DenaNeural', label: 'Vlaams · Dena (zacht meisje)' },
-  { id: 'nl-BE-ArnaudNeural', label: 'Vlaams · Arnaud' },
+  { id: 'en-GB-RyanNeural', label: 'Engels (UK) · Ryan (zware verteller, standaard)' },
+  { id: 'en-GB-ThomasNeural', label: 'Engels (UK) · Thomas (diep & rustig)' },
+  { id: 'en-IE-ConnorNeural', label: 'Engels (IE) · Connor (warme verteller)' },
+  { id: 'en-GB-AlfieNeural', label: 'Engels (UK) · Alfie (helder)' },
+  { id: 'en-US-AndrewNeural', label: 'Engels (US) · Andrew (verteller)' },
   { id: 'en-US-AvaNeural', label: 'Engels · Ava (natuurlijk meisje)' },
   { id: 'en-US-JennyNeural', label: 'Engels · Jenny (neutraal)' },
-  { id: 'en-US-AndrewNeural', label: 'Engels · Andrew (verteller)' },
+  { id: 'nl-NL-MaartenNeural', label: 'Nederlands · Maarten (mannelijk)' },
+  { id: 'nl-NL-FennaNeural', label: 'Nederlands · Fenna (helder)' },
+  { id: 'nl-NL-ColetteNeural', label: 'Nederlands · Colette (rustig)' },
+  { id: 'nl-BE-ArnaudNeural', label: 'Vlaams · Arnaud' },
+  { id: 'nl-BE-DenaNeural', label: 'Vlaams · Dena (zacht meisje)' },
 ];
 
 export const POSE_LABELS: Record<PoseName, string> = {

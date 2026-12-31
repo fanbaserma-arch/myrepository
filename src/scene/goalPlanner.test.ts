@@ -144,7 +144,7 @@ test('generateGoalShortDraft keeps exact hook title and shortened thumbnailTitle
   });
   assert.equal(draft.title, 'How To Be Fun To Talk To (Without Being Boring)');
   assert.equal(draft.format, '9:16');
-  assert.equal(draft.voice, 'en-US-AndrewNeural');
+  assert.equal(draft.voice, 'en-GB-RyanNeural');
   assert.equal(draft.beats[0].lighting, 'spotlight');
   assert.equal(draft.beats[draft.beats.length - 1].lighting, 'halo');
   assert.ok(draft.beats.length >= 5);
@@ -156,7 +156,7 @@ test('detectTextLanguage and resolveMatchingVoice prevent Dutch/English mismatch
   assert.equal(detectTextLanguage('Waarom stilte mensen direct onzeker maakt'), 'nl');
 
   const fixLegacy = resolveMatchingVoice('How to stay calm under pressure', 'en-US-AndrewMultilingualNeural', 'en');
-  assert.equal(fixLegacy.voice, 'en-US-AndrewNeural');
+  assert.equal(fixLegacy.voice, 'en-GB-RyanNeural');
   assert.equal(fixLegacy.language, 'en');
 
   const fixEnWithNl = resolveMatchingVoice('How to be fun to talk to without being boring', 'nl-NL-FennaNeural', 'nl');

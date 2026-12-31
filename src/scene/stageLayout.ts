@@ -23,6 +23,7 @@ import {
 import {
   ALLOWED_SCENIC_ACTIONS,
   BarrierState,
+  Beat,
   BeatCamera,
   BeatEmotion,
   BeatFigure,
@@ -48,6 +49,15 @@ const POSE_TRANSITION_FRAMES = 14;
 export const STAGE_ACCENT = '#F4E34A';
 export const STAGE_BG_COLOR = '#040406';
 export const DEVIL_PURPLE = '#A855F7';
+
+export const LEGACY_ANIMATED_ROOMS = new Set<string>([
+  'office_desk',
+  'kitchen',
+  'grand_doorway',
+  'throne_room',
+  'street_road',
+  'car_interior',
+]);
 
 export const GRAIN_DOTS = Array.from({ length: 76 }, (_, i) => {
   const x = (i * 29 + 11) % 64;
@@ -414,6 +424,22 @@ export interface ComputedProp {
   opacity: number;
 }
 
+export interface ChatThreadMessage {
+  who: 'a' | 'b';
+  text: string;
+}
+
+export interface ComputedChatThread {
+  contactLabel: string;
+  statusLabel: string;
+  messages: ChatThreadMessage[];
+  contrastTone: ContrastTone;
+  cardX: number;
+  cardY: number;
+  cardW: number;
+  cardH: number;
+}
+
 export interface ComputedScenicProp {
   kind:
     | 'door_closed'
@@ -436,6 +462,7 @@ export interface ComputedScenicProp {
   /** Optional target anchor for puppet strings or phone glow */
   targetX?: number;
   targetY?: number;
+  chatThread?: ComputedChatThread;
 }
 
 export interface ComputedTopicArc {
@@ -538,6 +565,125 @@ export function ensureInteractivePartner(rawFigures: BeatFigure[]): BeatFigure[]
     default:
       return rawFigures;
   }
+}
+
+function extractChatThreadForPhoneBeat(
+  beat: Beat | null,
+  scrollerX: number,
+  width: number,
+  height: number,
+  isVertical: boolean,
+  nextBeat?: Beat | null,
+): ComputedChatThread {
+  const say = (beat?.say ?? '').trim();
+  const isNlChat = /\b(een|je|jij|app[- ]?gesprek|appje|stuur|wacht|rustig|geen|reactie|bericht|telefoon|morgen|afspreken)\b/i.test(say);
+  const contrastTone: ContrastTone = beat?.contrastTone ?? 'none';
+  const explicitBubbles = (beat?.speechBubbles ?? []).filter(
+    (sb) => sb && sb.style !== 'check' && String(sb.text ?? '').trim().length > 0,
+  );
+  const nextQuotes = nextBeat
+    ? [...(nextBeat.say ?? '').matchAll(/["“'«]([^"”'»]{3,46})["”'»]/g)].map((m) => m[1].trim())
+    : [];
+  const nextFirstBubbleText = nextBeat?.speechBubbles?.[0]?.text?.trim();
+  const messages: ChatThreadMessage[] = [];
+  if (explicitBubbles.length > 0) {
+    for (const sb of explicitBubbles.slice(0, 3)) {
+      messages.push({
+        who: sb.who === 'b' ? 'b' : 'a',
+        text: String(sb.text).trim().slice(0, 42),
+      });
+    }
+    if (messages.length === 1) {
+      const noReplyCue =
+        contrastTone === 'wrong' ||
+        /\b(no reply|on read|seen|ignore|geen reactie|op gelezen|negeren)\b/i.test(say);
+      if (messages[0].who === 'a') {
+        messages.push({
+          who: 'b',
+          text: noReplyCue
+            ? (isNlChat ? 'Gelezen — geen reactie' : 'Seen — no reply')
+            : (isNlChat ? 'Klinkt goed, spreek je!' : 'Sounds good, talk soon.'),
+        });
+      } else {
+        messages.push({
+          who: 'a',
+          text: noReplyCue
+            ? (isNlChat ? 'Hallo?? Heb je dit gezien?' : 'Hello?? Did you see this?')
+            : (isNlChat ? 'Top — tot dan!' : 'Got it — see you then.'),
+        });
+      }
+    }
+  } else {
+    const quotes = [...say.matchAll(/["“'«]([^"”'»]{3,46})["”'»]/g)].map((m) => m[1].trim());
+    const mergedQuotes = quotes.length > 0 ? quotes : (nextQuotes.length > 0 ? nextQuotes : nextFirstBubbleText ? [nextFirstBubbleText] : []);
+    if (mergedQuotes.length >= 2) {
+      messages.push({ who: 'b', text: mergedQuotes[0].slice(0, 42) });
+      messages.push({ who: 'a', text: mergedQuotes[1].slice(0, 42) });
+    } else if (mergedQuotes.length === 1) {
+      const fromB = /\b(she|he|they|zij|hij|die persoon|other)\b/i.test(say);
+      messages.push({ who: fromB ? 'b' : 'a', text: mergedQuotes[0].slice(0, 42) });
+      messages.push({
+        who: fromB ? 'a' : 'b',
+        text: contrastTone === 'wrong'
+          ? (isNlChat ? 'Gelezen — geen reactie' : 'Seen — no reply')
+          : (isNlChat ? 'Kort & rustig geantwoord' : 'Short & calm reply'),
+      });
+    } else if (
+      contrastTone === 'wrong' ||
+      /\b(double text|spam|over-text|panic|too fast|chasing|no reply|left on read|ignored|te snel|blijf sturen|geen reactie|negeren)\b/i.test(say)
+    ) {
+      messages.push(
+        { who: 'a', text: 'Hey??' },
+        { who: 'a', text: isNlChat ? 'Heb je mijn bericht gezien?' : 'Did you see my text?' },
+        { who: 'a', text: isNlChat ? 'Hallo???' : 'Hello???' },
+      );
+    } else if (
+      contrastTone === 'right' ||
+      /\b(calm|short|wait|brief|space|boundary|rustig|kort|wacht|antwoord|grens|duidelijk)\b/i.test(say)
+    ) {
+      messages.push(
+        { who: 'b', text: isNlChat ? 'Vanavond nog tijd?' : 'Free later tonight?' },
+        { who: 'a', text: isNlChat ? 'Tot 8 bezig. Daarna prima.' : 'Busy till 8. After works.' },
+      );
+    } else {
+      messages.push(
+        { who: 'b', text: isNlChat ? 'Hey, hoe gaat het?' : 'Hey, what are you up to?' },
+        { who: 'a', text: isNlChat ? 'Net klaar, spreek je zo.' : 'Wrapping up, talk soon.' },
+      );
+    }
+  }
+
+  const isWrong =
+    contrastTone === 'wrong' ||
+    (messages.length >= 2 && messages.every((m) => m.who === 'a'));
+  const statusLabel = isWrong
+    ? (isNlChat ? 'GELEZEN · GEEN REACTIE' : 'READ · NO REPLY')
+    : contrastTone === 'right'
+      ? (isNlChat ? '1 RUSTIGE REACTIE' : '1 CALM REPLY')
+      : (isNlChat ? 'ACTIEF GESPREK' : 'ACTIVE CHAT');
+  const contactLabel = isNlChat ? 'CHAT · @HAAR' : 'CHAT · @HER';
+
+  const cardW = isVertical ? Math.round(width * 0.78) : Math.round(width * 0.34);
+  const cardH = Math.min(isVertical ? 304 : 300, 108 + messages.length * 68);
+  const scrollerOnRight = scrollerX > width * 0.55;
+  // On 9:16 vertical, float the Chat Card cleanly centered between the headline underline (~475) and the scaled scroller head (~795)
+  const cardX = isVertical
+    ? Math.round(width * 0.5)
+    : scrollerOnRight
+      ? Math.max(cardW * 0.5 + 36, width * 0.31)
+      : Math.min(width - cardW * 0.5 - 36, width * 0.67);
+  const cardY = isVertical ? Math.round(height * 0.325) : Math.round(height * 0.49);
+
+  return {
+    contactLabel,
+    statusLabel,
+    messages,
+    contrastTone,
+    cardX,
+    cardY,
+    cardW,
+    cardH,
+  };
 }
 
 export function computeStageFrame(
@@ -798,9 +944,6 @@ export function computeStageFrame(
       const targetOffset = isVertical ? 275 : 290;
       const baseX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
       fx = isFirstBeat ? baseX : fx + (baseX - fx) * easeOutCubic(Math.min(1, localFrame / 18));
-      if (!isVertical) {
-        fx += (isLeftSide ? 1 : -1) * Math.sin(localFrame * 0.25) * 18;
-      }
     } else if (fig.pose === 'climb_stairs') {
       const climbT = Math.min(1, localFrame / Math.max(36, beatDurationFrames * 0.85));
       const startX = isVertical ? width * 0.28 : width * 0.25;
@@ -812,6 +955,17 @@ export function computeStageFrame(
       fx = isVertical ? width * 0.36 : width * 0.40;
     } else if (hasDoorSlam || hasOpenDoor) {
       fx = isVertical ? width * 0.83 : width * 0.76;
+    } else if (requestedScenic === 'phone_glow' || hasScrollPhone) {
+      if (isPair) {
+        if (fig.pose === 'scroll_phone' || fig.who === 'a') {
+          fx = width * (isVertical ? 0.27 : 0.23);
+        } else {
+          fx = width * (isVertical ? 0.83 : 0.86);
+          fy -= isVertical ? 24 : 18;
+        }
+      } else {
+        fx = width * (isVertical ? 0.29 : 0.26);
+      }
     } else if (isTableGroupScene && fig.who === 'a') {
       fx = isVertical ? width * 0.24 : width * 0.28;
     } else if (hasLitterTrash && rawFigures.length === 1) {
@@ -819,23 +973,12 @@ export function computeStageFrame(
     } else if (isPedestalScene && fig.pose === 'brag_tall') {
       fy -= isVertical ? 112 : 94;
     } else if (!isVertical && !hasAnyScenicScene && !isHugPair && !isKissPair && !isWhisperPair) {
-      // Livelier widescreen horizontal stage travel so 16:9 characters use the wider stage dynamically
+      // Only genuine locomotion poses translate across the stage; conversational poses stay grounded
       const moveDir = isPair ? (isLeftSide ? 1 : -1) : (fig.at === 'right' ? -1 : 1);
       if (fig.pose === 'walk_toward') {
         fx += moveDir * easeInOutCubic(beatRatio) * 64;
       } else if (fig.pose === 'walk_away') {
         fx -= moveDir * easeInOutCubic(beatRatio) * 64;
-      } else if (
-        fig.pose === 'explain' ||
-        fig.pose === 'talk' ||
-        fig.pose === 'point' ||
-        fig.pose === 'lean_in' ||
-        fig.pose === 'celebrate' ||
-        fig.pose === 'clap' ||
-        fig.pose === 'stop_hand' ||
-        fig.pose === 'shield_pose'
-      ) {
-        fx += moveDir * Math.sin(beatRatio * Math.PI) * (isPair ? 18 : 26);
       } else if (fig.pose === 'step_back') {
         fx -= moveDir * easeOutCubic(Math.min(1, localFrame / 16)) * 28;
       }
@@ -892,8 +1035,10 @@ export function computeStageFrame(
     const confT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 18));
     const confScale = prevConf + (currConf - prevConf) * confT;
 
-    // Smooth continuity: carry X position & scale gently from previous beat when character persists
+    // Smooth continuity: carry X position gently ONLY in legacy animated rooms; noir still-photo cuts snap cleanly to composed frame!
+    const isNoirStillCut = !LEGACY_ANIMATED_ROOMS.has(beat?.roomSetting ?? 'none');
     if (
+      !isNoirStillCut &&
       !isFirstBeat &&
       prevFig &&
       !isHugPair &&
@@ -908,6 +1053,37 @@ export function computeStageFrame(
       fx = prevSlotX + (fx - prevSlotX) * carryT;
     }
 
+    const speakingWhoSet = new Set<'a' | 'b'>();
+    const thinkingWhoSet = new Set<'a' | 'b'>();
+    if (!isManual && dlg) {
+      if (dlg.kind === 'thought') thinkingWhoSet.add(dlg.who);
+      else speakingWhoSet.add(dlg.who);
+    }
+    for (const sb of beat?.speechBubbles ?? []) {
+      if (!sb || sb.style === 'check') continue;
+      if (sb.style === 'thought') thinkingWhoSet.add(sb.who);
+      else speakingWhoSet.add(sb.who);
+    }
+    const explicitFocusWho =
+      beat?.cameraFocus && beat.cameraFocus !== 'center' ? beat.cameraFocus : null;
+    const oneSpeakerActive =
+      isPair &&
+      ((speakingWhoSet.size === 1 && !speakingWhoSet.has(fig.who)) ||
+        (speakingWhoSet.size === 0 && explicitFocusWho !== null && explicitFocusWho !== fig.who));
+
+    const isPhoneScene = requestedScenic === 'phone_glow' || hasScrollPhone;
+    const isDepthDialoguePair =
+      isPair &&
+      !isPhoneScene &&
+      !isHugPair &&
+      !isKissPair &&
+      !isPunchPair &&
+      !isWalkPunchPair &&
+      !isArguePair &&
+      !hasDoorSlam &&
+      !hasOpenDoor &&
+      !hasPullStrings;
+
     const baseScale = isVertical ? 1.62 : 1.32;
     let sizeMult = typeof fig.scale === 'number' && Number.isFinite(fig.scale) ? fig.scale : 1;
     if (isTableGroupScene && fig.who === 'a') {
@@ -916,6 +1092,19 @@ export function computeStageFrame(
       sizeMult = Math.max(sizeMult, 1.24);
     } else if (hasPullStrings && fig.pose !== 'pull_strings') {
       sizeMult = Math.min(sizeMult, 0.78);
+    } else if (isPhoneScene) {
+      if (fig.pose === 'scroll_phone' || fig.who === 'a') {
+        sizeMult *= 1.15;
+      } else {
+        sizeMult *= 0.78;
+      }
+    } else if (isDepthDialoguePair) {
+      if (oneSpeakerActive) {
+        sizeMult *= 0.90;
+        fy -= isVertical ? 12 : 10;
+      } else if (speakingWhoSet.size === 1 && speakingWhoSet.has(fig.who)) {
+        sizeMult *= 1.05;
+      }
     }
     const overheadMult = camera === 'overhead' ? 0.96 : 1;
     const scale = baseScale * sizeMult * overheadMult * confScale;
@@ -938,14 +1127,17 @@ export function computeStageFrame(
               : 0
         : 0;
     const slideDir = isLeftSide ? -1 : 1;
+    const isNoirStillMode = !LEGACY_ANIMATED_ROOMS.has(beat?.roomSetting ?? 'none');
     const slideOffset =
-      isFirstBeat || isHugPair || isKissPair || isApproachPair || isWalkPunchPair || fig.pose === 'climb_stairs'
+      isNoirStillMode || isFirstBeat || isHugPair || isKissPair || isApproachPair || isWalkPunchPair || fig.pose === 'climb_stairs'
         ? 0
         : (1 - slideProgress) * (isVertical ? 28 : 48) * slideDir;
     const actionEnergy = isVertical ? 1 : 1.18;
-    const rawGeo = getPoseGeometry(effectivePose, localFrame, actionEnergy);
+    // Still-photo Ken Burns mode: lock crisp composed hero pose (frame 18) instead of looping waving/bobbing limbs
+    const poseSampleFrame = isNoirStillMode ? 18 : localFrame;
+    const rawGeo = getPoseGeometry(effectivePose, poseSampleFrame, actionEnergy);
     let geo = rawGeo;
-    if (!isFirstBeat && prevFig && prevBeatItem && localFrame < POSE_TRANSITION_FRAMES) {
+    if (!isNoirStillMode && !isFirstBeat && prevFig && prevBeatItem && localFrame < POSE_TRANSITION_FRAMES) {
       const prevGeo = getPoseGeometry(prevFig.pose, prevBeatItem.durationFrames, actionEnergy);
       geo = interpolatePoseGeometry(prevGeo, rawGeo, localFrame / POSE_TRANSITION_FRAMES);
     }
@@ -972,17 +1164,6 @@ export function computeStageFrame(
           ? 'boy'
           : 'neutral');
 
-    const speakingWhoSet = new Set<'a' | 'b'>();
-    const thinkingWhoSet = new Set<'a' | 'b'>();
-    if (!isManual && dlg) {
-      if (dlg.kind === 'thought') thinkingWhoSet.add(dlg.who);
-      else speakingWhoSet.add(dlg.who);
-    }
-    for (const sb of beat?.speechBubbles ?? []) {
-      if (!sb || sb.style === 'check') continue;
-      if (sb.style === 'thought') thinkingWhoSet.add(sb.who);
-      else speakingWhoSet.add(sb.who);
-    }
     const isThinking = thinkingWhoSet.has(fig.who) && !speakingWhoSet.has(fig.who);
     const isTalking = isThinking
       ? false
@@ -995,15 +1176,10 @@ export function computeStageFrame(
         ? undefined
         : rawFxKind;
 
-    // Depth-of-focus spotlighting: gently dim inactive listener when one speaker owns the beat
-    const explicitFocusWho =
-      beat?.cameraFocus && beat.cameraFocus !== 'center' ? beat.cameraFocus : null;
-    const oneSpeakerActive =
-      isPair &&
-      ((speakingWhoSet.size === 1 && !speakingWhoSet.has(fig.who)) ||
-        (speakingWhoSet.size === 0 && explicitFocusWho !== null && explicitFocusWho !== fig.who));
+    // Depth-of-focus spotlighting: gently dim inactive listener when one speaker owns the beat or sits behind phone focal view
     const focusDimT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 14));
-    const targetOpacity = oneSpeakerActive ? 0.50 : 1.0;
+    const isPhoneBackgroundFig = isPhoneScene && isPair && fig.pose !== 'scroll_phone' && fig.who !== 'a';
+    const targetOpacity = isPhoneBackgroundFig ? 0.46 : oneSpeakerActive ? 0.50 : 1.0;
     const finalOpacity = figOpacity * (1.0 + (targetOpacity - 1.0) * focusDimT);
 
     return {
@@ -1132,14 +1308,21 @@ export function computeStageFrame(
     };
   } else if (requestedScenic === 'phone_glow' || hasScrollPhone) {
     const scroller = figures.find((f) => f.fig.pose === 'scroll_phone') ?? figures[0];
+    const phoneX = scroller ? scroller.x + scroller.facing * 52 * scroller.scale : width * 0.28;
+    const phoneY = scroller ? scroller.y - 183 * scroller.scale : baseFloorY - 285;
+    const nextBeatForChat = active && active.item.index + 1 < timeline.items.length ? timeline.items[active.item.index + 1].beat : null;
+    const chatThread = extractChatThreadForPhoneBeat(beat, phoneX, width, height, isVertical, nextBeatForChat);
     scenicProp = {
       kind: 'phone_glow',
-      x: scroller ? scroller.x + scroller.facing * 59 * scroller.scale : width * 0.5,
-      y: scroller ? scroller.y - 183 * scroller.scale : baseFloorY - 285,
+      x: phoneX,
+      y: phoneY,
       scale: scroller ? scroller.scale : 1.4,
       facing: scroller ? scroller.facing : 1,
       progress: 1,
       localFrame,
+      targetX: chatThread.cardX,
+      targetY: chatThread.cardY,
+      chatThread,
     };
   } else if (isPedestalScene) {
     const bragger = figures.find((f) => f.fig.pose === 'brag_tall') ?? figures[0];
@@ -1320,11 +1503,11 @@ export function computeStageFrame(
 
   let prop: ComputedProp | null = null;
   const cleanProp = sanitizeProp(beat?.prop);
-  if (cleanProp !== 'none' && figures.length > 0) {
+  if (cleanProp !== 'none' && !(scenicProp?.kind === 'phone_glow' && cleanProp === 'phone') && figures.length > 0) {
     const pop = titleOvershootScale(isFirstBeat ? localFrame : Math.max(0, localFrame - 2), isFirstBeat);
     const floatY = Math.sin(localFrame * 0.12) * 5;
     let px = width * 0.5;
-    let py = isVertical ? 655 : 370;
+    let py = isVertical ? 655 : (figures.length >= 2 ? 328 : 370);
 
     if (figures.length === 1) {
       const f0 = figures[0];
@@ -1363,9 +1546,12 @@ export function computeStageFrame(
   const titleCenterY = isVertical ? 340 : 190;
   const floorY = isVertical ? 1316 : 830;
 
-  // Support explicit multi-bubbles (clashing shouts, question bubble, check mark) or legacy single dialogue bubble
-  const rawBubbles =
-    Array.isArray(beat?.speechBubbles) && beat.speechBubbles.length > 0
+  // Support explicit multi-bubbles (clashing shouts, question bubble, check mark) or legacy single dialogue bubble.
+  // When scenicProp already displays an interactive Chat Thread Card, render the conversation inside the card instead of floating a duplicate box.
+  const suppressBubbleForPhoneChat = scenicProp?.kind === 'phone_glow' && Boolean(scenicProp.chatThread);
+  const rawBubbles = suppressBubbleForPhoneChat
+    ? []
+    : Array.isArray(beat?.speechBubbles) && beat.speechBubbles.length > 0
       ? beat.speechBubbles
       : !isManual && dlg
         ? [{ who: dlg.who, text: dlg.text.slice(0, MAX_SPEECH_BUBBLE_CHARS), style: (dlg.kind === 'thought' ? 'thought' : 'normal') as SpeechBubbleStyle }]

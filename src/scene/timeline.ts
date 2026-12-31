@@ -105,6 +105,7 @@ const NEGATED_SHOUT_RE = /\b(?:don't|do not|never|stop|no need to|niet|nooit)\b[
 const NEGATED_WALK_AWAY_RE = /\b(?:don't|do not|never|niet|nooit)\b[^.!?]{0,18}\b(?:walk away|run away|leave|wegloop\w*|weglopen)\b/i;
 
 export const POSITIVE_WARMTH_RE = /\b(warm\s+up|warmed\s+up|warms?\s+up|warmth|more\s+likeable|like\s+(?:you|her|him|them|someone|each\s+other)\s+better|liked\s+(?:them|you|him|her|better)|enjoy(?:ed|ing|s)?|feel(?:s|ing)?\s+(?:human|closer|safe|warm|heard|seen|valued)|rub\s+off|kind(?:ly|ness)?|generous|positive|friendly|smile[sd]?|smiling|trust(?:s|ed|ing)?|open(?:s|ed|ing)?\s+up|closer\s+to\s+you|warmer|appreciat\w*|positie\w*|warmte|warm\s+word\w*|leuk\s+vind\w*|vindt?\s+.*?\s*leuk|glimlach\w*|dichterbij|openstellen|vertrouwen)\b/i;
+export const BENEFIT_FOR_A_ONLY_RE = /\b(?:good\s+for\s+you|helps?\s+you|works?\s+(?:really\s+)?well\s+for\s+you|works?\s+in\s+your\s+favor|gives?\s+you\s+(?:the\s+|an?\s+)?(?:edge|advantage|leverage|power|upper\s+hand|control|respect)|for\s+(?:the\s+)?yellow|benefits?\s+you|in\s+your\s+favor|your\s+advantage|goed\s+voor\s+jou|helpt\s+jou|werkt\s+(?:goed\s+)?voor\s+jou|in\s+jouw\s+voordeel|jouw\s+voordeel|geeft\s+jou\s+(?:kracht|voordeel|controle|respect)|goed\s+uitpakt?\s+voor\s+jou)\b/i;
 export const EXPLICIT_RETREAT_RE = /\b(pull\s+away|step\s+back|walk\s+away|walks?\s+away|turns?\s+away|trekt\s+weg|draait\s+weg|loopt\s+weg|terugdein\w*)\b/i;
 export const CONTRADICTED_POSITIVE_POSES = new Set<PoseName>([
   'step_back',
@@ -178,7 +179,7 @@ const UNCROSSED_RELAX_RE = /\b(ontspan\w*|laat\s+los|armen\s+(?:gaan\s+)?open|ve
 const DISGUSTED_RE = /\b(walg\w*|afkeer|misselijk|giftig|toxisch|vies|spuugzat|disgust\w*|toxic|gross|sick\s+of|repuls\w*)\b/i;
 const DIALOGUE_RE = /\b(zegt|zeg|praat|praten|gesprek|antwoord|vraagt|vraag|vertelt|vertel|flirt|say|says|talk|talks|talking|speak|asks?|answers?|conversation)\b/i;
 const SPILL_COFFEE_RE = /\b(spill(?:s|ed|ing)?\s+(?:your|the|a|some)?\s*coffee|koffie\s+mors\w*)\b/i;
-const SEND_MESSAGE_RE = /\b(send(?:s|ing)?\s+(?:that|the|a|your)?\s*(?:message|text|dm)|text\s+(?:them|her|him)|stuur\s+(?:dat|een|het)\s*(?:bericht|appje))\b/i;
+const SEND_MESSAGE_RE = /\b(send(?:s|ing)?\s+(?:that|the|a|your)?\s*(?:message|text|dm|reply)|text(?:ing)?\s+(?:them|her|him|back|conversation)|(?:app|whatsapp|chat|text)[ -]?(?:gesprek|conversation|thread)|stuur\s+(?:dat|een|het)?\s*(?:bericht|appje)|in\s+een\s+appje|op\s+whatsapp)\b/i;
 const OTHER_PERSON_RETREAT_RE = /\b(?:she|they|someone|somebody|the\s+other\s+person|the\s+girl|the\s+woman|your\s+partner|the\s+partner|your\s+listener|the\s+listener|zij|ze|de\s+ander|het\s+meisje|de\s+vrouw)\b[^.!?]{0,36}\b(?:pull(?:s|ed|ing)?\s+away|step(?:s|ped|ping)?\s+back|walk(?:s|ed|ing)?\s+away|turn(?:s|ed|ing)?\s+away|feels?\s+pressured|trekt?\s+weg|loopt?\s+weg|stapt?\s+terug|draait?\s+weg|deinst?\s+terug)\b/i;
 const OTHER_PERSON_WARM_RE = /\b(?:she|they|someone|somebody|the\s+other\s+person|the\s+girl|the\s+woman|your\s+partner|the\s+partner|your\s+listener|the\s+listener|the\s+man|the\s+rival|zij|ze|de\s+ander|het\s+meisje|de\s+vrouw)\b[^.!?]{0,36}\b(?:warm(?:s|ed|ing)?\s+up|smil(?:es?|ed|ing)|nod(?:s|ded|ding)?|laugh(?:s|ed|ing)?|enjoy(?:s|ed|ing)?|lacht?|glimlacht?|knikt?)\b/i;
 const OTHER_PERSON_TALKING_RE = /\b(?:once|when|as|while|if)\s+(?:they|she|he|the\s+other\s+person|someone)\s*(?:'re|are|is)?\s*talking\b|\b(?:she|they|someone|somebody|the\s+other\s+person|the\s+girl|the\s+woman|zij|ze|de\s+ander|het\s+meisje)\s+(?:is\s+|are\s+|starts?\s+)?(?:talking|praten|aan\s+het\s+praten)\b/i;
@@ -295,20 +296,20 @@ const SEMANTIC_INTENTS: IntentCue[] = [
   { prop: 'mirror', emotion: 'curious', preferredPoses: ['think', 'smile'], patterns: [/\b(spiegel|reflect\w*|mirror|self-awareness|zelfbeeld)\b/i] },
   { prop: 'compass', emotion: 'confident', preferredPoses: ['point', 'climb_stairs'], patterns: [/\b(kompas|richting|pad|koers|compass|direction|path)\b/i] },
   { prop: 'mic', emotion: 'confident', preferredPoses: ['talk', 'explain'], patterns: [/\b(microfoon|stem|toon|podium|mic|microphone|voice|tone|speak up)\b/i] },
-  { prop: 'trophy', emotion: 'happy', preferredPoses: ['celebrate', 'clap'], patterns: [/\b(trofee|beker|kampioen|gewonnen|trophy|champion|winner|win big)\b/i] },
+  { prop: 'trophy', emotion: 'confident', preferredPoses: ['salute', 'point'], patterns: [/\b(trofee|beker|kampioen|gewonnen|trophy|champion|winner|win big)\b/i] },
   { prop: 'chain', emotion: 'tense', preferredPoses: ['arms_crossed', 'sit_think'], patterns: [/\b(ketting|vast|verslaaf\w*|gewoonte|chain|stuck|trapped|addict\w*)\b/i] },
   { prop: 'moon', emotion: 'curious', preferredPoses: ['sit_think', 'think'], patterns: [/\b(maan|nacht|slapen|wakker|night|sleep|awake|midnight|moon)\b/i] },
-  { prop: 'phone', emotion: 'curious', preferredPoses: ['check_watch', 'listen'], patterns: [/\b(telefoon|bericht|appje|sms|phone|text|message|reply|ghost)\b/i] },
+  { prop: 'phone', emotion: 'curious', preferredPoses: ['scroll_phone', 'listen'], patterns: [/\b(telefoon|bericht|appje|app-gesprek|whatsapp|chat|sms|phone|text|message|reply|ghost)\b/i] },
   { prop: 'subscribe', emotion: 'happy', preferredPoses: ['point', 'wave'], patterns: [/\b(subscribe\w*|abonneer\w*|abonneren|sub\s+button|bell\s+icon)\b/i] },
-  { prop: 'like', emotion: 'happy', preferredPoses: ['smile', 'wave', 'clap'], patterns: [/\b(like\s+button|hit\s+(?:the\s+)?like|like[- ]knop|duim\s+omhoog|thumbs?\s+up|smash\s+like)\b/i] },
+  { prop: 'like', emotion: 'happy', preferredPoses: ['smile', 'wave'], patterns: [/\b(like\s+button|hit\s+(?:the\s+)?like|like[- ]knop|duim\s+omhoog|thumbs?\s+up|smash\s+like)\b/i] },
   { prop: 'check', emotion: 'happy', preferredPoses: ['smile', 'salute'], patterns: [/\b(bewezen|klaar|correct|check|proven|confirmed|exact rule)\b/i] },
   { prop: 'warning', emotion: 'shocked', preferredPoses: ['shield_pose', 'fall_shock'], patterns: [/\b(rode vlag\w*|red flag\w*|pas op|waarschuwing|gevaar|warning|danger)\b/i] },
   { prop: 'crown', emotion: 'confident', preferredPoses: ['salute', 'arms_crossed'], patterns: [/\b(respect|status|kroon|koning\w*|leider\w*|crown|alpha|authority)\b/i] },
   { prop: 'money', emotion: 'confident', preferredPoses: ['explain', 'point'], patterns: [/\b(geld|waarde|betaal|verdien\w*|invester\w*|money|price|value|rich|worth\s+(?:\$|\d+|millions?|a\s+fortune))\b/i] },
   { prop: 'lock', emotion: 'curious', preferredPoses: ['arms_crossed', 'think'], patterns: [/\b(slot|gesloten|blokkad\w*|vertrouwensbreuk|lock|closed off|guarded)\b/i] },
   { prop: 'target', emotion: 'confident', preferredPoses: ['point', 'lean_in'], patterns: [/\b(doel|doelwit|precies|raak|target|goal|aim)\b/i] },
-  { prop: 'lightning', emotion: 'shocked', preferredPoses: ['celebrate', 'hands_up'], patterns: [/\b(bliksem|vonk|energie|instant|meteen|spark|lightning|chemistry|electric)\b/i] },
-  { prop: 'star', emotion: 'happy', preferredPoses: ['celebrate', 'clap'], patterns: [/\b(ster|talent|uitblink\w*|geweldig|top|star|shine|amazing)\b/i] },
+  { prop: 'lightning', emotion: 'shocked', preferredPoses: ['hands_up', 'point'], patterns: [/\b(bliksem|vonk|energie|instant|meteen|spark|lightning|chemistry|electric)\b/i] },
+  { prop: 'star', emotion: 'confident', preferredPoses: ['explain', 'lean_in'], patterns: [/\b(ster|talent|uitblink\w*|geweldig|top|star|shine|amazing)\b/i] },
   { prop: 'scale', emotion: 'curious', preferredPoses: ['shrug', 'think'], patterns: [/\b(balans|weeg|eerlijk|vergelijk|afweging|balance|compare|fair|versus|\bvs\b)\b/i] },
   { prop: 'brain', emotion: 'curious', preferredPoses: ['think', 'sit_think'], patterns: [/\b(brein|hersenen|psycholog\w*|mindset|onbewust|subconscious|brain|mind)\b/i] },
   { prop: 'exclamation', emotion: 'shocked', preferredPoses: ['fall_shock', 'hands_up'], patterns: [/\b(schok|plots|ineens|valkuil|manipul|fout|wrong|trick|trap|shock|suddenly|mistake|never|destroy)\b/i] },
@@ -738,10 +739,22 @@ export function writeGrammaticalSceneHeadline(
   const cleanSentence = (sentence || '').trim();
   if (!cleanSentence) return prop === 'none' && emotion === 'neutral' ? '' : '';
   const low = cleanSentence.toLowerCase();
-  const isNl = false;
+  const isNl = /\b(de|het|een|je|jij|jou|jouw|als|dat|die|niet|geen|met|voor|maar|omdat|zoals|terwijl|blijf|houd|werkt|goed|luistert?|rustig|appje|app-gesprek|spanning|stuur|wacht|ander|iemand)\b/i.test(cleanSentence);
 
   if (NEGATED_RETREAT_RE.test(cleanSentence)) {
-    return 'STAND YOUR GROUND';
+    return isNl ? 'BLIJF STANDVASTIG' : 'STAND YOUR GROUND';
+  }
+  if (SEND_MESSAGE_RE.test(cleanSentence) || PHONE_IGNORE_RE.test(cleanSentence)) {
+    if (/\b(double text|spam|too fast|no reply|left on read|ignored|te snel|geen reactie|negeren)\b/.test(low)) {
+      return isNl ? 'GELEZEN · GEEN REACTIE' : 'READ — NO REPLY';
+    }
+    if (/\b(calm|short|wait|brief|rustig|kort|wacht)\b/.test(low)) {
+      return isNl ? 'RUSTIGE REACTIE' : 'ONE CALM REPLY';
+    }
+    return isNl ? 'HET APP-GESPREK' : 'TEXT CONVERSATION';
+  }
+  if (BENEFIT_FOR_A_ONLY_RE.test(cleanSentence) && !OTHER_PERSON_WARM_RE.test(cleanSentence)) {
+    return isNl ? 'JOUW VOORDEEL' : 'YOUR ADVANTAGE';
   }
   if (/\b(argue|arguing|shout|shouting|yell|yelling|ruzie\w*|schreeuw\w*|bekvecht\w*)\b/.test(low)) {
     if (ANGRY_GROUP_RE.test(cleanSentence)) {
@@ -759,7 +772,7 @@ export function writeGrammaticalSceneHeadline(
     return isNl ? 'PAUZEER EERST' : 'PAUSE BEFORE REACTING';
   }
   if (/\b(listen|lean in|nod|luister\w*|knik\w*)\b/.test(low)) {
-    return isNl ? 'ECHT LEREN LUISTEREN' : 'REALLY LISTEN';
+    return isNl ? 'ECHT LUISTEREN' : 'REALLY LISTEN';
   }
   if (/\b(ask\s+(?:a|one)?\s*question|questions|stel\s+een\s+vraag|vragen)\b/.test(low)) {
     return isNl ? 'STEL ÉÉN VRAAG' : 'ASK ONE QUESTION';
@@ -899,8 +912,6 @@ const NEUTRAL_NARRATION_CYCLE: PoseName[] = [
   'uncross',
   'walk_toward',
   'walk_away',
-  'wave',
-  'celebrate',
 ];
 
 const ACTION_16_9_NARRATION_CYCLE: PoseName[] = [
@@ -912,7 +923,6 @@ const ACTION_16_9_NARRATION_CYCLE: PoseName[] = [
   'hands_up',
   'uncross',
   'step_back',
-  'celebrate',
   'shield_pose',
 ];
 
@@ -997,7 +1007,7 @@ function pickPartnerPose(
   if (MANIPULATE_RE.test(sentence) || poseA === 'pull_strings') return { poseB: 'cower_small', emotionB: 'anxious' };
   if (GOSSIP_RE.test(sentence) || poseA === 'gossip_whisper') return { poseB: 'turn_away', emotionB: 'sad' };
   if (PHONE_IGNORE_RE.test(sentence) && !SEND_MESSAGE_RE.test(sentence)) return { poseB: 'slump_sad', emotionB: 'sad' };
-  if (SEND_MESSAGE_RE.test(sentence)) return { poseB: 'wave', emotionB: 'happy' };
+  if (SEND_MESSAGE_RE.test(sentence)) return { poseB: 'listen', emotionB: 'curious' };
   if (SPILL_COFFEE_RE.test(sentence)) return { poseB: 'step_back', emotionB: 'shocked' };
   if (BRAG_EGO_RE.test(sentence) || poseA === 'brag_tall') return { poseB: 'cower_small', emotionB: 'anxious' };
   if (DOOR_SLAM_RE.test(sentence) || poseA === 'door_slam') return { poseB: 'fall_shock', emotionB: 'shocked' };
@@ -1022,6 +1032,10 @@ function pickPartnerPose(
   if (OTHER_PERSON_WARM_RE.test(sentence)) {
     return { poseB: 'smile', emotionB: 'happy' };
   }
+  // When narration describes an advantage or good outcome solely for protagonist A, partner B observes calmly — never cheers or smiles
+  if (BENEFIT_FOR_A_ONLY_RE.test(sentence)) {
+    return { poseB: 'listen', emotionB: 'curious' };
+  }
   if (/\b(scared|afraid|fear|terrified|bang|angst\w*|panic)\b/i.test(sentence)) {
     return { poseB: 'scared', emotionB: 'anxious' };
   }
@@ -1044,33 +1058,32 @@ function pickPartnerPose(
   const isConflictLine = /\b(argue|shout|yell|angry|attack|blame|accus|threat|ruzie|schreeuw|boos|aanval|verwijt)\b/i.test(sentence);
   const isShockLine = /\b(shock|stun|gasp|spill|sudden|trap|destroy|schok|schrik|mors)\b/i.test(sentence);
   const candidatesByA: Partial<Record<PoseName, PoseName[]>> = {
-    explain: ['listen', 'smile', 'think'],
+    explain: ['listen', 'think', 'arms_crossed'],
     think: ['lean_in', 'explain', 'arms_crossed'],
-    lean_in: ['smile', 'talk', 'listen'],
-    point: isConflictLine ? ['step_back', 'arms_crossed', 'listen'] : ['listen', 'smile', 'think'],
+    lean_in: ['listen', 'talk', 'think'],
+    point: isConflictLine ? ['step_back', 'arms_crossed', 'listen'] : ['listen', 'think', 'arms_crossed'],
     arms_crossed: ['explain', 'walk_away', 'step_back'],
     step_back: isConflictLine ? ['point', 'arms_crossed', 'listen'] : ['listen', 'think', 'lean_in'],
     walk_away: ['arms_crossed', 'slump_sad', 'step_back'],
     smile: ['listen', 'lean_in', 'explain'],
     scared: ['step_back', 'arms_crossed', 'stop_hand'],
-    hands_up: isShockLine ? ['fall_shock', 'step_back', 'scared'] : ['smile', 'lean_in', 'listen'],
-    listen: ['talk', 'explain', 'smile'],
-    shield_pose: isConflictLine ? ['step_back', 'arms_crossed', 'stop_hand'] : ['smile', 'listen', 'lean_in'],
-    stop_hand: ['step_back', 'listen', 'smile'],
+    hands_up: isShockLine ? ['fall_shock', 'step_back', 'scared'] : ['listen', 'lean_in', 'think'],
+    listen: ['talk', 'explain', 'think'],
+    shield_pose: isConflictLine ? ['step_back', 'arms_crossed', 'stop_hand'] : ['listen', 'think', 'arms_crossed'],
+    stop_hand: ['step_back', 'listen', 'think'],
     uncross: ['smile', 'listen'],
     turn_away: ['step_back', 'slump_sad', 'arms_crossed'],
-    shrug: ['think', 'explain', 'smile'],
+    shrug: ['think', 'explain', 'listen'],
     facepalm: ['shrug', 'listen', 'think'],
-    celebrate: ['clap', 'wave', 'smile'],
-    clap: ['celebrate', 'salute', 'smile'],
-    idle: ['explain', 'smile', 'listen'],
+    celebrate: ['listen', 'think'],
+    clap: ['listen', 'think'],
+    idle: ['explain', 'listen', 'think'],
   };
 
-  const list = candidatesByA[poseA] ?? ['smile', 'listen', 'think'];
+  const list = candidatesByA[poseA] ?? ['listen', 'think', 'arms_crossed'];
   const nonRepeat = list.find((p) => p !== prevPoseB && p !== poseA) ?? list[0];
   let emotionB = defaultEmotionForPose(nonRepeat);
   if (poseA === 'point' && nonRepeat === 'step_back') emotionB = 'tense';
-  if (poseA === 'explain' && nonRepeat === 'smile') emotionB = 'happy';
   return { poseB: nonRepeat, emotionB };
 }
 
@@ -1147,7 +1160,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const idx = spokenIdx++;
     const isFirst = idx === 0;
     const isLast = idx === clauses.length - 1;
-    const isNl = false;
+    const isNl = /\b(de|het|een|je|jij|jou|jouw|als|dat|die|niet|geen|met|voor|maar|omdat|zoals|terwijl|blijf|houd|werkt|goed|luistert?|rustig|appje|app-gesprek|spanning|stuur|wacht|ander|iemand)\b/i.test(say);
     const ranked = rankPosesForSentence(say);
 
     const isFastWalk = DOORWAY_FAST_WALK_RE.test(say);
@@ -1292,20 +1305,6 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       else if (poseA === 'celebrate') poseA = 'clap';
     }
 
-    // End with a clearly visible result when the closing sentence shows resolution/growth/respect
-    if (
-      isLast &&
-      clauses.length >= 2 &&
-      !isDoorSlam &&
-      !isPunch &&
-      !isSadLonely &&
-      !speechCue &&
-      /\b(grow\w*|respect|calm|clear|win\w*|result\w*|trust|better|peace|strong|confiden\w*|freedom|success|groei|resultaat|rust|sterk)\b/i.test(say) &&
-      (poseA === 'explain' || poseA === 'think' || poseA === 'point' || poseA === 'talk')
-    ) {
-      poseA = 'celebrate';
-    }
-
     const intent = detectIntentForSentence(say, poseA);
     let emotionA: BeatEmotion = intent.emotion;
     if (isInLove) emotionA = 'in_love';
@@ -1330,7 +1329,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (isAngryGroup) scenicAction = 'table_group';
     else if (isLitter) scenicAction = 'trash_bin';
     else if (isManip) scenicAction = 'puppet_strings';
-    else if (isPhoneIgnore) scenicAction = 'phone_glow';
+    else if (isSendMessage || isPhoneIgnore || poseA === 'scroll_phone') scenicAction = 'phone_glow';
     else if (isBrag) scenicAction = 'pedestal';
     else if (isGossip) scenicAction = 'gossip_arcs';
     else if (isProcrastinate || poseA === 'check_watch') scenicAction = 'clock_giant';
@@ -1395,7 +1394,9 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     }
 
     let prop: BeatProp = intent.prop;
-    if (scenicAction || poseA === 'door_slam' || poseA === 'open_door' || poseA === 'climb_stairs') {
+    if (scenicAction === 'phone_glow') {
+      prop = 'phone';
+    } else if (scenicAction || poseA === 'door_slam' || poseA === 'open_door' || poseA === 'climb_stairs') {
       // Keep vivid scenic props uncluttered by redundant floating icon bubbles
       prop = 'none';
     } else if (prop === 'none' && (NEGATED_RETREAT_RE.test(say) || poseA === 'shield_pose')) {
@@ -1572,8 +1573,8 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       }
     }
 
-    const hasCue = /\b(maar|eigenlijk|realiteit|waarheid|oplossing|geheim|actie|leiding|stilte|vuist|deur|stop|grens|but|truth|secret|lead|power|trick|argue|listen|question|calm|win)\b/i.test(say);
-    const wantsTitle = isFirst || isLast || (consecutiveTitles < 2 && (hasCue || idx % 2 === 0));
+    // Emit a punchy 2-4 word visual headline on every content beat so viewers immediately grasp the meaning even without audio/subtitles
+    const wantsTitle = say.trim().split(/\s+/).filter(Boolean).length >= 2;
     const title = wantsTitle ? extractTitleFromSentence(say, prop, emotionA) : '';
 
     prevPoseA = poseA;
@@ -1784,8 +1785,10 @@ export function alignBeatChoreographyToSentence(
         f.pose === 'devil_taunt' ||
         f.pose === 'devil_threat'
     );
+  const aBenefitOnly = BENEFIT_FOR_A_ONLY_RE.test(say) && !OTHER_PERSON_WARM_RE.test(say);
   const isPositiveWarm =
     !isHorrorOrDevil &&
+    !aBenefitOnly &&
     POSITIVE_WARMTH_RE.test(say) &&
     (!EXPLICIT_RETREAT_RE.test(say) || NEGATED_RETREAT_RE.test(say) || NEGATED_WALK_AWAY_RE.test(say));
 
@@ -1816,9 +1819,13 @@ export function alignBeatChoreographyToSentence(
     }
   }
 
-  // Prevent happy nodding partner during protagonist panic / fake-person / awkward-shame beats
+  // Prevent white partner B from inappropriately cheering, clapping, or smiling when only A benefits
   const figAObj = figs.find((f) => f.who !== 'b');
   const figBObj = figs.find((f) => f.who === 'b');
+  if (figBObj && aBenefitOnly && (figBObj.pose === 'celebrate' || figBObj.pose === 'clap' || figBObj.pose === 'smile' || figBObj.emotion === 'happy')) {
+    figBObj.pose = 'listen';
+    figBObj.emotion = 'curious';
+  }
   if (figAObj && figBObj && !isPositiveWarm) {
     const aDistressed =
       ['overwhelmed', 'anxious', 'ashamed', 'sad', 'disgusted'].includes(figAObj.emotion ?? 'neutral') ||
@@ -1963,7 +1970,7 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
     if (b.contrastTone === 'wrong' || b.contrastTone === 'pause' || b.contrastTone === 'right') {
       out.contrastTone = b.contrastTone as ContrastTone;
     }
-    if (b.roomSetting === 'conversation_room') {
+    if (typeof b.roomSetting === 'string' && (ALLOWED_ROOM_SETTINGS as readonly string[]).includes(b.roomSetting) && b.roomSetting !== 'none') {
       out.roomSetting = b.roomSetting as RoomSetting;
     }
     const cleanScenic = sanitizeScenicAction(b.scenicAction);

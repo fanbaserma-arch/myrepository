@@ -34,7 +34,7 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
     const rgbMatches = [...src.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)];
     const forbiddenRgb = rgbMatches
       .map((m) => `${m[1]},${m[2]},${m[3]}`)
-      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '4,4,6', '24,24,24', '38,38,38', '0,0,0', '168,85,247'].includes(rgb));
+      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '4,4,6', '24,24,24', '38,38,38', '0,0,0', '168,85,247', '255,200,96', '255,165,52'].includes(rgb));
     assert.deepEqual(forbiddenRgb, [], `Forbidden RGB colors in ${rel}: ${forbiddenRgb.join(', ')}`);
   }
 });
@@ -751,4 +751,154 @@ test('Editorial obsidian stage, calm pose breathing, and focal speaker dimming s
   assert.ok(figA.opacity > 0.95, `active speaker should stay full brightness (${figA.opacity})`);
   assert.ok(figB.opacity <= 0.56, `inactive listener should dim smoothly (${figB.opacity})`);
 });
+
+test('Grounded calm poses, app-gesprek phone perspective + chatThread, smart beneficiary logic, and silent headlines', () => {
+  // 1. Calm standing poses hold rock-steady without fidgeting sine waves once settled
+  for (const pose of ['explain', 'talk', 'listen', 'scroll_phone'] as const) {
+    const g18 = getPoseGeometry(pose, 18);
+    const g42 = getPoseGeometry(pose, 42);
+    assert.ok(Math.abs((g42.torsoDy ?? 0) - (g18.torsoDy ?? 0)) <= 0.6, `${pose} torsoDy should stay grounded`);
+    assert.ok(Math.abs(g42.leftArm[2] - g18.leftArm[2]) <= 0.6, `${pose} left hand tip should stay steady`);
+    assert.ok(Math.abs(g42.rightArm[2] - g18.rightArm[2]) <= 0.6, `${pose} right hand tip should stay steady`);
+  }
+
+  // 2. Standing explain / argue beats do NOT slide horizontally across frames in 16:9
+  const staticTl = buildSceneTimeline(
+    [
+      {
+        say: 'Hold your frame calmly.',
+        durationFrames: 45,
+        figures: [
+          { who: 'a', pose: 'explain', at: 'left' },
+          { who: 'b', pose: 'argue', at: 'right' },
+        ],
+      },
+    ],
+    'normaal',
+  );
+  const fStart = computeStageFrame('16:9', staticTl, 10);
+  const fLater = computeStageFrame('16:9', staticTl, 38);
+  assert.ok(Math.abs(fLater.figures[0].x - fStart.figures[0].x) < 0.01, '16:9 explain figure should not slide horizontally');
+  assert.ok(Math.abs(fLater.figures[1].x - fStart.figures[1].x) < 0.01, '16:9 argue figure should not slide horizontally');
+
+  // 3. App-gesprek / texting beats route to scroll_phone + phone_glow + readable chatThread with depth perspective
+  const nlChatBeats = splitScriptToBeats('In een app-gesprek stuur je één kort bericht.');
+  assert.equal(nlChatBeats[0]?.figures[0]?.pose, 'scroll_phone');
+  assert.equal(nlChatBeats[0]?.scenicAction, 'phone_glow');
+
+  const enReadBeats = splitScriptToBeats('Texting back too fast leaves you on read with she ignoring your phone.');
+  assert.equal(enReadBeats[0]?.figures[0]?.pose, 'scroll_phone');
+  assert.equal(enReadBeats[0]?.scenicAction, 'phone_glow');
+
+  const phoneTl = buildSceneTimeline(
+    [
+      {
+        say: 'In een app-gesprek stuur je "Hey, morgen koffie?" en je wacht rustig.',
+        durationFrames: 50,
+        scenicAction: 'phone_glow',
+        prop: 'phone',
+        figures: [
+          { who: 'a', pose: 'scroll_phone', at: 'left' },
+          { who: 'b', pose: 'listen', at: 'right', emotion: 'curious' },
+        ],
+        speechBubbles: [{ who: 'a', text: 'Hey, morgen koffie?', style: 'normal' }],
+      },
+    ],
+    'normaal',
+  );
+  const phoneFrame = computeStageFrame('16:9', phoneTl, 26);
+  assert.equal(phoneFrame.scenicProp?.kind, 'phone_glow');
+  assert.ok(phoneFrame.scenicProp?.chatThread, 'expected phone_glow scenicProp to attach structured chatThread');
+  assert.ok((phoneFrame.scenicProp?.chatThread?.messages.length ?? 0) >= 2);
+  assert.equal(phoneFrame.bubbles.length, 0, 'phone chat beat must suppress duplicate floating speech bubbles');
+  assert.equal(phoneFrame.bubble, null);
+  const phoneA = phoneFrame.figures.find((f) => f.fig.who === 'a');
+  const phoneB = phoneFrame.figures.find((f) => f.fig.who === 'b');
+  assert.ok(phoneA && phoneB);
+  assert.ok(phoneA.scale > phoneB.scale, `foreground phone holder (${phoneA.scale}) must be larger than background partner (${phoneB.scale})`);
+  assert.ok(phoneB.opacity <= 0.55, `background partner opacity (${phoneB.opacity}) must be dimmed for perspective depth`);
+
+  // 4. Smart beneficiary rule: when yellow protagonist benefits, white partner does NOT cheer/clap/smile
+  for (const benefitSay of [
+    'This works really well for you in high-pressure moments.',
+    'Dit werkt heel goed voor jou zodra je kalm blijft.',
+  ]) {
+    const fixed = alignBeatChoreographyToSentence({
+      say: benefitSay,
+      figures: [
+        { who: 'a', pose: 'explain', at: 'left', emotion: 'confident' },
+        { who: 'b', pose: 'celebrate', at: 'right', emotion: 'happy' },
+      ],
+    });
+    const partner = fixed.figures.find((f) => f.who === 'b');
+    assert.ok(partner);
+    assert.ok(!['celebrate', 'clap', 'smile'].includes(partner.pose), `Partner must not cheer/smile on A-benefit beat: ${partner.pose}`);
+    assert.notEqual(partner.emotion, 'happy', 'Partner emotion must not be happy on A-benefit beat');
+  }
+
+  // Genuine partner warmth still lets B smile / stay warm
+  const genuineWarm = alignBeatChoreographyToSentence({
+    say: 'She warms up and starts smiling back at you.',
+    figures: [
+      { who: 'a', pose: 'lean_in', at: 'left' },
+      { who: 'b', pose: 'step_back', at: 'right', emotion: 'tense' },
+    ],
+  });
+  const warmPartner = genuineWarm.figures.find((f) => f.who === 'b');
+  assert.ok(warmPartner && warmPartner.emotion === 'happy');
+
+  // 5. Silent comprehension: every content beat in a multi-beat script has a crisp headline
+  const multi = splitScriptToBeats(
+    'Most people double text after silence. Calm pacing gives you the upper hand. Wait one day and keep it light.',
+    { format: '16:9' },
+  );
+  assert.ok(multi.length >= 3);
+  for (const b of multi) {
+    assert.ok((b.title ?? '').trim().length >= 3, `Expected visible headline for silent clarity on beat: "${b.say}"`);
+  }
+
+  // 6. Dutch benefit headlines & split-quote phone chat card (both 16:9 and 9:16 clear above head)
+  const nlBeats = splitScriptToBeats(
+    'In een app-gesprek stuur je "Hey, morgen koffie?" en je wacht rustig. Dit werkt heel goed voor jou terwijl de ander rustig luistert.',
+    { format: '9:16' },
+  );
+  const benefitBeat = nlBeats.find((b) => /werkt heel goed voor jou/i.test(b.say));
+  assert.ok(benefitBeat, 'Expected Dutch benefit beat');
+  assert.equal(benefitBeat?.title, 'JOUW VOORDEEL');
+
+  const splitPhoneTl = buildSceneTimeline(
+    [
+      {
+        say: 'In een app-gesprek stuur je',
+        scenicAction: 'phone_glow',
+        figures: [
+          { who: 'a', pose: 'scroll_phone', at: 'center' },
+          { who: 'b', pose: 'listen', at: 'right' },
+        ],
+      },
+      {
+        say: '"Hey, morgen koffie?" en je wacht rustig.',
+        figures: [{ who: 'a', pose: 'idle', at: 'center' }],
+      },
+    ],
+    'normaal',
+  );
+  const vPhoneFrame = computeStageFrame('9:16', splitPhoneTl, 20);
+  assert.equal(vPhoneFrame.scenicProp?.kind, 'phone_glow');
+  const vCt = vPhoneFrame.scenicProp?.chatThread;
+  assert.ok(vCt, 'Expected chatThread on 9:16 phone_glow frame');
+  assert.equal(vCt?.cardX, Math.round(1080 * 0.5));
+  assert.ok((vCt?.cardY ?? 9999) < 1920 * 0.36, 'Expected 9:16 chat card cleanly in upper stage above figure');
+  assert.ok(((vCt?.cardY ?? 0) + (vCt?.cardH ?? 0) * 0.5) < 785, 'Expected 9:16 chat card bottom to clear figure head completely');
+  assert.ok(
+    (vPhoneFrame.scenicProp?.y ?? 0) - ((vCt?.cardY ?? 0) + (vCt?.cardH ?? 0) * 0.5) > 200,
+    'Expected 9:16 chat card bottom to clear handheld phone top',
+  );
+  assert.ok(
+    vCt?.messages.some((m) => m.text.includes('Hey, morgen koffie?')),
+    'Expected split quote from next beat to populate chat card',
+  );
+  assert.ok(/ACTIEF GESPREK|RUSTIGE REACTIE|GELEZEN/.test(vCt?.statusLabel ?? ''), 'Expected localized Dutch chat status label');
+});
+
 

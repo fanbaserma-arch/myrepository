@@ -29,12 +29,18 @@ const DUTCH_MARKERS = new Set([
 const MALE_VOICES = new Set([
   'nl-NL-MaartenNeural',
   'nl-BE-ArnaudNeural',
+  'en-GB-RyanNeural',
+  'en-GB-ThomasNeural',
+  'en-IE-ConnorNeural',
+  'en-GB-AlfieNeural',
   'en-US-AndrewNeural',
   'en-US-SteffanNeural',
   'en-US-DavisNeural',
   'en-US-EricNeural',
   'en-US-AndrewMultilingualNeural',
 ]);
+
+export const DEFAULT_EUROPEAN_NARRATOR_VOICE = 'en-GB-RyanNeural';
 
 /**
  * Counts real English vs Dutch marker words in text so TTS voice and Whisper
@@ -77,6 +83,10 @@ export function resolveMatchingVoice(
 
   if (lang === 'en') {
     if (
+      rawVoice === 'en-GB-RyanNeural' ||
+      rawVoice === 'en-GB-ThomasNeural' ||
+      rawVoice === 'en-IE-ConnorNeural' ||
+      rawVoice === 'en-GB-AlfieNeural' ||
       rawVoice === 'en-US-AndrewNeural' ||
       rawVoice === 'en-US-AvaNeural' ||
       rawVoice === 'en-US-EmmaNeural' ||
@@ -86,7 +96,12 @@ export function resolveMatchingVoice(
     ) {
       return { voice: rawVoice, language: 'en', switched: false };
     }
-    const nextVoice = preferMale || !rawVoice.startsWith('nl-') ? 'en-US-AndrewNeural' : (rawVoice.includes('Maarten') || rawVoice.includes('Arnaud') ? 'en-US-AndrewNeural' : 'en-US-AvaNeural');
+    const nextVoice =
+      preferMale || !rawVoice.startsWith('nl-')
+        ? DEFAULT_EUROPEAN_NARRATOR_VOICE
+        : rawVoice.includes('Maarten') || rawVoice.includes('Arnaud')
+          ? DEFAULT_EUROPEAN_NARRATOR_VOICE
+          : 'en-US-AvaNeural';
     return { voice: nextVoice, language: 'en', switched: rawVoice !== nextVoice };
   }
 

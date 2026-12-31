@@ -169,7 +169,7 @@ export const DEFAULT_AUTOPILOT_SETTINGS: AutopilotSettings = {
   enabled: false,
   autoPublish: false,
   privacyStatus: 'unlisted',
-  lockedVoice: 'en-US-AndrewNeural',
+  lockedVoice: 'en-GB-RyanNeural',
   language: 'en',
   niche: 'psychology & behavior',
   topics: [

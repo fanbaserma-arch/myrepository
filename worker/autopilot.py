@@ -715,7 +715,7 @@ def run_autopilot() -> int:
             hook_type = viral_engine.pick_hook_type_bandit(insights.get("hook_arms") or {})
         payload = viral_engine.build_viral_short_payload(
             topic=topic,
-            locked_voice=str(setting.get("locked_voice") or "en-US-AndrewNeural"),
+            locked_voice=str(setting.get("locked_voice") or "en-GB-RyanNeural"),
             language=str(setting.get("language") or "en"),
             loop_endings=bool(setting.get("loop_endings", True)),
             music_mode=str(setting.get("music_mode") or "auto:auto"),

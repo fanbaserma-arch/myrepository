@@ -55,10 +55,16 @@ import {
 import {
   AutopilotStorySpec,
   AutopilotValidationReport,
-  pickNextAutopilotStory,
-  UNTOLD_AUTOPILOT_LIBRARY,
   validateUntoldAutopilotStory,
 } from '../scene/untoldReignAutopilot';
+import {
+  AvoidIdeaSummary,
+  computeLessonSignature,
+  computePlotSignature,
+  GeneratedUntoldPackage,
+  ScoredStoryIdea,
+  StoredIdeaStatus,
+} from '../scene/untoldReignGenerator';
 
 type TabId = 'videos' | 'concepts' | 'new' | 'autopilot' | 'post' | 'setup' | 'detail';
 type FormatFilter = 'all' | '9:16' | '16:9';
@@ -66,8 +72,101 @@ type SortMode = 'recent' | 'viral';
 type CloudMode = 'checking' | 'cloud' | 'local_missing_table' | 'local_signed_out';
 
 const LOCAL_CONCEPTS_KEY = 'untold_reign_concepts_v1';
+const LOCAL_IDEAS_KEY = 'untold_reign_story_ideas_v1';
 const STORY_TEMPLATE = storyData as UntoldStoryTemplate;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface StoredIdeaRecord {
+  id: string;
+  batchId: string;
+  title: string;
+  protagonist: string;
+  world: string;
+  conflict: string;
+  weaponOrTrick: string;
+  lesson: string;
+  hook: string;
+  twist: string;
+  plotSummary: string;
+  plotSignature: string;
+  lessonSignature: string;
+  totalScore: number;
+  status: StoredIdeaStatus;
+  isSelected: boolean;
+  isTopThree: boolean;
+  explanation: string;
+  createdAt: string;
+}
+
+function loadLocalIdeas(): StoredIdeaRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_IDEAS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredIdeaRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalIdeas(ideas: StoredIdeaRecord[]) {
+  try {
+    localStorage.setItem(LOCAL_IDEAS_KEY, JSON.stringify(ideas.slice(0, 400)));
+  } catch {
+    /* opslag niet beschikbaar */
+  }
+}
+
+function mapCloudIdeaRow(row: Record<string, unknown>): StoredIdeaRecord {
+  const rawStatus = String(row.status ?? 'rejected');
+  const status: StoredIdeaStatus =
+    rawStatus === 'selected' || rawStatus === 'duplicate_rejected' ? rawStatus : 'rejected';
+  return {
+    id: String(row.id ?? ''),
+    batchId: String(row.batch_id ?? ''),
+    title: String(row.title ?? ''),
+    protagonist: String(row.protagonist ?? ''),
+    world: String(row.world ?? ''),
+    conflict: String(row.conflict ?? ''),
+    weaponOrTrick: String(row.weapon_or_trick ?? ''),
+    lesson: String(row.lesson ?? ''),
+    hook: String(row.hook ?? ''),
+    twist: String(row.twist ?? ''),
+    plotSummary: String(row.plot_summary ?? ''),
+    plotSignature: String(row.plot_signature ?? ''),
+    lessonSignature: String(row.lesson_signature ?? ''),
+    totalScore: Number(row.total_score ?? 0),
+    status,
+    isSelected: Boolean(row.is_selected),
+    isTopThree: Boolean(row.is_top_three),
+    explanation: String(row.explanation ?? ''),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+function toStoredIdeaRecord(idea: ScoredStoryIdea, batchId: string, createdAt: string): StoredIdeaRecord {
+  return {
+    id: idea.id,
+    batchId,
+    title: idea.title,
+    protagonist: idea.protagonist,
+    world: idea.world,
+    conflict: idea.conflict,
+    weaponOrTrick: idea.weapon_or_trick,
+    lesson: idea.lesson,
+    hook: idea.hook,
+    twist: idea.twist,
+    plotSummary: idea.plot_summary,
+    plotSignature: idea.plot_signature,
+    lessonSignature: idea.lesson_signature,
+    totalScore: idea.total_score,
+    status: idea.status,
+    isSelected: idea.is_selected,
+    isTopThree: idea.is_top_three,
+    explanation: idea.explanation,
+    createdAt,
+  };
+}
 
 function loadLocalItems(): UntoldVideoItem[] {
   try {
@@ -166,9 +265,13 @@ export default function UntoldReignView({
   const [draftFormat, setDraftFormat] = useState<'9:16' | '16:9'>('9:16');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [selectedAutopilotId, setSelectedAutopilotId] = useState<string>('auto');
+  const [storedIdeas, setStoredIdeas] = useState<StoredIdeaRecord[]>(loadLocalIdeas);
+  const [generatingAutopilot, setGeneratingAutopilot] = useState(false);
+  const [generatedPackage, setGeneratedPackage] = useState<GeneratedUntoldPackage | null>(null);
   const [generatedStory, setGeneratedStory] = useState<AutopilotStorySpec | null>(null);
   const [generatedReport, setGeneratedReport] = useState<AutopilotValidationReport | null>(null);
+  const [showAllBatchIdeas, setShowAllBatchIdeas] = useState(false);
+  const [showSavedIdeasHistory, setShowSavedIdeasHistory] = useState(false);
   const [showAutopilotScenes, setShowAutopilotScenes] = useState(false);
 
   const builtInVideos: UntoldVideoItem[] = useMemo(() => {
@@ -194,33 +297,58 @@ export default function UntoldReignView({
     if (!supabase || !session?.user) {
       setCloudMode('local_signed_out');
       setStoredItems(loadLocalItems());
+      setStoredIdeas(loadLocalIdeas());
       return;
     }
     setSyncing(true);
     try {
-      const { data, error } = await supabase
-        .from('untold_reign_videos')
-        .select('*')
-        .order('updated_at', { ascending: false });
+      const [videosRes, ideasRes] = await Promise.all([
+        supabase
+          .from('untold_reign_videos')
+          .select('*')
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('untold_reign_story_ideas')
+          .select(
+            'id, batch_id, title, protagonist, world, conflict, weapon_or_trick, lesson, hook, twist, plot_summary, plot_signature, lesson_signature, total_score, status, is_selected, is_top_three, explanation, created_at',
+          )
+          .order('created_at', { ascending: false })
+          .limit(300),
+      ]);
 
-      if (error) {
-        if (isMissingUntoldTableError(error.message)) {
+      if (videosRes.error) {
+        if (isMissingUntoldTableError(videosRes.error.message)) {
           setCloudMode('local_missing_table');
         } else {
-          setErrorMsg(`Cloud-synchronisatie tijdelijk onbereikbaar: ${error.message}`);
+          setErrorMsg(`Cloud-synchronisatie tijdelijk onbereikbaar: ${videosRes.error.message}`);
         }
         setStoredItems(loadLocalItems());
+        setStoredIdeas(loadLocalIdeas());
         return;
       }
 
+      if (ideasRes.error) {
+        if (isMissingUntoldTableError(ideasRes.error.message)) {
+          setCloudMode('local_missing_table');
+          setStoredItems(normalizeQueueOrders(((videosRes.data ?? []) as Record<string, unknown>[]).map(mapCloudRow)));
+          setStoredIdeas(loadLocalIdeas());
+          return;
+        }
+        setErrorMsg(`Ideeën-overzicht laden mislukt: ${ideasRes.error.message}`);
+      }
+
       setCloudMode('cloud');
-      const mapped = ((data ?? []) as Record<string, unknown>[]).map(mapCloudRow);
-      setStoredItems(normalizeQueueOrders(mapped));
+      const mappedVideos = ((videosRes.data ?? []) as Record<string, unknown>[]).map(mapCloudRow);
+      setStoredItems(normalizeQueueOrders(mappedVideos));
+      if (!ideasRes.error && Array.isArray(ideasRes.data)) {
+        setStoredIdeas((ideasRes.data as Record<string, unknown>[]).map(mapCloudIdeaRow));
+      }
     } catch (err) {
       setErrorMsg(
         `Cloud-synchronisatie mislukt (${err instanceof Error ? err.message : 'netwerkfout'}).`,
       );
       setStoredItems(loadLocalItems());
+      setStoredIdeas(loadLocalIdeas());
     } finally {
       setSyncing(false);
     }
@@ -651,27 +779,145 @@ export default function UntoldReignView({
     setFeedback(`‘${filename}’ gedownload (inclusief bread_v2 kwaliteitscontrole).`);
   }
 
-  function handleGenerateAutopilotVideo(overrideId?: string, excludeStory?: AutopilotStorySpec | null) {
+  async function handleGenerateAutopilotVideo() {
+    if (generatingAutopilot) return;
     setErrorMsg(null);
     setFeedback(null);
-    const chosenId = overrideId ?? selectedAutopilotId;
-    const preferredId = chosenId === 'auto' ? undefined : chosenId;
-    const usedTitles = storedItems.map((item) => item.title);
-    if (excludeStory && !preferredId) {
-      usedTitles.push(excludeStory.title);
-    }
-    const nextStory = pickNextAutopilotStory(usedTitles, preferredId);
-    const report = validateUntoldAutopilotStory(nextStory);
-    setGeneratedStory(nextStory);
-    setGeneratedReport(report);
+    setGeneratedPackage(null);
+    setGeneratedStory(null);
+    setGeneratedReport(null);
+    setShowAllBatchIdeas(false);
     setShowAutopilotScenes(false);
     setActiveTab('autopilot');
-    if (!report.allPassed) {
-      const failed = report.checks
-        .filter((c) => !c.passed)
-        .map((c) => `${c.label} (${c.detail})`)
-        .join(', ');
-      setErrorMsg(`Video afgekeurd door kwaliteitscontrole: ${failed}`);
+    setGeneratingAutopilot(true);
+
+    try {
+      const avoidFromIdeas: AvoidIdeaSummary[] = storedIdeas.map((idea) => ({
+        title: idea.title,
+        lesson: idea.lesson,
+        conflict: idea.conflict,
+        weapon_or_trick: idea.weaponOrTrick,
+        twist: idea.twist,
+        plot_summary: idea.plotSummary,
+        plot_signature: idea.plotSignature || computePlotSignature(idea),
+        lesson_signature: idea.lessonSignature || computeLessonSignature(idea.lesson),
+      }));
+
+      const seenTitles = new Set(avoidFromIdeas.map((i) => i.title.trim().toLowerCase()));
+      const avoidFromVideos: AvoidIdeaSummary[] = storedItems
+        .filter((v) => v.title && !seenTitles.has(v.title.trim().toLowerCase()))
+        .map((v) => ({
+          title: v.title,
+          lesson: '',
+          plot_summary: v.script.slice(0, 260),
+          plot_signature: computePlotSignature({ plot_summary: v.script }),
+          lesson_signature: '',
+        }));
+
+      const response = await fetch('/api/untold/generate-story', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          avoidIdeas: [...avoidFromIdeas, ...avoidFromVideos],
+        }),
+      });
+
+      const rawBody = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const apiError =
+          rawBody && typeof rawBody.error === 'string' && rawBody.error.trim()
+            ? rawBody.error
+            : `Gemini API gaf foutstatus ${response.status}.`;
+        throw new Error(apiError);
+      }
+
+      const pkg = rawBody as GeneratedUntoldPackage;
+      if (!pkg?.story || !Array.isArray(pkg.allIdeas) || pkg.allIdeas.length === 0) {
+        throw new Error('Onvolledig antwoord ontvangen van de server-verhaalgenerator.');
+      }
+
+      const nowIso = new Date().toISOString();
+      const newIdeaRecords = pkg.allIdeas.map((idea) => toStoredIdeaRecord(idea, pkg.batchId, nowIso));
+
+      if (supabase && session?.user && (cloudMode === 'cloud' || cloudMode === 'checking')) {
+        const rows = pkg.allIdeas.map((idea) => ({
+          user_id: session.user.id,
+          batch_id: pkg.batchId,
+          title: idea.title,
+          protagonist: idea.protagonist,
+          world: idea.world,
+          conflict: idea.conflict,
+          weapon_or_trick: idea.weapon_or_trick,
+          lesson: idea.lesson,
+          hook: idea.hook,
+          twist: idea.twist,
+          plot_summary: idea.plot_summary,
+          plot_signature: idea.plot_signature,
+          lesson_signature: idea.lesson_signature,
+          score_curiosity: idea.scores.curiosity_first_line,
+          score_twist: idea.scores.surprising_twist,
+          score_clarity: idea.scores.instant_clarity,
+          score_lesson: idea.scores.relatable_lesson,
+          total_score: idea.total_score,
+          rank_in_batch: idea.rank_in_batch,
+          is_selected: idea.is_selected,
+          is_top_three: idea.is_top_three,
+          status: idea.status,
+          explanation: idea.explanation,
+        }));
+
+        const { error: insertErr } = await supabase
+          .from('untold_reign_story_ideas')
+          .insert(rows);
+
+        if (insertErr) {
+          if (isMissingUntoldTableError(insertErr.message)) {
+            setCloudMode('local_missing_table');
+            const updatedLocal = [...newIdeaRecords, ...storedIdeas];
+            setStoredIdeas(updatedLocal);
+            saveLocalIdeas(updatedLocal);
+          } else {
+            throw new Error(
+              `Alle ${pkg.allIdeas.length} ideeën konden niet in Supabase worden opgeslagen: ${insertErr.message}`,
+            );
+          }
+        } else {
+          setStoredIdeas((prev) => [...newIdeaRecords, ...prev]);
+        }
+      } else {
+        const updatedLocal = [...newIdeaRecords, ...storedIdeas];
+        setStoredIdeas(updatedLocal);
+        saveLocalIdeas(updatedLocal);
+      }
+
+      const report = validateUntoldAutopilotStory(pkg.story);
+      setGeneratedPackage({ ...pkg, validation: report });
+      setGeneratedStory(pkg.story);
+      setGeneratedReport(report);
+
+      if (!report.allPassed) {
+        const failed = report.checks
+          .filter((c) => !c.passed)
+          .map((c) => `${c.label} (${c.detail})`)
+          .join(', ');
+        setErrorMsg(`Gegenereerde video afgekeurd door kwaliteitscontrole: ${failed}`);
+      } else {
+        setFeedback(
+          `10 nieuwe ideeën beoordeeld met ${pkg.model}. Alle 10 opgeslagen tegen duplicaten; #1 ‘${pkg.story.title}’ is uitgewerkt (${report.wordCount} woorden · ${report.durationSec.toFixed(1)}s).`,
+        );
+      }
+    } catch (err) {
+      // Nooit stil terugvallen op vaste verhalen: altijd expliciete foutmelding tonen
+      setGeneratedPackage(null);
+      setGeneratedStory(null);
+      setGeneratedReport(null);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Verhaal genereren via Gemini API is mislukt.',
+      );
+    } finally {
+      setGeneratingAutopilot(false);
     }
   }
 
@@ -963,11 +1209,16 @@ finally:
               <>
                 <button
                   type="button"
-                  onClick={() => handleGenerateAutopilotVideo()}
-                  className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 text-sm font-semibold px-4 py-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  disabled={generatingAutopilot}
+                  onClick={() => void handleGenerateAutopilotVideo()}
+                  className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 text-sm font-semibold px-4 py-2 inline-flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-60"
                 >
-                  <Sparkles className="h-4 w-4" />
-                  Create video
+                  {generatingAutopilot ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
+                  {generatingAutopilot ? 'Verhaal genereren…' : 'Create video'}
                 </button>
                 <button
                   type="button"
@@ -988,11 +1239,12 @@ finally:
               <div className="space-y-1 min-w-0 flex-1">
                 <p className="text-sm font-semibold text-amber-950 dark:text-amber-200 flex items-center gap-2">
                   <Database className="h-4 w-4 shrink-0" />
-                  Eenmalige Supabase-tabel voor Untold_Reign ontbreekt nog
+                  Eenmalige Supabase-tabellen voor Untold_Reign ontbreken nog
                 </p>
                 <p className="text-xs text-amber-900/80 dark:text-amber-200/80">
-                  Plak onderstaande SQL éénmalig in Supabase → SQL Editor → Run om de aparte tabel{' '}
-                  <code className="font-mono">untold_reign_videos</code> aan te maken. Daarna pakt Google Colab de wachtrij automatisch op (strikt gescheiden van Unspoken_Standard).
+                  Plak onderstaande SQL éénmalig in Supabase → SQL Editor → Run om de aparte tabellen{' '}
+                  <code className="font-mono">untold_reign_videos</code> en{' '}
+                  <code className="font-mono">untold_reign_story_ideas</code> aan te maken. Daarna blijven de wachtrij en alle 10 beoordeelde verhaalideeën per run bewaard in Supabase.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1476,59 +1728,247 @@ finally:
         {activeTab === 'autopilot' && (
           <div className="space-y-5">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <h1 className="text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Sparkles className="h-5 w-5 text-slate-900 dark:text-[#F4E34A]" />
-                  Automaat · Create video
+                  Automaat · Gemini AI Verhaalgenerator
                 </h1>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Elke klik op <strong>Create video</strong> bouwt direct een 50–60s video met het tempo van de broodvideo en de leesbaarheid van de complimentenvideo. Een video wordt geweigerd zodra één van de 9 regels niet klopt.
+                  Elke klik op <strong>Create video</strong> bedenkt eerst 10 uiteenlopende fictieve ideeën via de Gemini API (variërend in hoofdpersoon, wereld, conflict, wapen/truc en les), beoordeelt ze van 1–10 en werkt alleen de #1 uit tot een strak 50–60s script (140–160 woorden). Alle 10 ideeën worden opgeslagen tegen dubbele plots en lessen.
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="space-y-1.5 min-w-[220px] flex-1 sm:flex-none">
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Verhaal kiezen
-                  </span>
-                  <select
-                    value={selectedAutopilotId}
-                    onChange={(e) => setSelectedAutopilotId(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-white"
-                  >
-                    <option value="auto">Automatisch volgende ongebruikte fabel</option>
-                    {UNTOLD_AUTOPILOT_LIBRARY.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => handleGenerateAutopilotVideo()}
-                  className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  Create video
-                </button>
-
-                {generatedStory && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedAutopilotId('auto');
-                      handleGenerateAutopilotVideo('auto', generatedStory);
-                    }}
-                    className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-2 whitespace-nowrap"
+                    disabled={generatingAutopilot}
+                    onClick={() => void handleGenerateAutopilotVideo()}
+                    className="min-h-[44px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-5 py-2 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap disabled:opacity-60"
                   >
-                    <RefreshCw className="h-4 w-4" />
-                    Genereer andere
+                    {generatingAutopilot ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-4 w-4" />
+                    )}
+                    {generatingAutopilot
+                      ? '10 ideeën bedenken & beste script schrijven…'
+                      : generatedStory
+                        ? 'Nieuw verhaal genereren'
+                        : 'Create video'}
                   </button>
+
+                  {storedIdeas.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSavedIdeasHistory((prev) => !prev)}
+                      className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 hover:bg-slate-100 dark:hover:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 inline-flex items-center gap-2"
+                    >
+                      <Database className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {storedIdeas.length} beoordeelde ideeën opgeslagen ({cloudMode === 'cloud' ? 'Supabase' : 'lokaal'})
+                      </span>
+                      {showSavedIdeasHistory ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {showSavedIdeasHistory && storedIdeas.length > 0 && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                  {storedIdeas.slice(0, 40).map((idea) => (
+                    <div key={idea.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="font-semibold text-slate-900 dark:text-white truncate">
+                          {idea.title}
+                        </p>
+                        <p className="text-slate-600 dark:text-slate-400 truncate">
+                          {idea.protagonist} · Les: {idea.lesson}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-lg px-2 py-0.5 font-mono font-semibold shrink-0 ${
+                          idea.status === 'selected'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                            : idea.status === 'duplicate_rejected'
+                              ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {idea.status === 'selected'
+                          ? `Gekozen · ${idea.totalScore}/10`
+                          : idea.status === 'duplicate_rejected'
+                            ? 'Duplicaat geweigerd'
+                            : `Afgewezen · ${idea.totalScore}/10`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {generatingAutopilot && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
+                <Loader2 className="h-7 w-7 mx-auto animate-spin text-slate-900 dark:text-[#F4E34A]" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    10 originele verhalen bedenken, scoren en dubbele lessen filteren…
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Daarna schrijft Gemini AI alleen het #1 beste idee uit tot een 140–160 woorden script.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {generatedPackage && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                      Top 3 beste ideeën van deze lichting (10 beoordeeld)
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Alleen #1 wordt uitgewerkt tot script. Alle {generatedPackage.allIdeas.length} ideeën zijn opgeslagen zodat dubbele plots of lessen worden geweigerd.
+                    </p>
+                  </div>
+                  {generatedPackage.rejectedDuplicatesCount > 0 && (
+                    <span className="rounded-lg bg-amber-100 dark:bg-amber-950/60 px-2.5 py-1 text-xs font-semibold text-amber-900 dark:text-amber-300">
+                      {generatedPackage.rejectedDuplicatesCount} dubbele plot/les geweigerd
+                    </span>
+                  )}
+                </div>
+
+                <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {generatedPackage.top3.map((idea, idx) => (
+                    <div
+                      key={idea.id}
+                      className={`p-5 space-y-3 ${
+                        idx === 0 ? 'bg-amber-50/40 dark:bg-[#F4E34A]/[0.05]' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-xs font-mono font-bold ${
+                                idx === 0
+                                  ? 'bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                                  : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              #{idx + 1} {idx === 0 ? '· Gekozen & uitgewerkt' : '· Opgeslagen (niet gekozen)'}
+                            </span>
+                            <span className="text-xs font-mono font-semibold text-slate-600 dark:text-slate-300">
+                              Gemiddeld {idea.total_score.toFixed(1)}/10
+                            </span>
+                          </div>
+                          <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                            {idea.title}
+                          </h3>
+                          <p className="text-xs text-slate-600 dark:text-slate-400">
+                            {idea.protagonist} · {idea.world} · Truc: {idea.weapon_or_trick}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Nieuwsgierigheid zin 1</p>
+                          <p className="font-mono font-semibold text-slate-900 dark:text-white">
+                            {idea.scores.curiosity_first_line.toFixed(1)}/10
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Verrassende wending</p>
+                          <p className="font-mono font-semibold text-slate-900 dark:text-white">
+                            {idea.scores.surprising_twist.toFixed(1)}/10
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Direct te snappen</p>
+                          <p className="font-mono font-semibold text-slate-900 dark:text-white">
+                            {idea.scores.instant_clarity.toFixed(1)}/10
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Herkenbare les</p>
+                          <p className="font-mono font-semibold text-slate-900 dark:text-white">
+                            {idea.scores.relatable_lesson.toFixed(1)}/10
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 text-xs">
+                        <p className="text-slate-700 dark:text-slate-200">
+                          <strong>Hook:</strong> “{idea.hook}” · <strong>Les:</strong> “{idea.lesson}”
+                        </p>
+                        <p className="text-slate-600 dark:text-slate-400">
+                          {idea.explanation}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="px-6 py-3 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllBatchIdeas((prev) => !prev)}
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:underline"
+                  >
+                    {showAllBatchIdeas ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    {showAllBatchIdeas
+                      ? 'Verberg alle 10 ideeën'
+                      : `Bekijk alle ${generatedPackage.allIdeas.length} beoordeelde ideeën`}
+                  </button>
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    Model: {generatedPackage.model}
+                  </span>
+                </div>
+
+                {showAllBatchIdeas && (
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+                    {generatedPackage.allIdeas.map((idea) => (
+                      <div key={idea.id} className="px-6 py-3 flex flex-wrap items-start justify-between gap-3 text-xs">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            #{idea.rank_in_batch} · {idea.title}
+                          </p>
+                          <p className="text-slate-600 dark:text-slate-400">
+                            {idea.protagonist} · {idea.world} · Les: {idea.lesson}
+                          </p>
+                          {idea.rejection_reason && (
+                            <p className="text-red-700 dark:text-red-400 font-medium">
+                              Reden: {idea.rejection_reason}
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={`rounded-lg px-2 py-0.5 font-mono font-semibold shrink-0 ${
+                            idea.status === 'selected'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                              : idea.status === 'duplicate_rejected'
+                                ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
+                                : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {idea.status === 'selected'
+                            ? `Gekozen (${idea.total_score.toFixed(1)})`
+                            : idea.status === 'duplicate_rejected'
+                              ? 'Duplicaat geweigerd'
+                              : `Afgewezen (${idea.total_score.toFixed(1)})`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
+            )}
 
             {generatedStory && generatedReport && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
@@ -1734,10 +2174,10 @@ finally:
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                     <Database className="h-4 w-4 text-slate-500 shrink-0" />
-                    Eenmalige Supabase-tabel (untold_reign_videos)
+                    Eenmalige Supabase-tabellen (untold_reign_videos + story_ideas)
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    Plak deze SQL éénmalig in Supabase → SQL Editor → Run. Dit maakt een aparte tabel aan, strikt gescheiden van <code className="font-mono text-xs">explainer_videos</code> (Unspoken_Standard).
+                    Plak deze SQL éénmalig in Supabase → SQL Editor → Run. Dit maakt zowel de wachtrijtabel als <code className="font-mono text-xs">untold_reign_story_ideas</code> aan, strikt gescheiden van <code className="font-mono text-xs">explainer_videos</code> (Unspoken_Standard).
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

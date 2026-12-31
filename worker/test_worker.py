@@ -256,11 +256,11 @@ class WorkerLogicTests(unittest.TestCase):
                 self.assertEqual(len(buf), 1080 * 1920 * 3)
                 arr = np.frombuffer(buf, dtype=np.uint8).reshape(1920, 1080, 3).astype(np.int16)
                 r_ch, g_ch, b_ch = arr[..., 0], arr[..., 1], arr[..., 2]
-                # Strikt geen rood/roze (R hoog, G & B laag), geen puur groen (G >> R), en geen felblauw (B >> R & B >> G)
-                vivid_red = np.count_nonzero((r_ch - g_ch > 45) & (r_ch > 100))
+                # Sta warm-amber verlichting toe (R >= G >= B), maar strikt geen neon rood/roze, puur groen of felblauw
+                vivid_red = np.count_nonzero((r_ch - g_ch > 90) & (g_ch < 90))
                 vivid_green = np.count_nonzero((g_ch - r_ch > 25) & (g_ch - b_ch > 25))
                 vivid_blue = np.count_nonzero((b_ch - r_ch > 25) & (b_ch - g_ch > 25))
-                self.assertEqual(vivid_red, 0, f"Niet-toegestaan rood/roze gedetecteerd op frame {fr}")
+                self.assertEqual(vivid_red, 0, f"Niet-toegestaan neon rood/roze gedetecteerd op frame {fr}")
                 self.assertEqual(vivid_green, 0, f"Niet-toegestaan groen gedetecteerd op frame {fr}")
                 self.assertEqual(vivid_blue, 0, f"Niet-toegestaan blauw gedetecteerd op frame {fr}")
 
@@ -392,8 +392,8 @@ class WorkerLogicTests(unittest.TestCase):
             {"word": "toe.", "start": 1.60, "end": 2.05},
         ]
         ass_text = worker.build_ass_subtitles(words, "9:16")
-        self.assertIn("Style: Default,DejaVu Sans,62,", ass_text)
-        self.assertIn(",72,132,540,1", ass_text)
+        self.assertIn("Style: Default,DejaVu Sans,60,", ass_text)
+        self.assertIn(",72,132,520,1", ass_text)
         self.assertIn("&H004AE3F4&", ass_text)
         self.assertIn("&H00FFFFFF&", ass_text)
         self.assertIn("&H00000000&", ass_text)
@@ -455,7 +455,7 @@ class WorkerLogicTests(unittest.TestCase):
             none_path, _ = music_selector.resolve_background_music("auto:none", "Test", 5.0, work)
             self.assertIsNone(none_path)
 
-            all_moods = ("tension", "suspense_pulse", "relaxed", "warm_piano", "hopeful", "melancholic", "focus", "calm")
+            all_moods = ("noir_cinema", "tension", "suspense_pulse", "relaxed", "warm_piano", "hopeful", "melancholic", "focus", "calm")
             for mood in all_moods:
                 p = music_selector.generate_procedural_bgm_wav(mood, 3.2, work / f"{mood}.wav")
                 self.assertTrue(p.exists())
@@ -828,7 +828,7 @@ class WorkerLogicTests(unittest.TestCase):
             language="nl",
         )
         self.assertEqual(en_payload["language"], "en")
-        self.assertEqual(en_payload["voice"], "en-US-AndrewNeural")
+        self.assertEqual(en_payload["voice"], "en-GB-RyanNeural")
         self.assertEqual(en_payload["beats"][0].get("lighting"), "spotlight")
         self.assertEqual(en_payload["beats"][-1].get("lighting"), "halo")
         self.assertFalse(en_payload["quality_check"]["blocked"])
@@ -1970,10 +1970,10 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertIn("PlayResX: 1920", ass_16_9)
         self.assertIn("PlayResY: 1080", ass_16_9)
         self.assertIn("Style: Default,DejaVu Sans,48,", ass_16_9)
-        self.assertIn(",1,4.2,0,2,140,140,56,1", ass_16_9)
+        self.assertIn(",1,4.0,1.5,2,140,140,56,1", ass_16_9)
 
-        geo_norm = scene_renderer.get_pose_geometry("explain", 24, 1.0)
-        geo_16_9 = scene_renderer.get_pose_geometry("explain", 24, 1.45)
+        geo_norm = scene_renderer.get_pose_geometry("explain", 5, 1.0)
+        geo_16_9 = scene_renderer.get_pose_geometry("explain", 5, 1.45)
         self.assertNotEqual(geo_norm["rightArm"], geo_16_9["rightArm"])
         self.assertNotEqual(geo_norm["torsoRotate"], geo_16_9["torsoRotate"])
 
@@ -1995,21 +1995,21 @@ class WorkerLogicTests(unittest.TestCase):
         import asyncio
         from unittest.mock import patch
 
-        en_cands = worker._build_tts_voice_candidates("en-US-AndrewNeural")
-        self.assertEqual(en_cands[0], "en-US-AndrewNeural")
+        en_cands = worker._build_tts_voice_candidates("en-GB-RyanNeural")
+        self.assertEqual(en_cands[0], "en-GB-RyanNeural")
         self.assertEqual(len(en_cands), len(set(en_cands)))
-        self.assertTrue(all(v.startswith("en-US-") and v in worker._MALE_VOICES for v in en_cands))
+        self.assertTrue(all(v.startswith(("en-GB-", "en-IE-", "en-US-")) and v in worker._MALE_VOICES for v in en_cands))
 
         nl_f_cands = worker._build_tts_voice_candidates("nl-NL-FennaNeural")
         self.assertEqual(nl_f_cands, ["nl-NL-FennaNeural", "nl-BE-DenaNeural"])
 
-        # First 4 attempts keep requested voice; attempts 4..7 rotate through backup voices
+        # First 4 attempts keep requested voice; attempts 4..7 rotate through deep European backup voices first
         self.assertEqual(
-            [worker._pick_retry_voice("en-US-AndrewNeural", i) for i in range(4)],
-            ["en-US-AndrewNeural"] * 4,
+            [worker._pick_retry_voice("en-GB-RyanNeural", i) for i in range(4)],
+            ["en-GB-RyanNeural"] * 4,
         )
-        self.assertEqual(worker._pick_retry_voice("en-US-AndrewNeural", 4), "en-US-BrianNeural")
-        self.assertEqual(worker._pick_retry_voice("en-US-AndrewNeural", 5), "en-US-SteffanNeural")
+        self.assertEqual(worker._pick_retry_voice("en-GB-RyanNeural", 4), "en-GB-ThomasNeural")
+        self.assertEqual(worker._pick_retry_voice("en-GB-RyanNeural", 5), "en-IE-ConnorNeural")
 
         # Simulated 1006 turn.start drop on primary voice across 4 attempts recovers with backup voice
         # and locks voice_remap so beat 2 immediately uses the exact same backup voice.
@@ -2042,15 +2042,15 @@ class WorkerLogicTests(unittest.TestCase):
                 )
 
         self.assertEqual(set(bounds.keys()), {0, 1})
-        self.assertEqual(remap.get("en-US-AndrewNeural"), "en-US-BrianNeural")
-        # Beat 0 tries Andrew 4 times then succeeds on Brian; beat 1 goes straight to Brian!
+        self.assertEqual(remap.get("en-US-AndrewNeural"), "en-GB-RyanNeural")
+        # Beat 0 tries Andrew 4 times then succeeds on Ryan (deep EU narrator); beat 1 goes straight to Ryan!
         self.assertEqual(calls, [
             (0, "en-US-AndrewNeural"),
             (0, "en-US-AndrewNeural"),
             (0, "en-US-AndrewNeural"),
             (0, "en-US-AndrewNeural"),
-            (0, "en-US-BrianNeural"),
-            (1, "en-US-BrianNeural"),
+            (0, "en-GB-RyanNeural"),
+            (1, "en-GB-RyanNeural"),
         ])
         # Backoff waits 5, 10, 15, 20s + 2s inter-beat pause
         self.assertEqual(sleeps, [5.0, 10.0, 15.0, 20.0, 2.0])
@@ -2139,6 +2139,219 @@ class WorkerLogicTests(unittest.TestCase):
             r_oh = scene_renderer.FastStageRenderer("9:16", oh_beat, [2.0])
             f_oh = r_oh.render_frame_rgb_bytes(12)
             self.assertGreater(len(f_oh), 0)
+
+    def test_grounded_poses_phone_chat_perspective_and_smart_beneficiary(self) -> None:
+        # 1. Calm poses hold steady without continuous sine wobble once settled
+        for pose in ("explain", "talk", "listen", "scroll_phone"):
+            g18 = scene_renderer.get_pose_geometry(pose, 18)
+            g42 = scene_renderer.get_pose_geometry(pose, 42)
+            self.assertLessEqual(abs((g42.get("torsoDy") or 0) - (g18.get("torsoDy") or 0)), 0.6)
+            self.assertLessEqual(abs(g42["leftArm"][2] - g18["leftArm"][2]), 0.6)
+            self.assertLessEqual(abs(g42["rightArm"][2] - g18["rightArm"][2]), 0.6)
+
+        # 2. App-gesprek / texting beats automatically route to scroll_phone + phone_glow
+        chat_beat = worker.sanitize_beats([
+            {
+                "say": 'In een app-gesprek stuur je "Hey, morgen koffie?" en je wacht rustig.',
+                "figures": [
+                    {"who": "a", "pose": "idle", "at": "center"},
+                    {"who": "b", "pose": "celebrate", "at": "right", "emotion": "happy"},
+                ],
+            }
+        ])[0]
+        self.assertEqual(chat_beat.get("scenicAction"), "phone_glow")
+        self.assertEqual(chat_beat.get("prop"), "phone")
+        self.assertEqual(chat_beat["figures"][0]["pose"], "scroll_phone")
+        self.assertNotIn(chat_beat["figures"][1]["pose"], ("celebrate", "clap", "smile"))
+
+        # Verify chatThread extraction in pure Python (no PIL/numpy dependency)
+        chat_thread = scene_renderer._extract_chat_thread_for_phone_beat(chat_beat, 540.0, 1920, 1080, False)
+        self.assertGreaterEqual(len(chat_thread["messages"]), 2)
+        self.assertIn(chat_thread["statusLabel"], ("ACTIEF GESPREK", "GELEZEN · GEEN REACTIE", "1 RUSTIGE REACTIE"))
+
+        split_first = {"say": "In een app-gesprek stuur je", "scenicAction": "phone_glow"}
+        split_second = {"say": '"Hey, morgen koffie?" en je wacht rustig.'}
+        v_thread = scene_renderer._extract_chat_thread_for_phone_beat(split_first, 540.0, 1080, 1920, True, next_beat=split_second)
+        self.assertEqual(v_thread["cardX"], 540.0)
+        self.assertLess(v_thread["cardY"], 1920 * 0.36)
+        self.assertLess(v_thread["cardY"] + v_thread["cardH"] * 0.5, 785.0)
+        self.assertTrue(any("Hey, morgen koffie?" in m["text"] for m in v_thread["messages"]))
+        self.assertIn(v_thread["statusLabel"], ("ACTIEF GESPREK", "GELEZEN · GEEN REACTIE", "1 RUSTIGE REACTIE"))
+
+        import importlib.util
+        if importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None:
+            r_chat = scene_renderer.FastStageRenderer("16:9", [chat_beat], [2.5])
+            frame_state = r_chat.compute_frame_state(30)
+            scenic = frame_state.get("scenicProp") or {}
+            self.assertEqual(scenic.get("kind"), "phone_glow")
+            self.assertIsNotNone(scenic.get("chatThread"))
+            self.assertEqual(frame_state.get("speechBubbles"), [])
+            figs_by_who = {f["fig"]["who"]: f for f in frame_state["figures"]}
+            self.assertGreater(figs_by_who["a"]["scale"], figs_by_who["b"]["scale"])
+            self.assertLessEqual(figs_by_who["b"]["opacity"], 0.55)
+
+            # Horizontal stillness on standing 16:9 explain/argue beats
+            stand_beat = {
+                "say": "Hold eye contact without fidgeting.",
+                "figures": [
+                    {"who": "a", "pose": "explain", "at": "left"},
+                    {"who": "b", "pose": "argue", "at": "right"},
+                ],
+            }
+            r_stand = scene_renderer.FastStageRenderer("16:9", [stand_beat], [2.0])
+            fs0 = r_stand.compute_frame_state(10)["figures"]
+            fs1 = r_stand.compute_frame_state(38)["figures"]
+            self.assertAlmostEqual(fs0[0]["x"], fs1[0]["x"], places=2)
+            self.assertAlmostEqual(fs0[1]["x"], fs1[1]["x"], places=2)
+
+        # 4. Smart beneficiary rule: benefit solely for yellow A never causes white B to cheer/clap/smile
+        for benefit_say in (
+            "This works really well for you in tough talks.",
+            "Dit werkt heel goed voor jou zodra je stil blijft.",
+        ):
+            cleaned = worker.sanitize_beats([
+                {
+                    "say": benefit_say,
+                    "figures": [
+                        {"who": "a", "pose": "explain", "at": "left", "emotion": "confident"},
+                        {"who": "b", "pose": "celebrate", "at": "right", "emotion": "happy"},
+                    ],
+                }
+            ])[0]
+            partner = cleaned["figures"][1]
+            self.assertNotIn(partner["pose"], ("celebrate", "clap", "smile"))
+            self.assertNotEqual(partner.get("emotion"), "happy")
+
+    def test_noir_backgrounds_and_european_voice_lock(self) -> None:
+        import noir_backgrounds
+
+        self.assertEqual(len(noir_backgrounds.NOIR_ROOM_IDS), 7)
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="Scrolling on the couch", poses=["scroll_phone"], beat_index=0),
+            "living_room_couch",
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="Lying alone in bed by the window moon", beat_index=1),
+            "bedroom_night",
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="Watching people leave through the gate", beat_index=2),
+            "courtyard_gate",
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="We ignore dinner at the table", beat_index=3),
+            "dining_room",
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="Friends laughing", scenic_action="table_group", beat_index=4),
+            "cafe_patio",
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="Chasing everyone who walked away down the alley", beat_index=5),
+            "night_alley",
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_noir_room_for_beat(say="Coffee with someone who stays beside you", beat_index=6),
+            "street_cafe",
+        )
+
+        # Desaturation triggers only on late turning-point loss beats
+        self.assertFalse(noir_backgrounds.should_desaturate_beat("You end up losing the people", "wrong", 0, 8))
+        self.assertTrue(noir_backgrounds.should_desaturate_beat("You end up losing the people", "wrong", 6, 8))
+        self.assertFalse(noir_backgrounds.should_desaturate_beat("You end up losing the people", "wrong", 7, 8))
+
+        # Deep European narrator voices are preserved and pitched uniformly to -10Hz
+        for eu_voice in ("en-GB-RyanNeural", "en-GB-ThomasNeural", "en-IE-ConnorNeural", "en-GB-AlfieNeural"):
+            resolved, lang, switched = worker.ensure_voice_matches_script_language(
+                "Have you ever noticed why people only remember who left?",
+                eu_voice,
+                fallback_lang="en",
+            )
+            self.assertEqual(resolved, eu_voice)
+            self.assertEqual(lang, "en")
+            self.assertFalse(switched)
+            self.assertEqual(worker.get_narrator_pitch(eu_voice), "-10Hz")
+
+    def test_cinematic_fx_and_rich_sfx_library(self) -> None:
+        import cinematic_fx
+
+        # Default mood is now warm film-score noir_cinema when no narrow keyword dominates
+        self.assertEqual(music_selector.detect_music_mood("Have you ever noticed what stays quiet?"), "noir_cinema")
+
+        # Finger snap -> exact smooth 0.30s dip-to-black curve
+        snap = cinematic_fx.plan_beat_cinematic_fx(
+            say="And suddenly they vanish without a word.",
+            beat_index=2,
+            total_beats=8,
+            duration_sec=2.6,
+        )
+        self.assertEqual(snap["transition"], "finger_snap_blackout")
+        self.assertEqual(snap["sfx"], "finger_snap")
+        self.assertEqual(cinematic_fx.evaluate_cinematic_fx(snap, 0.0, 2.6)["blackout_alpha"], 0.0)
+        in_alpha = cinematic_fx.evaluate_cinematic_fx(snap, 0.04, 2.6)["blackout_alpha"]
+        self.assertTrue(0.1 < in_alpha < 0.9, f"Expected smooth ramp-in, got {in_alpha}")
+        self.assertEqual(cinematic_fx.evaluate_cinematic_fx(snap, 0.15, 2.6)["blackout_alpha"], 1.0)
+        out_alpha = cinematic_fx.evaluate_cinematic_fx(snap, 0.26, 2.6)["blackout_alpha"]
+        self.assertTrue(0.1 < out_alpha < 0.9, f"Expected smooth ramp-out, got {out_alpha}")
+        self.assertEqual(cinematic_fx.evaluate_cinematic_fx(snap, 0.31, 2.6)["blackout_alpha"], 0.0)
+
+        # Heartbeat double pulse
+        heart = cinematic_fx.plan_beat_cinematic_fx(
+            say="Anxiety and fear make your heart race alone.",
+            beat_index=3,
+            total_beats=8,
+            duration_sec=2.8,
+        )
+        self.assertEqual(heart["transition"], "heartbeat_pulse")
+        self.assertEqual(heart["sfx"], "heartbeat_thump")
+        h1 = cinematic_fx.evaluate_cinematic_fx(heart, 0.16, 2.8)["zoom_offset"]
+        hd = cinematic_fx.evaluate_cinematic_fx(heart, 0.29, 2.8)["zoom_offset"]
+        h2 = cinematic_fx.evaluate_cinematic_fx(heart, 0.42, 2.8)["zoom_offset"]
+        self.assertTrue(h1 > hd and h2 > hd)
+
+        # All 14 procedural SFX clips synthesize non-empty finite PCM samples
+        all_sfx = (
+            "finger_snap",
+            "think_chime",
+            "notification_pop",
+            "heartbeat_thump",
+            "whoosh_soft",
+            "door_thud",
+            "footstep_soft",
+            "clock_tick",
+            "shutter_blink",
+            "sigh_wind",
+            "rise_tension",
+            "bass_drop_soft",
+            "cup_clink",
+            "warm_resolve",
+        )
+        for kind in all_sfx:
+            clip = music_selector._render_soft_sfx_clip(kind)
+            self.assertGreater(len(clip), 2000, f"SFX {kind} too short: {len(clip)}")
+            peak = max(abs(x) for x in clip)
+            self.assertTrue(0.02 < peak <= 1.0, f"SFX {kind} unexpected peak={peak}")
+
+        # End-to-end stereo noir_cinema BGM & synced multi-transition SFX WAV generation
+        with tempfile.TemporaryDirectory(prefix="fxaudio_") as tmp:
+            import wave
+            work = Path(tmp)
+            bgm_p = music_selector.generate_procedural_bgm_wav("noir_cinema", 4.0, work / "noir.wav")
+            with wave.open(str(bgm_p), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 2, "Expected warm stereo BGM")
+                self.assertGreaterEqual(wf.getnframes() / wf.getframerate(), 3.8)
+            fx_beats = [
+                {"say": "Have you noticed notifications?", "scenicAction": "phone_glow", "prop": "phone", "figures": [{"who": "a", "pose": "scroll_phone", "at": "center"}]},
+                {"say": "Suddenly everything goes silent.", "figures": [{"who": "a", "pose": "idle", "at": "center"}]},
+                {"say": "Why do we overthink this?", "figures": [{"who": "a", "pose": "sit_think", "at": "center"}]},
+                {"say": "You feel anxious and alone.", "figures": [{"who": "a", "pose": "scared", "at": "center"}]},
+                {"say": "Stay close to those who stay beside you.", "contrastTone": "right", "figures": [{"who": "a", "pose": "smile", "at": "center"}]},
+            ]
+            sfx_p = music_selector.generate_subtle_sfx_wav(fx_beats, [2.2, 2.0, 2.2, 2.4, 2.5], 11.3, work / "fx_sfx.wav")
+            self.assertIsNotNone(sfx_p)
+            sfx_info = worker.ffprobe_info(sfx_p)
+            self.assertTrue(sfx_info["has_audio"])
+            self.assertGreaterEqual(sfx_info["duration"], 11.0)
 
 
 if __name__ == "__main__":

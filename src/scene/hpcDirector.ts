@@ -662,11 +662,11 @@ function buildBlueprints(params: {
           captionHint: 'systeem doorwerkt',
           actionDescNl: 'Climax: gouden hoofdpersoon opent de gouden trofee/ster-lijn; beide figuren kijken omhoog naar de exploderende gouden curve.',
           actionDescEn: '',
-          poseA: 'celebrate',
-          emotionA: 'happy',
+          poseA: 'explain',
+          emotionA: 'confident',
           atA: 'left',
-          poseB: 'clap',
-          emotionB: 'happy',
+          poseB: 'listen',
+          emotionB: 'confident',
           atB: 'right',
           prop: 'trophy',
           camera: 'tilt_hero',
@@ -853,8 +853,8 @@ function buildBlueprints(params: {
           poseA: 'explain',
           emotionA: 'confident',
           atA: 'left',
-          poseB: 'celebrate',
-          emotionB: 'happy',
+          poseB: 'listen',
+          emotionB: 'confident',
           atB: 'right',
           prop: 'check',
           camera: 'tilt_hero',
@@ -1210,8 +1210,8 @@ function buildBlueprints(params: {
           poseA: 'explain',
           emotionA: 'confident',
           atA: 'left',
-          poseB: 'celebrate',
-          emotionB: 'happy',
+          poseB: 'listen',
+          emotionB: 'confident',
           atB: 'right',
           prop: 'check',
           camera: 'tilt_hero',
@@ -1267,7 +1267,7 @@ function buildBlueprints(params: {
 
   const actPoses: PoseName[] = isShort
     ? ['walk_toward', 'explain', 'point', 'sit_think', 'open_door', 'climb_stairs', 'stop_hand', 'uncross']
-    : ['walk_toward', 'point', 'lean_in', 'explain', 'open_door', 'climb_stairs', 'hands_up', 'celebrate'];
+    : ['walk_toward', 'point', 'lean_in', 'explain', 'open_door', 'climb_stairs', 'hands_up', 'smile'];
   const actCameras: BeatCamera[] = ['normal', 'zoom_in', 'wide', 'tilt_hero', 'close_up_eyes'];
   const actProps: BeatProp[] = ['lightbulb', 'compass', 'clock', 'key', 'target', 'scale', 'speech', 'steps'];
 
@@ -1301,7 +1301,7 @@ function buildBlueprints(params: {
   const merged = [...hookBeats, ...chosenProg, ...climaxBeats];
   const posesCycle: PoseName[] = isShort
     ? ['walk_toward', 'explain', 'point', 'think', 'open_door', 'climb_stairs', 'uncross', 'smile']
-    : ['walk_toward', 'point', 'lean_in', 'explain', 'open_door', 'climb_stairs', 'hands_up', 'celebrate'];
+    : ['walk_toward', 'point', 'lean_in', 'explain', 'open_door', 'climb_stairs', 'hands_up', 'smile'];
   const camsCycle: BeatCamera[] = ['zoom_in', 'wide', 'normal', 'tilt_hero', 'close_up_eyes'];
   for (let i = 1; i < merged.length; i += 1) {
     const prev = merged[i - 1];
