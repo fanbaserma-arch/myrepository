@@ -42,6 +42,15 @@ DEVIL_PURPLE_RGB = (168, 85, 247) # #A855F7
 ACCENT_GLOW_LOW = (244, 227, 74)  # #F4E34A (strict 3-color palette)
 BG_RGB = (4, 4, 6)                 # #040406 pitch-black editorial canvas
 
+LEGACY_ANIMATED_ROOMS = {
+    "office_desk",
+    "kitchen",
+    "grand_doorway",
+    "throne_room",
+    "street_road",
+    "car_interior",
+}
+
 ALLOWED_POSES = (
     "idle",
     "explain",
