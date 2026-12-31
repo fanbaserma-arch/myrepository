@@ -29,6 +29,11 @@ from cinematic_fx import (
     evaluate_cinematic_fx,
     plan_beat_cinematic_fx,
 )
+from unspoken_library import (
+    find_unspoken_asset_dir,
+    pick_unspoken_scene_for_beat,
+)
+from hyper_motion import render_motion_card_pil
 
 FPS = 30
 SLIDE_IN_FRAMES = 12
@@ -2891,6 +2896,8 @@ class FastStageRenderer:
         self._font_path = font_path
         self._font_cache: Dict[int, Any] = {}
         self._noir_bg_cache: Dict[Tuple[str, Tuple[int, int, int], bool], Any] = {}
+        self._illustrated_cache: Dict[str, Any] = {}
+        self._unspoken_asset_dir: Optional[Path] = find_unspoken_asset_dir()
         self._ImageFont = ImageFont
 
         w, h = self.width, self.height
@@ -4466,6 +4473,59 @@ class FastStageRenderer:
             dr.line([(cx - int(r * 0.38), cy + int(r * 0.04)), (cx - int(r * 0.1), cy + int(r * 0.34)), (cx + int(r * 0.4), cy - int(r * 0.28))], fill=stroke_col, width=7)
         self._alpha_paste_np(canvas_u8, ov, 0, 0)
 
+    def _load_illustrated_cover_pil(self, chosen: Dict[str, str]) -> Any:
+        """Loads and cover-crops a 9:16 noir comic illustration (local asset, data URI, or HTTP URL)."""
+        import base64
+        import io
+        import urllib.request
+        from PIL import Image
+
+        cache_key = chosen.get("scene_id") if chosen.get("scene_id") != "custom" else chosen.get("url", "")
+        if not cache_key:
+            return None
+        if cache_key in self._illustrated_cache:
+            return self._illustrated_cache[cache_key]
+
+        raw_img = None
+        fname = chosen.get("filename") or ""
+        url = chosen.get("url") or ""
+        try:
+            if fname and self._unspoken_asset_dir is not None:
+                local_path = self._unspoken_asset_dir / fname
+                if local_path.is_file():
+                    raw_img = Image.open(local_path).convert("RGB")
+            elif url.startswith("data:image/") and "," in url:
+                _, b64 = url.split(",", 1)
+                raw_img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+            elif url.startswith(("https://", "http://")):
+                req = urllib.request.Request(url, headers={"User-Agent": "UnspokenStandardWorker/1.0"})
+                with urllib.request.urlopen(req, timeout=12) as resp:
+                    raw_img = Image.open(io.BytesIO(resp.read())).convert("RGB")
+        except Exception:
+            raw_img = None
+
+        if raw_img is None:
+            self._illustrated_cache[cache_key] = None
+            return None
+
+        iw, ih = raw_img.size
+        src_ratio = iw / max(1.0, float(ih))
+        dst_ratio = self.width / max(1.0, float(self.height))
+        if src_ratio > dst_ratio:
+            sw = ih * dst_ratio
+            sx = (iw - sw) * 0.5
+            crop_box = (sx, 0.0, sx + sw, float(ih))
+        else:
+            sh = iw / max(0.01, dst_ratio)
+            sy = max(0.0, (ih - sh) * 0.36)
+            crop_box = (0.0, sy, float(iw), sy + sh)
+
+        fitted = raw_img.resize((self.width, self.height), Image.Resampling.LANCZOS, box=crop_box)
+        if len(self._illustrated_cache) > 24:
+            self._illustrated_cache.clear()
+        self._illustrated_cache[cache_key] = fitted
+        return fitted
+
     def render_frame_rgb_bytes(self, frame_idx: int, silent_mode: bool = False) -> bytes:
         import numpy as np
         from PIL import Image
@@ -4867,6 +4927,112 @@ class FastStageRenderer:
                 beat_idx,
                 len(self.items),
             )
+            # Full-bleed illustrated panel mode for Unspoken Standard (matches reference comic verbatim;
+            # ONLY ASS subtitles are composited later in FFmpeg — zero stickmen, headlines, badges, or arrows).
+            if not is_devil_scene:
+                prev_scene_id = None
+                if beat_idx > 0 and self.items:
+                    pb = self.items[beat_idx - 1]["beat"]
+                    prev_pick = pick_unspoken_scene_for_beat(
+                        scene_image_id=pb.get("sceneImageId"),
+                        scene_image_url=pb.get("sceneImageUrl"),
+                        say=str(pb.get("say") or ""),
+                        poses=[sanitize_pose(pf.get("pose")) for pf in (pb.get("figures") or [])],
+                        emotions=[str(pf.get("emotion") or "") for pf in (pb.get("figures") or [])],
+                        scenic_action=str(pb.get("scenicAction") or "none"),
+                        room_setting=str(pb.get("roomSetting") or "none"),
+                        contrast_tone=str(pb.get("contrastTone") or "none"),
+                        beat_index=beat_idx - 1,
+                        total_beats=len(self.items),
+                    )
+                    if prev_pick["scene_id"] != "custom":
+                        prev_scene_id = prev_pick["scene_id"]
+                chosen_scene = pick_unspoken_scene_for_beat(
+                    scene_image_id=beat.get("sceneImageId"),
+                    scene_image_url=beat.get("sceneImageUrl"),
+                    say=str(beat.get("say") or ""),
+                    poses=[sanitize_pose(f.get("pose")) for f in figs],
+                    emotions=[str(f.get("emotion") or "") for f in figs],
+                    scenic_action=requested_scenic,
+                    room_setting=room_setting,
+                    contrast_tone=contrast_tone,
+                    beat_index=beat_idx,
+                    total_beats=len(self.items),
+                    prev_scene_id=prev_scene_id,
+                )
+                motion_card = beat.get("motionCard")
+                is_full_card = isinstance(motion_card, dict) and motion_card.get("variant") == "full_card"
+                beat_progress = max(0.0, min(1.0, float(local_frame) / float(max(1, beat_dur_frames - 1)))) if beat_dur_frames > 1 else 0.0
+                ill_pil = None if is_full_card else self._load_illustrated_cover_pil(chosen_scene)
+                if is_full_card or ill_pil is not None:
+                    if is_full_card and isinstance(motion_card, dict):
+                        card_pil = render_motion_card_pil(
+                            motion_card,
+                            beat_progress,
+                            self.width,
+                            self.height,
+                            fallback_palette=beat.get("stylePalette"),
+                            base_image=None,
+                            is_overlay=False,
+                        )
+                        frame_u8 = np.asarray(card_pil, dtype=np.uint8).copy()
+                    else:
+                        eff_ill_zoom = max(1.0, float(kb_zoom) + float(fx_state.get("zoom_offset", 0.0)))
+                        cw = self.width / eff_ill_zoom
+                        ch = self.height / eff_ill_zoom
+                        cx0 = max(0.0, min(self.width - cw, self.width * 0.5 - float(kb_pan_x) - cw * 0.5))
+                        cy0 = max(0.0, min(self.height - ch, self.height * 0.5 - float(kb_pan_y) - ch * 0.5))
+                        cropped_pil = ill_pil.resize(
+                            (self.width, self.height),
+                            Image.Resampling.BICUBIC,
+                            box=(cx0, cy0, cx0 + cw, cy0 + ch),
+                        )
+                        frame_u8 = np.asarray(cropped_pil, dtype=np.uint8).copy()
+                        if is_desat_beat:
+                            desat_amt = 1.0
+                            if fx_plan.get("transition") == "desat_drain":
+                                desat_amt = float(fx_state.get("desat_progress", 0.0))
+                            gray = (
+                                frame_u8[..., 0].astype(np.uint16) * 77
+                                + frame_u8[..., 1].astype(np.uint16) * 150
+                                + frame_u8[..., 2].astype(np.uint16) * 29
+                            ) >> 8
+                            gray_f = np.clip((gray.astype(np.float32) - 128.0) * (1.0 + 0.06 * desat_amt) + 128.0, 0.0, 255.0)
+                            if desat_amt >= 0.98:
+                                frame_u8 = np.repeat(gray_f.astype(np.uint8)[..., None], 3, axis=2)
+                            elif desat_amt > 0.01:
+                                frame_u8 = np.clip(
+                                    frame_u8.astype(np.float32) * (1.0 - desat_amt) + gray_f[..., None] * desat_amt,
+                                    0.0,
+                                    255.0,
+                                ).astype(np.uint8)
+                        if isinstance(motion_card, dict):
+                            card_pil = render_motion_card_pil(
+                                motion_card,
+                                beat_progress,
+                                self.width,
+                                self.height,
+                                fallback_palette=beat.get("stylePalette"),
+                                base_image=Image.fromarray(frame_u8),
+                                is_overlay=True,
+                            )
+                            frame_u8 = np.asarray(card_pil, dtype=np.uint8).copy()
+                    out_f = frame_u8.astype(np.float32)
+                    resolved_pal = (motion_card.get("palette") if isinstance(motion_card, dict) else None) or beat.get("stylePalette")
+                    is_light_full_card = is_full_card and resolved_pal == "studio_light"
+                    if not is_light_full_card:
+                        vig_extra = float(fx_state.get("vignette_strength", 0.0))
+                        if vig_extra > 0.01:
+                            edge_t = np.clip(1.0 - (self.vig_fp.astype(np.float32) / 256.0), 0.0, 1.0)
+                            out_f *= np.clip(1.0 - edge_t * (vig_extra * 1.15) - vig_extra * 0.08, 0.16, 1.0)
+                        bloom_a = float(fx_state.get("bloom_alpha", 0.0))
+                        if bloom_a > 0.008:
+                            amber_vec = np.array([255.0, 200.0, 96.0], dtype=np.float32)
+                            out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
+                    blackout_a = float(fx_state.get("blackout_alpha", 0.0))
+                    if blackout_a > 0.005:
+                        out_f *= max(0.0, 1.0 - min(1.0, blackout_a))
+                    return np.clip(out_f, 0, 255).astype(np.uint8).tobytes()
             warm_rgb = DEVIL_PURPLE_RGB if is_devil_scene else AMBER_GOLD_RGB
             cache_key = (noir_room_id, warm_rgb, is_desat_beat and fx_plan.get("transition") != "desat_drain")
             cached_bg = self._noir_bg_cache.get(cache_key)

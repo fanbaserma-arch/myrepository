@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { EXPLAINER_VIDEOS_SETUP_SQL } from '@/lib/localVideos';
+import { EXPLAINER_VIDEOS_SETUP_SQL, upsertLocalVideo } from '@/lib/localVideos';
 import {
   calculateFactBasedDuration,
   generateGoalShortDraft,
@@ -10,9 +10,10 @@ import {
   recommendSmartQuestions,
   SmartSuggestion,
 } from '@/scene/psychologyEngine';
-import { buildSceneTimeline } from '@/scene/timeline';
+import { buildSceneTimeline, sanitizeBeats } from '@/scene/timeline';
 import {
   analyzeChannelPerformance,
+  auditShortRetention,
   AutopilotSettings,
   DEFAULT_AUTOPILOT_SETTINGS,
   HookType,
@@ -20,6 +21,17 @@ import {
   ViralShortDraft,
   YoutubeShortMetric,
 } from '@/scene/viralEngine';
+import {
+  applyUnspokenStyleToBeats,
+  loadUnspokenStyleProfile,
+  MOTION_PALETTES,
+  paceToVideoTempo,
+  saveUnspokenStyleProfile,
+  UnspokenStylePace,
+  UnspokenStylePalette,
+  UnspokenStyleProfile,
+  UnspokenVisualMode,
+} from '@/scene/hyperMotion';
 import {
   buildManualShortMetric,
   mergeYoutubeMetrics,
@@ -40,6 +52,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  Code2,
   Copy,
   Database,
   Lightbulb,
@@ -187,6 +200,23 @@ export default function AutopilotDashboard({
   const [previewScore, setPreviewScore] = useState<number | null>(null);
   const [queuing, setQueuing] = useState(false);
   const [queuedDone, setQueuedDone] = useState(false);
+  const [myStyle, setMyStyle] = useState<UnspokenStyleProfile>(() => loadUnspokenStyleProfile(userId));
+  const [styleSavedBadge, setStyleSavedBadge] = useState(false);
+  const [freeTopic, setFreeTopic] = useState('');
+  const [generatingFreeVideo, setGeneratingFreeVideo] = useState(false);
+  const [showSceneCode, setShowSceneCode] = useState(false);
+  const [sceneCodeDraft, setSceneCodeDraft] = useState('');
+  const [sceneCodeError, setSceneCodeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSceneCodeError(null);
+    if (previewVideo && Array.isArray(previewVideo.beats)) {
+      setSceneCodeDraft(JSON.stringify(previewVideo.beats, null, 2));
+    } else {
+      setSceneCodeDraft('');
+      setShowSceneCode(false);
+    }
+  }, [previewVideo]);
 
   const reviewCount = useMemo(
     () => videos.filter((v) => v.status === 'ready' || v.status === 'draft').length,
@@ -398,19 +428,28 @@ export default function AutopilotDashboard({
     setQueuedDone(false);
     setGeneratingId(idea.id);
     try {
-      const draft = generateGoalShortDraft({
+      const rawDraft = generateGoalShortDraft({
         hookTitle: idea.title,
         goalViews: 1_000_000,
         duration: factDuration,
         settings: {
           ...settings,
           language: 'en',
-          lockedVoice: settings.lockedVoice.startsWith('en-') ? settings.lockedVoice : 'en-US-AndrewNeural',
+          lockedVoice: settings.lockedVoice.startsWith('en-') ? settings.lockedVoice : 'en-GB-RyanNeural',
         },
         variantSeed: idea.variantSeed,
         theme: idea.theme,
         blueprint: idea.blueprint,
       });
+
+      const styledBeats = applyUnspokenStyleToBeats(rawDraft.beats, myStyle);
+      const styledTempo = paceToVideoTempo(myStyle.pace);
+      const draft: ViralShortDraft = {
+        ...rawDraft,
+        tempo: styledTempo,
+        beats: styledBeats,
+        audit: auditShortRetention(rawDraft.title, styledBeats, styledTempo, 18, 48),
+      };
 
       if (onSaveAutopilotDraft) {
         const created = await onSaveAutopilotDraft(draft);
@@ -423,6 +462,144 @@ export default function AutopilotDashboard({
       setError(err instanceof Error ? err.message : 'Kon de video niet samenstellen.');
     } finally {
       setGeneratingId(null);
+    }
+  }
+
+  async function handleApplySceneCode() {
+    if (!previewVideo) return;
+    setSceneCodeError(null);
+    setError(null);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(sceneCodeDraft);
+    } catch {
+      setSceneCodeError('Ongeldige JSON-syntaxis in scene-code.');
+      return;
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      setSceneCodeError('De scene-code moet een JSON-lijst met minstens 1 beat zijn.');
+      return;
+    }
+    const rawCleaned = sanitizeBeats(parsed);
+    if (rawCleaned.length === 0) {
+      setSceneCodeError('Geen geldige scènes gevonden in de aangepaste code.');
+      return;
+    }
+    const cleanedBeats = rawCleaned.map((b) => {
+      if (myStyle.visualMode !== 'motion_graphics' || !b.motionCard) return b;
+      const next = { ...b };
+      delete next.sceneImageId;
+      next.stylePalette = b.motionCard.palette ?? b.stylePalette ?? myStyle.palette;
+      next.motionCard = {
+        ...b.motionCard,
+        variant: b.motionCard.variant ?? 'full_card',
+        palette: b.motionCard.palette ?? b.stylePalette ?? myStyle.palette,
+      };
+      return next;
+    });
+    const nextScript = cleanedBeats.map((b) => b.say).filter(Boolean).join(' ') || previewVideo.script;
+    const nextRow: ExplainerVideoRow = {
+      ...previewVideo,
+      beats: cleanedBeats,
+      script: nextScript,
+    };
+
+    try {
+      if (supabase && !localOnly) {
+        await supabase
+          .from('explainer_videos')
+          .update({ beats: cleanedBeats, script: nextScript })
+          .eq('id', previewVideo.id);
+      } else {
+        upsertLocalVideo({
+          id: previewVideo.id,
+          userId,
+          title: previewVideo.title,
+          script: nextScript,
+          format: previewVideo.format,
+          targetSeconds: previewVideo.target_seconds,
+          tempo: previewVideo.tempo,
+          voice: previewVideo.voice,
+          musicPath: previewVideo.music_path,
+          beats: cleanedBeats,
+          renderProgress: previewVideo.render_progress,
+        });
+      }
+      await onRefreshVideos();
+    } catch {
+      /* houd lokale preview bijgewerkt ook als database-opslag faalt */
+    }
+    setPreviewVideo(nextRow);
+    setMessage('Scene-code bijgewerkt en direct in de video geladen.');
+  }
+
+  function updateMyStyle(patch: Partial<UnspokenStyleProfile>) {
+    setMyStyle((prev) => {
+      const next = saveUnspokenStyleProfile(userId, { ...prev, ...patch });
+      return next;
+    });
+    setStyleSavedBadge(true);
+    window.setTimeout(() => setStyleSavedBadge(false), 1800);
+  }
+
+  async function handleGenerateFreeVideo() {
+    const cleanTopic = freeTopic.trim();
+    if (cleanTopic.length < 4) {
+      setError('Typ eerst een onderwerp (minstens 4 tekens).');
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    setQueuedDone(false);
+    setGeneratingFreeVideo(true);
+    try {
+      const resp = await fetch('/api/unspoken/generate-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: cleanTopic,
+          styleProfile: {
+            ...myStyle,
+            voice: settings.lockedVoice || myStyle.voice || 'en-GB-RyanNeural',
+          },
+          targetSeconds: 32,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : `Gratis video genereren mislukt (HTTP ${resp.status}).`,
+        );
+      }
+      const beats = Array.isArray(data.beats) ? (data.beats as Beat[]) : [];
+      const tempo = data.tempo === 'rustig' || data.tempo === 'snel' ? data.tempo : 'normaal';
+      const title = String(data.title || cleanTopic).trim();
+      const draft: ViralShortDraft = {
+        title,
+        script: String(data.script || beats.map((b) => b.say).join(' ')),
+        description: String(data.description || ''),
+        tags: Array.isArray(data.tags) ? data.tags : ['psychology', 'shorts'],
+        format: '9:16',
+        tempo,
+        voice: String(data.voice || myStyle.voice || 'en-GB-RyanNeural'),
+        musicPath: settings.musicMode || 'auto:auto',
+        beats,
+        audit: auditShortRetention(title, beats, tempo, 18, 48),
+      };
+      if (onSaveAutopilotDraft) {
+        const created = await onSaveAutopilotDraft(draft);
+        setPreviewVideo(created);
+        setPreviewScore(draft.audit.totalScore);
+      } else {
+        await onCreateShortFromDraft(draft);
+      }
+      setMessage(`Gratis video gemaakt met My Style (${myStyle.visualMode}, ${MOTION_PALETTES[myStyle.palette].label}).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gratis video genereren is mislukt.');
+    } finally {
+      setGeneratingFreeVideo(false);
     }
   }
 
@@ -782,6 +959,7 @@ export default function AutopilotDashboard({
                   Bekijk video
                 </h3>
                 <VideoPreviewPlayer
+                  title={previewVideo.title || 'unspoken-video'}
                   format={previewVideo.format === '16:9' ? '16:9' : '9:16'}
                   beats={previewBeats}
                   tempo={previewVideo.tempo === 'rustig' || previewVideo.tempo === 'snel' ? previewVideo.tempo : 'snel'}
@@ -790,32 +968,80 @@ export default function AutopilotDashboard({
                 />
               </div>
 
-              {/* Script per beat + Thumbnail maker */}
+              {/* Script per beat / Scene-code JSON + Thumbnail maker */}
               <div className="lg:col-span-7 space-y-5">
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Samengestelde scènes ({previewBeats.length} beats)
-                  </h3>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto pr-1">
-                    {previewBeats.map((b, idx) => {
-                      const bubbleText = b.speechBubbles?.[0]?.text;
-                      return (
-                        <div key={idx} className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="font-mono text-[11px] text-slate-400 shrink-0 w-5 pt-0.5">
-                              {idx + 1}.
-                            </span>
-                            <p className="text-slate-900 dark:text-slate-100 leading-snug">{b.say}</p>
-                          </div>
-                          {bubbleText && (
-                            <span className="shrink-0 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:text-amber-200 max-w-[44%] truncate">
-                              “{bubbleText}”
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                      Gecodeerde scènes ({previewBeats.length} beats)
+                    </h3>
+                    <button
+                      type="button"
+                      data-testid="toggle-scene-code-button"
+                      onClick={() => setShowSceneCode((v) => !v)}
+                      className="min-h-[32px] rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      {showSceneCode ? 'Toon tekstregels' : 'Bekijk / bewerk scene-code'}
+                    </button>
                   </div>
+
+                  {showSceneCode ? (
+                    <div className="space-y-2.5">
+                      <textarea
+                        value={sceneCodeDraft}
+                        onChange={(e) => setSceneCodeDraft(e.target.value)}
+                        rows={11}
+                        spellCheck={false}
+                        aria-label="Scene-code JSON"
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-950 text-slate-100 p-3 font-mono text-[11px] leading-relaxed"
+                      />
+                      {sceneCodeError && (
+                        <p className="text-xs text-red-600 dark:text-red-400">{sceneCodeError}</p>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Pas tekst, <code className="font-mono">motionCard.kind</code> of palet direct in code aan.
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="apply-scene-code-button"
+                          onClick={() => void handleApplySceneCode()}
+                          className="min-h-[36px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-3.5 text-xs font-bold shrink-0"
+                        >
+                          Pas code toe
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto pr-1">
+                      {previewBeats.map((b, idx) => {
+                        const bubbleText = b.speechBubbles?.[0]?.text;
+                        return (
+                          <div key={idx} className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <span className="font-mono text-[11px] text-slate-400 shrink-0 w-5 pt-0.5">
+                                {idx + 1}.
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-slate-900 dark:text-slate-100 leading-snug">{b.say}</p>
+                                {b.motionCard && (
+                                  <span className="mt-1 inline-block rounded bg-violet-100 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+                                    {b.motionCard.kind} · {b.motionCard.palette ?? b.stylePalette ?? 'studio_light'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {bubbleText && (
+                              <span className="shrink-0 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:text-amber-200 max-w-[44%] truncate">
+                                “{bubbleText}”
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
@@ -830,6 +1056,115 @@ export default function AutopilotDashboard({
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Stap 3 & 4: Gratis Code-naar-Video Studio (My Style -> Typ onderwerp -> Video) */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-violet-500" />
+                    Gratis Studio · My Style (€0/mnd)
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    100% gecodeerde animaties (geen illustraties nodig) · Onbeperkt &amp; €0/mnd · Direct te downloaden als video.
+                  </p>
+                </div>
+                {styleSavedBadge && (
+                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+                    <Check className="h-3.5 w-3.5" />
+                    My Style opgeslagen
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Beeldstijl
+                  </span>
+                  <select
+                    value={myStyle.visualMode}
+                    onChange={(e) => updateMyStyle({ visualMode: e.target.value as UnspokenVisualMode })}
+                    className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-xs font-medium"
+                  >
+                    <option value="motion_graphics">Gecodeerde video (geen illustraties)</option>
+                    <option value="hybrid">Hybride (illustraties + cards)</option>
+                    <option value="illustrated">Alleen 15 illustraties</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Kleurenpalet
+                  </span>
+                  <select
+                    value={myStyle.palette}
+                    onChange={(e) => updateMyStyle({ palette: e.target.value as UnspokenStylePalette })}
+                    className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-xs font-medium"
+                  >
+                    <option value="studio_light">Studio Light (HyperFrames-stijl)</option>
+                    <option value="violet_glass">Violet Glass</option>
+                    <option value="noir_amber">Noir Amber (klassiek)</option>
+                    <option value="midnight_gold">Midnight Gold</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Tempo
+                  </span>
+                  <select
+                    value={myStyle.pace}
+                    onChange={(e) => updateMyStyle({ pace: e.target.value as UnspokenStylePace })}
+                    className="w-full min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 text-xs font-medium"
+                  >
+                    <option value="snappy">Snel (Shorts)</option>
+                    <option value="cinematic">Cinematic</option>
+                    <option value="calm">Rustig</option>
+                  </select>
+                </label>
+
+                <div className="flex flex-col justify-end">
+                  <label className="min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={myStyle.enableCinematicFx}
+                      onChange={(e) => updateMyStyle({ enableCinematicFx: e.target.checked })}
+                      className="rounded"
+                    />
+                    <span>Dip-to-black &amp; SFX</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                <input
+                  type="text"
+                  value={freeTopic}
+                  onChange={(e) => setFreeTopic(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !generatingFreeVideo) {
+                      void handleGenerateFreeVideo();
+                    }
+                  }}
+                  placeholder="Stap 4: Typ je onderwerp (bijv. Why silence commands instant respect)…"
+                  className="flex-1 min-w-[240px] min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={generatingFreeVideo}
+                  onClick={() => void handleGenerateFreeVideo()}
+                  className="min-h-[42px] rounded-xl bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c] hover:opacity-90 px-4 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 shrink-0"
+                >
+                  {generatingFreeVideo ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {generatingFreeVideo ? 'Video maken…' : 'Maak gratis video'}
+                </button>
+              </div>
+            </div>
+
             {/* Compacte filter- & vernieuwbalk */}
             <div className="flex flex-wrap items-center gap-2.5">
               <input

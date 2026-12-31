@@ -2324,6 +2324,24 @@ def sanitize_beats(
             if sc_num:
                 sc_obj["number"] = sc_num
             item["sectionCard"] = sc_obj
+        scene_image_id = b.get("sceneImageId")
+        if isinstance(scene_image_id, str) and scene_image_id.strip():
+            item["sceneImageId"] = scene_image_id.strip()[:80]
+        scene_image_url = b.get("sceneImageUrl")
+        if isinstance(scene_image_url, str) and scene_image_url.strip():
+            trimmed_url = scene_image_url.strip()
+            if trimmed_url.startswith(("/assets/", "https://", "http://", "data:image/")):
+                item["sceneImageUrl"] = trimmed_url
+        if b.get("motionCard") is not None:
+            from hyper_motion import sanitize_motion_card
+            safe_card = sanitize_motion_card(b.get("motionCard"))
+            if safe_card is not None:
+                item["motionCard"] = safe_card
+        if b.get("stylePalette") is not None:
+            from hyper_motion import sanitize_style_palette
+            safe_pal = sanitize_style_palette(b.get("stylePalette"))
+            if safe_pal is not None:
+                item["stylePalette"] = safe_pal
         if b.get("loopEnding") is True:
             item["loopEnding"] = True
         if is_manual:

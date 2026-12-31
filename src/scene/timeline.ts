@@ -1,4 +1,5 @@
 import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from './poses';
+import { sanitizeMotionCard, sanitizeStylePalette } from './hyperMotion';
 import { SECTION_CARD_DURATION_SEC, splitScriptWithSections } from './sectionCard';
 import {
   ALLOWED_CAMERAS,
@@ -2029,6 +2030,33 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
       out.sectionCard = num
         ? { number: num, title: b.sectionCard.title.trim().slice(0, 90) }
         : { title: b.sectionCard.title.trim().slice(0, 90) };
+    }
+    if (typeof b.sceneImageId === 'string' && b.sceneImageId.trim().length > 0) {
+      out.sceneImageId = b.sceneImageId.trim().slice(0, 80);
+    }
+    if (typeof b.sceneImageUrl === 'string' && b.sceneImageUrl.trim().length > 0) {
+      const trimmedUrl = b.sceneImageUrl.trim();
+      if (
+        trimmedUrl.startsWith('/assets/') ||
+        trimmedUrl.startsWith('https://') ||
+        trimmedUrl.startsWith('http://') ||
+        trimmedUrl.startsWith('data:image/') ||
+        trimmedUrl.startsWith('blob:')
+      ) {
+        out.sceneImageUrl = trimmedUrl;
+      }
+    }
+    if (b.motionCard) {
+      const safeCard = sanitizeMotionCard(b.motionCard);
+      if (safeCard) {
+        out.motionCard = safeCard;
+      }
+    }
+    if (b.stylePalette) {
+      const safePal = sanitizeStylePalette(b.stylePalette);
+      if (safePal) {
+        out.stylePalette = safePal;
+      }
     }
     if (b.loopEnding === true) {
       out.loopEnding = true;

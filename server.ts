@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AvoidIdeaSummary } from './src/scene/untoldReignGenerator.ts';
 import { generateUntoldStoryWithGemini } from './server/untoldGeminiService.ts';
+import { generateUnspokenVideoWithGemini } from './server/unspokenGeminiService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,6 +55,29 @@ async function startServer() {
           : message.includes('429')
             ? 429
             : 500;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/unspoken/generate-video', async (req, res) => {
+    try {
+      const result = await generateUnspokenVideoWithGemini({
+        topic: String(req.body?.topic ?? ''),
+        styleProfile: req.body?.styleProfile,
+        targetSeconds: req.body?.targetSeconds,
+      });
+      res.json(result);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Video genereren met Gemini is mislukt.';
+      const status =
+        message.includes('GEMINI_API_KEY ontbreekt') || message.includes('ongeldig')
+          ? 503
+          : message.includes('429')
+            ? 429
+            : message.includes('Typ eerst')
+              ? 400
+              : 500;
       res.status(status).json({ error: message });
     }
   });

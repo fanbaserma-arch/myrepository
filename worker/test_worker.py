@@ -2353,6 +2353,31 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertTrue(sfx_info["has_audio"])
             self.assertGreaterEqual(sfx_info["duration"], 11.0)
 
+    def test_hyper_motion_studio_light_and_ten_templates(self) -> None:
+        import hyper_motion
+
+        self.assertEqual(len(hyper_motion.ALLOWED_STYLE_PALETTES), 4)
+        self.assertIn("studio_light", hyper_motion.ALLOWED_STYLE_PALETTES)
+        self.assertTrue(hyper_motion.MOTION_PALETTES["studio_light"]["is_light"])
+        self.assertEqual(len(hyper_motion.ALLOWED_MOTION_CARD_KINDS), 10)
+        for kind in hyper_motion.ALLOWED_MOTION_CARD_KINDS:
+            cleaned = hyper_motion.sanitize_motion_card(
+                {
+                    "kind": kind,
+                    "title": "Code to video",
+                    "eyebrow": "HYPERFRAMES",
+                    "actionBefore": "Paid API",
+                    "actionAfter": "Coded €0",
+                    "highlightWord": "FREE",
+                    "variant": "full_card",
+                    "palette": "studio_light",
+                }
+            )
+            self.assertIsNotNone(cleaned)
+            self.assertEqual(cleaned["kind"], kind)
+            self.assertEqual(cleaned["palette"], "studio_light")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

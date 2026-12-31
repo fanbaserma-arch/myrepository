@@ -1,3 +1,5 @@
+import type { MotionCardSpec, UnspokenStylePalette } from './hyperMotion';
+
 export const ALLOWED_POSES = [
   'idle',
   'explain',
@@ -280,6 +282,14 @@ export interface Beat {
   manualOverride?: boolean;
   /** When true, voiceover synthesizes this beat with open-ended prosody flowing seamlessly into beat 1 */
   loopEnding?: boolean;
+  /** Optional preset ID from UNSPOKEN_SCENE_LIBRARY for full-bleed 9:16 noir comic illustration mode */
+  sceneImageId?: string;
+  /** Optional custom image URL or data URI overriding the default illustrated scene panel */
+  sceneImageUrl?: string;
+  /** Optional HyperFrames-style animated motion graphic card rendered in full-card or hybrid overlay mode */
+  motionCard?: MotionCardSpec;
+  /** Optional style palette key for HyperFrames-style motion cards */
+  stylePalette?: UnspokenStylePalette;
 }
 
 export interface WhisperWord {

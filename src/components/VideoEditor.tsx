@@ -87,6 +87,7 @@ import CustomThumbnailCard from './CustomThumbnailCard';
 import HpcDirectorPanel from './HpcDirectorPanel';
 import ThumbnailSelector from './ThumbnailSelector';
 import VideoPreviewPlayer from './VideoPreviewPlayer';
+import { UNSPOKEN_SCENE_LIBRARY } from '@/scene/unspokenLibrary';
 import {
   AlertTriangle,
   BookOpen,
@@ -569,6 +570,10 @@ export default function VideoEditor({
       'speechBubbles',
       'scenicAction',
       'roomSetting',
+      'sceneImageId',
+      'sceneImageUrl',
+      'motionCard',
+      'stylePalette',
       'barrier',
       'contrastTone',
       'figures',
@@ -2224,6 +2229,58 @@ export default function VideoEditor({
                         </select>
                       </label>
 
+                      <div className="space-y-1">
+                        <span className="block text-xs font-medium text-slate-500">Illustratie (9:16 scène)</span>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            disabled={isWorkerActive}
+                            value={b.sceneImageUrl ? '__custom__' : (b.sceneImageId ?? 'auto')}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === 'auto') {
+                                updateBeat(idx, { sceneImageId: undefined, sceneImageUrl: undefined });
+                              } else if (val !== '__custom__') {
+                                updateBeat(idx, { sceneImageId: val, sceneImageUrl: undefined });
+                              }
+                            }}
+                            aria-label={`Illustratie beat ${idx + 1}`}
+                            className="flex-1 min-w-0 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs disabled:opacity-60"
+                          >
+                            <option value="auto">Automatisch (passend bij zin)</option>
+                            {UNSPOKEN_SCENE_LIBRARY.map((sc) => (
+                              <option key={sc.id} value={sc.id}>
+                                {sc.label}
+                              </option>
+                            ))}
+                            {b.sceneImageUrl && <option value="__custom__">Eigen afbeelding</option>}
+                          </select>
+                          <label
+                            className={`shrink-0 inline-flex items-center justify-center min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer hover:border-amber-400 ${isWorkerActive ? 'opacity-50 pointer-events-none' : ''}`}
+                            title="Eigen PNG/JPG uploaden voor deze beat"
+                          >
+                            Upload
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              className="sr-only"
+                              disabled={isWorkerActive}
+                              onChange={(ev) => {
+                                const file = ev.target.files?.[0];
+                                ev.target.value = '';
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+                                    updateBeat(idx, { sceneImageUrl: reader.result, sceneImageId: undefined });
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
                       <label className="block space-y-1">
                         <span className="text-xs font-medium text-slate-500">Belichting / Spotlight</span>
                         <select
@@ -2487,6 +2544,7 @@ export default function VideoEditor({
           </div>
 
           <VideoPreviewPlayer
+            title={title || 'uitlegvideo'}
             format={format}
             beats={previewBeats}
             tempo={tempo}

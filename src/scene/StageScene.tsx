@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { renderStageToCanvas } from './canvasRenderer';
+import { onUnspokenSceneImageLoaded, renderStageToCanvas } from './canvasRenderer';
 import { STAGE_BG_COLOR } from './stageLayout';
 import { SceneTimeline } from './timeline';
 import { VideoFormat, WhisperWord } from './types';
@@ -52,6 +52,10 @@ export default function StageScene({ format, timeline, frame, exactSec, whisperW
 
     paint();
 
+    const unsubscribeImg = onUnspokenSceneImageLoaded(() => {
+      if (!cancelled) paint();
+    });
+
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
         if (!cancelled) paint();
@@ -60,6 +64,7 @@ export default function StageScene({ format, timeline, frame, exactSec, whisperW
 
     return () => {
       cancelled = true;
+      unsubscribeImg();
     };
   }, [format, timeline, frame, exactSec, whisperWords, width, height]);
 

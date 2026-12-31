@@ -26,6 +26,8 @@ import {
   evaluateCinematicFx,
   planBeatCinematicFx,
 } from './cinematicFx';
+import { pickUnspokenSceneForBeat } from './unspokenLibrary';
+import { drawMotionCardToContext } from './hyperMotion';
 import {
   BarrierState,
   BeatEmotion,
@@ -48,6 +50,66 @@ interface StaticCanvasLayers {
 
 const staticLayerMap = new Map<string, StaticCanvasLayers>();
 let sharedFigureCanvas: HTMLCanvasElement | null = null;
+const unspokenImageCache = new Map<string, HTMLImageElement>();
+const unspokenImageListeners = new Set<() => void>();
+
+export function onUnspokenSceneImageLoaded(cb: () => void): () => void {
+  unspokenImageListeners.add(cb);
+  return () => {
+    unspokenImageListeners.delete(cb);
+  };
+}
+
+function getUnspokenSceneImage(url: string): HTMLImageElement | null {
+  if (typeof Image === 'undefined' || !url) return null;
+  const cached = unspokenImageCache.get(url);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  img.onload = () => {
+    for (const listener of unspokenImageListeners) {
+      try {
+        listener();
+      } catch {
+        // Ignore individual listener errors
+      }
+    }
+  };
+  img.onerror = () => {
+    // Leave failed entry cached so we do not spam retries every frame
+  };
+  img.src = url;
+  unspokenImageCache.set(url, img);
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  targetW: number,
+  targetH: number,
+): void {
+  const iw = img.naturalWidth || targetW;
+  const ih = img.naturalHeight || targetH;
+  const srcRatio = iw / Math.max(1, ih);
+  const dstRatio = targetW / Math.max(1, targetH);
+  let sx = 0;
+  let sy = 0;
+  let sw = iw;
+  let sh = ih;
+  if (srcRatio > dstRatio) {
+    sw = ih * dstRatio;
+    sx = (iw - sw) * 0.5;
+  } else {
+    sh = iw / Math.max(0.01, dstRatio);
+    // Slight upper-center framing preserves faces/heads on 16:9 crops
+    sy = Math.max(0, (ih - sh) * 0.36);
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+}
 
 function getFigureTempCanvas(): HTMLCanvasElement {
   if (!sharedFigureCanvas) {
@@ -4393,6 +4455,147 @@ export function renderStageToCanvas(
   const bgParallaxZoom = useKenBurnsCam ? 1.0 + (stageCamZoom - 1.0) * 0.72 : data.cameraZoom;
   const bgParallaxPanX = useKenBurnsCam ? stagePanX * 0.70 : 0;
   const bgParallaxPanY = useKenBurnsCam ? stagePanY * 0.70 : 0;
+
+  // Full-bleed illustrated panel mode for Unspoken Standard:
+  // Replicates the reference comic look verbatim (yellow emoji-head red-t-shirt hero,
+  // monochrome side characters, crisp white line-art on black, warm amber lamps).
+  // ONLY our own subtitles overlay this frame (zero stickmen, headlines, badges, or arrows).
+  if (useNoirBackdrop && !isDevilScene && activeBeat) {
+    const prevSceneResolved =
+      data.beatIndex > 0 && timeline.items[data.beatIndex - 1]?.beat
+        ? pickUnspokenSceneForBeat({
+            sceneImageId: timeline.items[data.beatIndex - 1].beat.sceneImageId,
+            sceneImageUrl: timeline.items[data.beatIndex - 1].beat.sceneImageUrl,
+            say: timeline.items[data.beatIndex - 1].beat.say,
+            poses: timeline.items[data.beatIndex - 1].beat.figures.map((f) => f.pose),
+            emotions: timeline.items[data.beatIndex - 1].beat.figures.map((f) => f.emotion ?? ''),
+            scenicAction: timeline.items[data.beatIndex - 1].beat.scenicAction,
+            roomSetting: timeline.items[data.beatIndex - 1].beat.roomSetting,
+            contrastTone: timeline.items[data.beatIndex - 1].beat.contrastTone,
+            beatIndex: data.beatIndex - 1,
+            totalBeats: timeline.items.length,
+          })
+        : null;
+    const chosenScene = pickUnspokenSceneForBeat({
+      sceneImageId: activeBeat.sceneImageId,
+      sceneImageUrl: activeBeat.sceneImageUrl,
+      say: activeBeat.say,
+      poses: data.figures.map((f) => f.fig.pose),
+      emotions: data.figures.map((f) => f.emotion),
+      scenicAction: activeBeat.scenicAction,
+      roomSetting: data.roomSetting,
+      contrastTone: data.contrastTone,
+      beatIndex: data.beatIndex,
+      totalBeats: timeline.items.length,
+      prevSceneId: prevSceneResolved && prevSceneResolved.sceneId !== 'custom' ? prevSceneResolved.sceneId : null,
+    });
+    const hasMotionCard = Boolean(activeBeat.motionCard);
+    const isFullMotionCard = hasMotionCard && activeBeat.motionCard?.variant === 'full_card';
+    const effPalette = activeBeat.motionCard?.palette ?? activeBeat.stylePalette;
+    const isLightFullCard = isFullMotionCard && effPalette === 'studio_light';
+    const beatProgress = beatProgress01;
+    const sceneImg = isFullMotionCard ? null : getUnspokenSceneImage(chosenScene.url);
+    if (isFullMotionCard || sceneImg) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (isFullMotionCard && activeBeat.motionCard) {
+        drawMotionCardToContext(ctx, {
+          spec: activeBeat.motionCard,
+          progress: beatProgress,
+          width,
+          height,
+          fallbackPalette: activeBeat.stylePalette,
+          isOverlay: false,
+        });
+      } else if (sceneImg) {
+        const illZoom = Math.max(1.0, kb.zoom + fxState.zoomOffset);
+        if (activeDesatAmount > 0.02 && 'filter' in ctx) {
+          ctx.filter = `grayscale(${(activeDesatAmount * 0.94).toFixed(3)}) contrast(${(1 + activeDesatAmount * 0.07).toFixed(3)})`;
+        }
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.save();
+        ctx.translate(width * 0.5 + kb.panX, height * 0.5 + kb.panY);
+        ctx.scale(illZoom, illZoom);
+        ctx.translate(-width * 0.5, -height * 0.5);
+        drawCoverImage(ctx, sceneImg, width, height);
+        ctx.restore();
+
+        if (activeBeat.motionCard) {
+          if ('filter' in ctx) ctx.filter = 'none';
+          drawMotionCardToContext(ctx, {
+            spec: activeBeat.motionCard,
+            progress: beatProgress,
+            width,
+            height,
+            fallbackPalette: activeBeat.stylePalette,
+            isOverlay: true,
+          });
+        }
+      }
+      ctx.restore();
+
+      // Synced cinematic FX overlays (subtle vignette focus, warm resolve bloom, phone ripple, 0.30s smooth dip-to-black)
+      if (!isFullMotionCard && fxState.phonePulseProgress > 0) {
+        const px = width * 0.52;
+        const py = height * 0.44;
+        const p = fxState.phonePulseProgress;
+        const radius = (data.isVertical ? 80 : 64) + p * (data.isVertical ? 260 : 200);
+        const alpha = (1 - p) * 0.54;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 200, 96, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = Math.max(2, (1 - p) * 7);
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255, 165, 52, ${(alpha * 0.42).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.5, (1 - p) * 3.5);
+        ctx.beginPath();
+        ctx.arc(px, py, radius * 0.68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!isLightFullCard && fxState.vignetteStrength > 0.01) {
+        const fv = ctx.createRadialGradient(
+          width * 0.5,
+          height * 0.48,
+          Math.min(width, height) * (0.38 - fxState.vignetteStrength * 0.16),
+          width * 0.5,
+          height * 0.5,
+          Math.max(width, height) * 0.72,
+        );
+        fv.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        fv.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.84, fxState.vignetteStrength * 1.4).toFixed(3)})`);
+        ctx.fillStyle = fv;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      if (!isLightFullCard && fxState.bloomAlpha > 0.008) {
+        const bl = ctx.createRadialGradient(
+          width * 0.5,
+          height * 0.46,
+          Math.min(width, height) * 0.06,
+          width * 0.5,
+          height * 0.46,
+          Math.max(width, height) * 0.62,
+        );
+        bl.addColorStop(0, `rgba(255, 200, 96, ${fxState.bloomAlpha.toFixed(3)})`);
+        bl.addColorStop(0.55, `rgba(255, 165, 52, ${(fxState.bloomAlpha * 0.42).toFixed(3)})`);
+        bl.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = bl;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      if (fxState.blackoutAlpha > 0.005) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, fxState.blackoutAlpha).toFixed(3)})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+      return;
+    }
+  }
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import StageScene from '@/scene/StageScene';
 import { buildSceneTimeline, findBeatAtFrame, FPS } from '@/scene/timeline';
 import { buildBeatFallbackWords, findActiveCaptionChunk } from '@/scene/captionChunks';
+import { exportCodedTimelineToVideo, triggerBlobDownload } from '@/scene/browserVideoExporter';
 import { Beat, VideoFormat, VideoTempo, WhisperWord } from '@/scene/types';
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { Download, Loader2, Pause, Play, RotateCcw } from 'lucide-react';
 
 interface Props {
+  title?: string;
   format: VideoFormat;
   beats: Beat[];
   tempo: VideoTempo;
@@ -29,6 +31,7 @@ const EMPTY_PREVIEW_BEATS: Beat[] = [
 ];
 
 export default function VideoPreviewPlayer({
+  title = 'unspoken-video',
   format,
   beats,
   tempo,
@@ -71,6 +74,10 @@ export default function VideoPreviewPlayer({
   const [playing, setPlaying] = useState(false);
   const [frame, setFrame] = useState(0);
   const [exactSec, setExactSec] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportPct, setExportPct] = useState(0);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const safeFrame = Math.max(0, Math.min(frame, Math.max(0, timeline.totalFrames - 1)));
   const frameRef = useRef(safeFrame);
@@ -82,11 +89,25 @@ export default function VideoPreviewPlayer({
     setPlaying(false);
     setFrame(0);
     setExactSec(0);
+    setExportError(null);
+    if (exportAbortRef.current) {
+      exportAbortRef.current.abort();
+      exportAbortRef.current = null;
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
   }, [safeBeats, format, tempo]);
+
+  useEffect(() => {
+    return () => {
+      if (exportAbortRef.current) {
+        exportAbortRef.current.abort();
+        exportAbortRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!playing || safeBeats.length === 0) {
@@ -136,6 +157,11 @@ export default function VideoPreviewPlayer({
 
   const active = findBeatAtFrame(timeline, safeFrame);
   const currentSec = playing ? exactSec : safeFrame / FPS;
+  const activePalette =
+    active?.item.beat.motionCard?.palette ?? active?.item.beat.stylePalette;
+  const isLightStage =
+    active?.item.beat.motionCard?.variant === 'full_card' &&
+    activePalette === 'studio_light';
 
   // 3–5 woorden tegelijk in beeld: gesproken woord exact synchroon geel (#F4E34A), andere woorden wit (#FFFFFF), zwarte rand
   const activeCaptionChunk = useMemo(() => {
@@ -156,6 +182,45 @@ export default function VideoPreviewPlayer({
     return findActiveCaptionChunk(fallbackWords, currentSec, 5);
   }, [whisperWords, currentSec, active]);
 
+  async function handleBrowserVideoExport() {
+    if (safeBeats.length === 0) return;
+    if (exporting && exportAbortRef.current) {
+      exportAbortRef.current.abort();
+      exportAbortRef.current = null;
+      setExporting(false);
+      setExportPct(0);
+      return;
+    }
+
+    setPlaying(false);
+    setExportError(null);
+    setExporting(true);
+    setExportPct(0);
+    const ctrl = new AbortController();
+    exportAbortRef.current = ctrl;
+    try {
+      const result = await exportCodedTimelineToVideo({
+        title,
+        format,
+        timeline,
+        whisperWords,
+        voiceoverUrl,
+        signal: ctrl.signal,
+        onProgress: (pct) => setExportPct(pct),
+      });
+      triggerBlobDownload(result.blob, result.filename);
+    } catch (err) {
+      if (!ctrl.signal.aborted) {
+        setExportError(err instanceof Error ? err.message : 'Downloaden is mislukt.');
+      }
+    } finally {
+      if (exportAbortRef.current === ctrl) {
+        exportAbortRef.current = null;
+      }
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="space-y-3">
       {voiceoverUrl && (
@@ -171,7 +236,11 @@ export default function VideoPreviewPlayer({
       )}
 
       <div
-        className={`relative mx-auto overflow-hidden rounded-2xl border border-slate-800 bg-[#07080c] ${
+        className={`relative mx-auto overflow-hidden rounded-2xl border ${
+          isLightStage
+            ? 'border-violet-200 dark:border-slate-700 bg-[#FAF9FE]'
+            : 'border-slate-800 bg-[#07080c]'
+        } ${
           format === '9:16' ? 'w-full max-w-[300px] aspect-[9/16]' : 'w-full aspect-video'
         }`}
       >
@@ -245,7 +314,7 @@ export default function VideoPreviewPlayer({
           min={0}
           max={Math.max(0, timeline.totalFrames - 1)}
           value={safeFrame}
-          disabled={safeBeats.length === 0}
+          disabled={safeBeats.length === 0 || exporting}
           onChange={(e) => {
             const next = Number(e.target.value);
             setPlaying(false);
@@ -260,11 +329,11 @@ export default function VideoPreviewPlayer({
           className="w-full accent-slate-900 dark:accent-[#F4E34A]"
         />
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={safeBeats.length === 0}
+              disabled={safeBeats.length === 0 || exporting}
               onClick={() => setPlaying((p) => !p)}
               className="min-h-[40px] rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
             >
@@ -273,7 +342,7 @@ export default function VideoPreviewPlayer({
             </button>
             <button
               type="button"
-              disabled={safeBeats.length === 0}
+              disabled={safeBeats.length === 0 || exporting}
               onClick={() => {
                 setPlaying(false);
                 setFrame(0);
@@ -295,7 +364,41 @@ export default function VideoPreviewPlayer({
             {active ? ` · beat ${active.item.index + 1}/${timeline.items.length}` : ''}
           </div>
         </div>
+
+        {safeBeats.length > 0 && (
+          <div className="space-y-1.5 pt-0.5">
+            <button
+              type="button"
+              data-testid="download-coded-video-button"
+              onClick={() => void handleBrowserVideoExport()}
+              className={`w-full min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                exporting
+                  ? 'border border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                  : 'border border-violet-300 dark:border-violet-700 bg-violet-50/70 dark:bg-violet-950/30 text-violet-900 dark:text-violet-100 hover:bg-violet-100 dark:hover:bg-violet-900/40'
+              }`}
+            >
+              {exporting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {exporting ? `Video opslaan… ${exportPct}% (klik om te stoppen)` : 'Download video (gratis)'}
+            </button>
+            {exporting && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                <div
+                  className="h-full bg-violet-600 transition-all duration-150"
+                  style={{ width: `${Math.max(4, exportPct)}%` }}
+                />
+              </div>
+            )}
+            {exportError && (
+              <p className="text-[11px] text-red-600 dark:text-red-400">{exportError}</p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
+
