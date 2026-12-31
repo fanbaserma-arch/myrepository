@@ -2796,15 +2796,12 @@ def _extract_chat_thread_for_phone_beat(
             no_reply_cue = contrast_tone == "wrong" or bool(
                 re.search(r"\b(no reply|on read|seen|ignore|geen reactie|op gelezen|negeren)\b", say, re.I)
             )
-            if messages[0]["who"] == "a":
+            if no_reply_cue:
                 messages.append({
-                    "who": "b",
-                    "text": ("Gelezen — geen reactie" if is_nl_chat else "Seen — no reply") if no_reply_cue else ("Klinkt goed, spreek je!" if is_nl_chat else "Sounds good, talk soon."),
-                })
-            else:
-                messages.append({
-                    "who": "a",
-                    "text": ("Hallo?? Heb je dit gezien?" if is_nl_chat else "Hello?? Did you see this?") if no_reply_cue else ("Top — tot dan!" if is_nl_chat else "Got it — see you then."),
+                    "who": "b" if messages[0]["who"] == "a" else "a",
+                    "text": ("Gelezen — geen reactie" if is_nl_chat else "Seen — no reply")
+                    if messages[0]["who"] == "a"
+                    else ("Hallo?? Heb je dit gezien?" if is_nl_chat else "Hello?? Did you see this?"),
                 })
     else:
         quotes = [m.strip() for m in re.findall(r'["“\'«]([^"”\'»]{3,46})["”\'»]', say) if m.strip()]
@@ -2815,10 +2812,11 @@ def _extract_chat_thread_for_phone_beat(
         elif len(merged_quotes) == 1:
             from_b = bool(re.search(r"\b(she|he|they|zij|hij|die persoon|other)\b", say, re.I))
             messages.append({"who": "b" if from_b else "a", "text": merged_quotes[0][:42]})
-            messages.append({
-                "who": "a" if from_b else "b",
-                "text": ("Gelezen — geen reactie" if is_nl_chat else "Seen — no reply") if contrast_tone == "wrong" else ("Kort & rustig geantwoord" if is_nl_chat else "Short & calm reply"),
-            })
+            if contrast_tone == "wrong":
+                messages.append({
+                    "who": "a" if from_b else "b",
+                    "text": "Gelezen — geen reactie" if is_nl_chat else "Seen — no reply",
+                })
         elif contrast_tone == "wrong" or re.search(
             r"\b(double text|spam|over-text|panic|too fast|chasing|no reply|left on read|ignored|te snel|blijf sturen|geen reactie|negeren)\b",
             say,
@@ -2845,15 +2843,13 @@ def _extract_chat_thread_for_phone_beat(
             ]
 
     is_wrong = contrast_tone == "wrong" or (len(messages) >= 2 and all(m["who"] == "a" for m in messages))
-    if is_wrong:
-        status_label = "GELEZEN · GEEN REACTIE" if is_nl_chat else "READ · NO REPLY"
-    elif contrast_tone == "right":
-        status_label = "1 RUSTIGE REACTIE" if is_nl_chat else "1 CALM REPLY"
-    else:
-        status_label = "ACTIEF GESPREK" if is_nl_chat else "ACTIVE CHAT"
-    contact_label = "CHAT · @HAAR" if is_nl_chat else "CHAT · @HER"
-    card_w = int(round(width * (0.78 if is_vertical else 0.34)))
-    card_h = min(304 if is_vertical else 300, 108 + len(messages) * 68)
+    # Geen regie-labels of @HER-tekst als chatkop; alleen 'READ · NO REPLY' bij genegeerde berichten
+    status_label = ("GELEZEN · GEEN REACTIE" if is_nl_chat else "READ · NO REPLY") if is_wrong else ""
+    contact_label = ""
+    has_header = bool(contact_label or status_label)
+    is_compact_single = is_vertical and (not has_header) and len(messages) == 1
+    card_w = int(round(width * (0.62 if is_compact_single else (0.78 if is_vertical else 0.34))))
+    card_h = min(304 if is_vertical else 300, (92 if has_header else (38 if is_compact_single else 48)) + len(messages) * 68)
     scroller_on_right = scroller_x > width * 0.55
     if is_vertical:
         card_x = float(round(width * 0.50))
@@ -2899,6 +2895,26 @@ class FastStageRenderer:
         self._illustrated_cache: Dict[str, Any] = {}
         self._unspoken_asset_dir: Optional[Path] = find_unspoken_asset_dir()
         self._ImageFont = ImageFont
+        self._resolved_noir_rooms: List[Optional[str]] = []
+        seq_prev: Optional[str] = None
+        total_items = len(self.items)
+        for idx_it, it in enumerate(self.items):
+            b_it = it.get("beat") or {}
+            rs_it = str(b_it.get("roomSetting") or "none")
+            if rs_it in LEGACY_ANIMATED_ROOMS:
+                self._resolved_noir_rooms.append(None)
+                continue
+            resolved = pick_noir_room_for_beat(
+                room_setting=rs_it,
+                scenic_action=str(b_it.get("scenicAction") or "none"),
+                poses=[sanitize_pose(f.get("pose")) for f in (b_it.get("figures") or [])],
+                say=str(b_it.get("say") or ""),
+                beat_index=idx_it,
+                prev_room=seq_prev,
+                total_beats=total_items,
+            )
+            self._resolved_noir_rooms.append(resolved)
+            seq_prev = resolved
 
         w, h = self.width, self.height
         yy, xx = np.mgrid[0:h, 0:w]
@@ -2933,7 +2949,7 @@ class FastStageRenderer:
         dx_v = (xx - w * 0.5) / (w * 0.78)
         dy_v = (yy - h * 0.5) / (h * 0.78)
         dist_v = np.sqrt(dx_v * dx_v + dy_v * dy_v)
-        vig_dark = np.clip((dist_v - 0.48) / 0.52, 0.0, 1.0) * 0.62
+        vig_dark = np.clip((dist_v - 0.54) / 0.46, 0.0, 1.0) * 0.42
         self.vig_fp = np.round((1.0 - vig_dark) * 256.0).astype(np.uint16)[..., None]
 
         # Heavy oppressive radial horror-film vignette cached for 'horror' beats
@@ -4227,30 +4243,35 @@ class FastStageRenderer:
                         outline=border_col,
                         width=4 if is_right_c else 3,
                     )
-                    header_h = 56.0
-                    dc.rounded_rectangle((c_left + 2, c_top + 2, c_right - 2, c_top + header_h), radius=14, fill=(24, 24, 24, alpha_c))
-                    dc.rectangle((c_left + 2, c_top + header_h - 12, c_right - 2, c_top + header_h), fill=(24, 24, 24, alpha_c))
-                    dc.ellipse((c_left + 20, c_top + header_h * 0.5 - 14, c_left + 48, c_top + header_h * 0.5 + 14), fill=(38, 38, 38, alpha_c), outline=(255, 255, 255, alpha_c), width=2)
+                    contact_txt = str(ct.get("contactLabel") or "").strip()
+                    status_txt = str(ct.get("statusLabel") or "").strip()
+                    has_header = bool(contact_txt or status_txt)
+                    header_h = 56.0 if has_header else 18.0
                     font_hdr = self._get_font(22)
                     font_st = self._get_font(16)
                     font_msg = self._get_font(24)
-                    try:
-                        dc.text((c_left + 58, c_top + header_h * 0.5), str(ct.get("contactLabel") or "CHAT"), font=font_hdr, fill=(255, 255, 255, alpha_c), anchor="lm")
-                    except ValueError:
-                        dc.text((c_left + 58, c_top + header_h * 0.5 - 10), str(ct.get("contactLabel") or "CHAT"), font=font_hdr, fill=(255, 255, 255, alpha_c))
-                    status_txt = str(ct.get("statusLabel") or "ACTIVE CHAT")
-                    s_bb = dc.textbbox((0, 0), status_txt, font=font_st)
-                    s_w = min(270.0, float(s_bb[2] - s_bb[0]) + 32.0)
-                    s_left = c_right - s_w - 14.0
-                    s_top = c_top + 13.0
-                    dc.rounded_rectangle((s_left, s_top, s_left + s_w, s_top + 30.0), radius=8, fill=(*accent_rgb, alpha_c) if is_right_c else (38, 38, 38, alpha_c))
-                    st_col = (*BG_RGB, alpha_c) if is_right_c else ((*accent_rgb, alpha_c) if is_wrong_c else (255, 255, 255, alpha_c))
-                    try:
-                        dc.text((s_left + s_w * 0.5, c_top + header_h * 0.5), status_txt, font=font_st, fill=st_col, anchor="mm")
-                    except ValueError:
-                        dc.text((s_left + 12, c_top + 20), status_txt, font=font_st, fill=st_col)
+                    if has_header:
+                        dc.rounded_rectangle((c_left + 2, c_top + 2, c_right - 2, c_top + header_h), radius=14, fill=(24, 24, 24, alpha_c))
+                        dc.rectangle((c_left + 2, c_top + header_h - 12, c_right - 2, c_top + header_h), fill=(24, 24, 24, alpha_c))
+                        if contact_txt:
+                            dc.ellipse((c_left + 20, c_top + header_h * 0.5 - 14, c_left + 48, c_top + header_h * 0.5 + 14), fill=(38, 38, 38, alpha_c), outline=(255, 255, 255, alpha_c), width=2)
+                            try:
+                                dc.text((c_left + 58, c_top + header_h * 0.5), contact_txt, font=font_hdr, fill=(255, 255, 255, alpha_c), anchor="lm")
+                            except ValueError:
+                                dc.text((c_left + 58, c_top + header_h * 0.5 - 10), contact_txt, font=font_hdr, fill=(255, 255, 255, alpha_c))
+                        if status_txt:
+                            s_bb = dc.textbbox((0, 0), status_txt, font=font_st)
+                            s_w = min(270.0, float(s_bb[2] - s_bb[0]) + 32.0)
+                            s_left = c_right - s_w - 14.0
+                            s_top = c_top + 13.0
+                            dc.rounded_rectangle((s_left, s_top, s_left + s_w, s_top + 30.0), radius=8, fill=(*accent_rgb, alpha_c) if is_right_c else (38, 38, 38, alpha_c))
+                            st_col = (*BG_RGB, alpha_c) if is_right_c else ((*accent_rgb, alpha_c) if is_wrong_c else (255, 255, 255, alpha_c))
+                            try:
+                                dc.text((s_left + s_w * 0.5, c_top + header_h * 0.5), status_txt, font=font_st, fill=st_col, anchor="mm")
+                            except ValueError:
+                                dc.text((s_left + 12, c_top + 20), status_txt, font=font_st, fill=st_col)
 
-                    cur_y = c_top + header_h + 20.0
+                    cur_y = c_top + (header_h + 20.0 if has_header else 24.0)
                     max_bub_w = card_w - 76.0
                     for m_idx, msg in enumerate(ct.get("messages") or []):
                         m_start = 3 + m_idx * 7
@@ -4648,7 +4669,14 @@ class FastStageRenderer:
             or has_brag_tall
             or has_gossip_whisper
         )
-        camera = "normal" if (has_any_scenic_scene and raw_camera in ("overhead", "close_up_eyes")) else raw_camera
+        block_close_or_overhead = (
+            raw_camera == "overhead"
+            and has_any_scenic_scene
+        ) or (
+            raw_camera == "close_up_eyes"
+            and requested_scenic in ("phone_glow", "table_group")
+        )
+        camera = "normal" if block_close_or_overhead else raw_camera
 
         approach_p = _ease_out_cubic(min(1.0, local_frame / 38.0))
         punch_phase = max(0, local_frame - 26) if is_walk_punch_pair else (local_frame % 42)
@@ -4674,7 +4702,7 @@ class FastStageRenderer:
         )
         smooth_ratio = _ease_in_out_cubic(beat_ratio)
         if camera == "close_up_eyes":
-            camera_zoom = 2.15 + _ease_in_out_cubic(min(1.0, local_frame / 32.0)) * 0.22
+            camera_zoom = (2.22 if self.is_vertical else 1.92) + _ease_in_out_cubic(min(1.0, local_frame / 28.0)) * 0.16
         elif camera == "wide":
             camera_zoom = 0.86 + smooth_ratio * (0.05 if self.is_vertical else 0.055)
         elif camera == "low_angle":
@@ -4881,23 +4909,17 @@ class FastStageRenderer:
         beat_dur_sec = max(0.6, float(beat_dur_frames) / float(FPS))
         local_sec = float(local_frame) / float(FPS)
         if use_noir_bg:
-            prev_room_id = None
-            if beat_idx > 0:
-                prev_b = self.items[beat_idx - 1]["beat"]
-                prev_room_id = pick_noir_room_for_beat(
-                    room_setting=str(prev_b.get("roomSetting") or "none"),
-                    scenic_action=str(prev_b.get("scenicAction") or "none"),
-                    poses=[sanitize_pose(pf.get("pose")) for pf in (prev_b.get("figures") or [])],
-                    say=str(prev_b.get("say") or ""),
-                    beat_index=beat_idx - 1,
+            noir_room_id = (
+                self._resolved_noir_rooms[beat_idx]
+                if 0 <= beat_idx < len(self._resolved_noir_rooms)
+                else pick_noir_room_for_beat(
+                    room_setting=room_setting,
+                    scenic_action=requested_scenic,
+                    poses=[sanitize_pose(f.get("pose")) for f in figs],
+                    say=str(beat.get("say") or ""),
+                    beat_index=beat_idx,
+                    total_beats=len(self.items),
                 )
-            noir_room_id = pick_noir_room_for_beat(
-                room_setting=room_setting,
-                scenic_action=requested_scenic,
-                poses=[sanitize_pose(f.get("pose")) for f in figs],
-                say=str(beat.get("say") or ""),
-                beat_index=beat_idx,
-                prev_room=prev_room_id,
             )
             fx_plan = plan_beat_cinematic_fx(
                 say=str(beat.get("say") or ""),
@@ -5247,7 +5269,7 @@ class FastStageRenderer:
             )
             focus_dim_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 14.0))
             is_phone_bg_fig = (requested_scenic == "phone_glow" or has_scroll_phone) and is_pair and pose != "scroll_phone" and who_id != "a"
-            target_op = 0.46 if is_phone_bg_fig else (0.50 if one_speaker_active else 1.0)
+            target_op = 0.76 if is_phone_bg_fig else (0.80 if one_speaker_active else 1.0)
             final_op = slide_op * (1.0 + (target_op - 1.0) * focus_dim_t)
             sprite, ax, ay = _render_figure_sprite(
                 fig=fig_for_sprite,
@@ -5343,7 +5365,7 @@ class FastStageRenderer:
         elif camera != "close_up_eyes" and not suppress_bubbles_for_phone:
             self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb)
 
-        use_kb_cam = use_noir_bg and camera != "close_up_eyes"
+        use_kb_cam = use_noir_bg and camera == "normal"
         eff_target_zoom = (kb_zoom if use_kb_cam else camera_zoom) + float(fx_state.get("zoom_offset", 0.0))
         eff_pan_x = kb_pan_x if use_kb_cam else 0.0
         eff_pan_y = kb_pan_y if use_kb_cam else 0.0
@@ -5358,7 +5380,7 @@ class FastStageRenderer:
                 target_fp = fp_by_who.get(cam_focus_who) if isinstance(cam_focus_who, str) else fig_positions[0]
                 if target_fp is not None:
                     focus_x = float(target_fp["x"])
-                    focus_y = float(target_fp["y"] - 268.0 * target_fp["scale"])
+                    focus_y = float(target_fp["y"] - 236.0 * target_fp["scale"])
             elif not self.is_vertical and not use_kb_cam and fig_positions:
                 active_fp = None
                 cam_focus_who = beat.get("cameraFocus")
@@ -5420,7 +5442,7 @@ class FastStageRenderer:
         vig_extra = float(fx_state.get("vignette_strength", 0.0))
         if vig_extra > 0.01:
             edge_t = np.clip(1.0 - (self.vig_fp.astype(np.float32) / 256.0), 0.0, 1.0)
-            out_f *= np.clip(1.0 - edge_t * (vig_extra * 1.15) - vig_extra * 0.08, 0.14, 1.0)
+            out_f *= np.clip(1.0 - edge_t * (vig_extra * 0.90) - vig_extra * 0.04, 0.66, 1.0)
         bloom_a = float(fx_state.get("bloom_alpha", 0.0))
         if bloom_a > 0.008:
             amber_vec = np.array([255.0, 200.0, 96.0], dtype=np.float32)

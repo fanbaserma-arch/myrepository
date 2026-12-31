@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { planBeatCinematicFx, evaluateCinematicFx } from './cinematicFx';
+import { drawSubtitleChunkToContext } from './hyperMotion';
+import { pickNoirRoomForBeat } from './noirBackgrounds';
 import { defaultHandsForPose, getPoseGeometry, interpolatePoseGeometry } from './poses';
 import { computeStageFrame } from './stageLayout';
 import {
@@ -438,4 +441,119 @@ test('1 sentence or comma clause = 1 beat, preserves quotes for bubbles only, an
 
   assert.equal(buildSeamlessLoopBridge('Why do calm people win?', 'en'), 'And that is the exact reason');
   assert.equal(buildSeamlessLoopBridge('Waarom werkt stilte zo goed?', 'nl'), 'En dat is precies de reden');
+});
+
+test('Claude video critique fixes: apostrophes, full bubbles, selective headlines, close-up punches, no blackout on gone, room continuity, and 1.5x subtitles', () => {
+  const script =
+    "If I wanted to ruin your reputation, I wouldn't talk behind your back—I'd defend you. " +
+    'One bad day, one snap at a friend. Next day I tell everyone, "Be nice, she\'s going through a lot." ' +
+    'Sounds sweet, right? Now they think something\'s wrong with you. ' +
+    'That night I text you: "They talked, I defended you." ' +
+    'You cut them off, and I tell them, "See? Told you." ' +
+    'Zero bad words, all your friends gone. ' +
+    'If someone says, "I defended you," ask, "What did they say?"';
+
+  const beats = splitScriptToBeats(script, { format: '9:16' });
+  assert.ok(beats.length >= 6);
+
+  // 1. Zero meta / director text in any beat title or bubble
+  for (const b of beats) {
+    const title = (b.title ?? '').trim();
+    assert.doesNotMatch(title, /\b(TEXT CONVERSATION|HET APP-GESPREK|ACTIVE CHAT|ACTIEF GESPREK|OPEN QUESTION)\b/i);
+    assert.doesNotMatch(title, /\b(ID DEFEND|SOMETHINGS)\b/);
+    for (const sb of b.speechBubbles ?? []) {
+      assert.doesNotMatch(sb.text, /short\s*&\s*calm\s*reply|chat\s*·\s*@|active\s*chat/i);
+      assert.doesNotMatch(sb.text, /\b(WITH|FOR|TO|OF|FROM)\s*$/i, `Dangling preposition in bubble: "${sb.text}"`);
+    }
+  }
+
+  // 2. Headline apostrophe preservation
+  const hDefend = writeGrammaticalSceneHeadline("I wouldn't talk behind your back—I'd defend you.", 'speech', 'confident');
+  assert.doesNotMatch(hDefend, /\bID\b/);
+  const hSomething = writeGrammaticalSceneHeadline("Now they think something's wrong with you.", 'question', 'tense');
+  assert.doesNotMatch(hSomething, /\bSOMETHINGS\b/);
+
+  // 3. Selective headlines: Beat 0 (hook) has a title; total titled beats <= 4 across long multi-beat script
+  assert.ok((beats[0].title ?? '').trim().length >= 3);
+  const titledCount = beats.filter((b) => (b.title ?? '').trim().length > 0).length;
+  assert.ok(titledCount >= 1 && titledCount <= 4, `Expected <= 4 selective headlines, got ${titledCount}`);
+
+  // 4. Punchline close-ups & visibility on "all your friends gone" + "Told you."
+  const goneIdx = beats.findIndex((b) => /all your friends gone/i.test(b.say));
+  assert.ok(goneIdx >= 0, 'Expected beat for "all your friends gone"');
+  assert.equal(beats[goneIdx].camera, 'close_up_eyes');
+  const goneFx = planBeatCinematicFx({
+    say: beats[goneIdx].say,
+    beatIndex: goneIdx,
+    totalBeats: beats.length,
+    durationSec: 2.0,
+  });
+  assert.notEqual(goneFx.transition, 'finger_snap_blackout', 'Must never crush "all your friends gone" to near-black');
+  assert.equal(evaluateCinematicFx(goneFx, 0.15, 2.0).blackoutAlpha, 0);
+
+  const tl = buildSceneTimeline(beats, 'normaal');
+  const goneFrame = computeStageFrame('9:16', tl, tl.items[goneIdx].startFrame + 18);
+  assert.equal(goneFrame.camera, 'close_up_eyes');
+  assert.ok(goneFrame.cameraZoom >= 1.55, `Expected punchline close-up zoom >= 1.55, got ${goneFrame.cameraZoom}`);
+  assert.ok(goneFrame.figures.every((f) => f.opacity >= 0.76), 'Characters must remain clearly visible on dark turning points');
+
+  // 5. Phone chat beat has no meta header text
+  const textIdx = beats.findIndex((b) => /text you/i.test(b.say));
+  assert.ok(textIdx >= 0);
+  const textFrame = computeStageFrame('9:16', tl, tl.items[textIdx].startFrame + 20);
+  assert.equal(textFrame.scenicProp?.chatThread?.contactLabel ?? '', '');
+  assert.equal(textFrame.scenicProp?.chatThread?.statusLabel ?? '', '');
+
+  // 6. Coherent room continuity across sequential beats (holds room >= 3 beats unless strong location trigger)
+  let previousRoom: ReturnType<typeof pickNoirRoomForBeat> | undefined;
+  let holds = 0;
+  for (let i = 0; i < beats.length; i++) {
+    const rm = pickNoirRoomForBeat({
+      say: beats[i].say,
+      beatIndex: i,
+      totalBeats: beats.length,
+      prevRoom: previousRoom,
+    });
+    if (previousRoom && rm === previousRoom) holds++;
+    previousRoom = rm;
+  }
+  assert.ok(holds >= 3, `Expected coherent room holding across multi-beat narrative, holds=${holds}`);
+
+  // 7. Larger 1.5x mobile subtitle font size verified in canvas subtitle helper
+  const measuredFonts: string[] = [];
+  const fakeCtx = {
+    save() {},
+    restore() {},
+    measureText: (t: string) => ({ width: t.length * 24 }),
+    strokeText() {},
+    fillText() {},
+    set font(v: string) {
+      measuredFonts.push(v);
+    },
+    get font() {
+      return measuredFonts[measuredFonts.length - 1] ?? '';
+    },
+    textAlign: 'center',
+    textBaseline: 'middle',
+    lineJoin: 'round',
+    miterLimit: 2,
+    lineWidth: 1,
+    strokeStyle: '#000',
+    fillStyle: '#fff',
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+  } as unknown as CanvasRenderingContext2D;
+  drawSubtitleChunkToContext(
+    fakeCtx,
+    [
+      { word: 'all', active: false },
+      { word: 'your', active: false },
+      { word: 'friends', active: false },
+      { word: 'gone', active: true },
+    ],
+    1080,
+    1920,
+    true,
+  );
+  assert.ok(measuredFonts.some((f) => /\b82px\b/.test(f)), `Expected ~82px vertical subtitle font, got ${measuredFonts.join(', ')}`);
 });

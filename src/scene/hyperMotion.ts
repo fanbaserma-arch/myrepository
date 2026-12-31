@@ -1390,10 +1390,10 @@ export function drawSubtitleChunkToContext(
 ): void {
   if (!Array.isArray(words) || words.length === 0) return;
   const u = Math.min(width, height) / 1080;
-  const fontSize = Math.round((isVertical ? 54 : 44) * u);
-  const gap = Math.round(18 * u);
+  const fontSize = Math.round((isVertical ? 82 : 66) * u);
+  const gap = Math.round(24 * u);
   const fontStack = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
-  const y = isVertical ? height * 0.81 : height * 0.88;
+  const y = isVertical ? height * 0.79 : height * 0.87;
 
   ctx.save();
   ctx.font = `900 ${fontSize}px ${fontStack}`;
@@ -1411,7 +1411,7 @@ export function drawSubtitleChunkToContext(
 
   let curX = (width - totalW) * 0.5;
   ctx.strokeStyle = '#000000';
-  ctx.lineWidth = Math.max(4, Math.round(10 * u));
+  ctx.lineWidth = Math.max(6, Math.round(14 * u));
 
   for (let i = 0; i < upper.length; i++) {
     const item = upper[i];

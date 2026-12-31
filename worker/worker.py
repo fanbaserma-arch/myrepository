@@ -562,7 +562,7 @@ def compress_mp4_to_max_bytes(
     ]
     _run_ffmpeg_with_progress(pass1_cmd, duration, label="Compressie pass 1/2")
 
-    audio_args = ["-c:a", "aac", "-b:a", f"{max(48, audio_bps // 1000)}k"] if has_audio else ["-an"]
+    audio_args = ["-c:a", "aac", "-b:a", f"{max(48, audio_bps // 1000)}k", "-ar", "48000"] if has_audio else ["-an"]
     pass2_cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(src_mp4),
@@ -1006,25 +1006,37 @@ _FEMALE_ATTR_SUBJ_RE = re.compile(
 )
 
 
+_TRAILING_DANGLING_PREPOSITIONS = {
+    "with", "to", "for", "about", "of", "on", "in", "at", "by", "from", "into",
+    "met", "van", "voor", "aan", "bij", "op", "uit", "naar", "over", "om",
+}
+
+
 def _trim_bubble_snippet(raw: str, is_question: bool = False) -> str:
-    txt = re.sub(r'^[\s,:"“”\'—-]+|[\s"“”]+$', "", str(raw or "")).strip()
+    txt = re.sub(r'^[\s,:"“”\'—-]+|[\s"“”]+$', "", str(raw or "")).replace("’", "'").strip()
     txt = re.sub(r"^(?:that|whether|if|about|how|to|of|dat)\s+", "", txt, flags=re.IGNORECASE).strip()
     words = [w for w in txt.split() if w]
     if not words:
         return "?" if is_question else "..."
     kept: List[str] = []
-    for w in words[:4]:
+    for w in words[:7]:
         cand = " ".join([*kept, w])
-        if len(cand) <= 23:
+        if len(cand) <= 36:
             kept.append(w)
         else:
             break
     if not kept:
-        kept = [words[0][:23]]
+        kept = [words[0][:36]]
+    # Voorkom een afgebroken voorzetsel als het laatste woord direct erna ('with you') er makkelijk bij past
+    if len(kept) < len(words):
+        last_clean = re.sub(r"[^a-zA-Z]", "", kept[-1]).lower()
+        nxt_w = words[len(kept)]
+        if last_clean in _TRAILING_DANGLING_PREPOSITIONS and len(" ".join([*kept, nxt_w])) <= MAX_SPEECH_BUBBLE_CHARS:
+            kept.append(nxt_w)
     out = " ".join(kept).rstrip(",;:-")
     if is_question and not out.endswith("?"):
         out = out.rstrip(".!") + "?"
-    return out[:26]
+    return out[:MAX_SPEECH_BUBBLE_CHARS]
 
 
 def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1934,16 +1946,16 @@ def build_ass_subtitles(words: List[Dict[str, Any]], fmt: str, is_devil: bool = 
     is_vert = fmt != "16:9"
     res_x = 1080 if is_vert else 1920
     res_y = 1920 if is_vert else 1080
-    # 16:9: helder zichtbaar zonder te overheersen (48px op 1080p); 9:16: 60px strak binnen Shorts safe zone
-    font_size = 60 if is_vert else 48
-    outline_w = 5.0 if is_vert else 4.0
-    shadow_w = 2.0 if is_vert else 1.5
-    # Binnen YouTube Shorts safe zone: links 72px, rechts 132px vrijhouden voor knoppen, onderkant 520px boven titel/UI
-    margin_l = 72 if is_vert else 140
-    margin_r = 132 if is_vert else 140
-    margin_v = 520 if is_vert else 56
+    # 1,5x grotere mobiele ondertiteling: 90px in 9:16, 72px in 16:9 met scherpe zwarte outline
+    font_size = 90 if is_vert else 72
+    outline_w = 7.0 if is_vert else 5.5
+    shadow_w = 2.5 if is_vert else 2.0
+    # Binnen YouTube Shorts safe zone zonder overlap rechts op de actieknoppen
+    margin_l = 48 if is_vert else 110
+    margin_r = 76 if is_vert else 110
+    margin_v = 450 if is_vert else 52
 
-    # Strakke 2–4 woorden tegelijk: actief woord warm goudgeel (#F4E34A), overige woorden helder wit met zwarte rand + subtiele schaduw
+    # Strakke 2–3 woorden (9:16) / 2–4 woorden (16:9): actief woord warm goudgeel (#F4E34A), overige woorden helder wit
     active_ass = "&H00F755A8&" if is_devil else "&H004AE3F4&"
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -1978,7 +1990,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if not norm:
         return header
 
-    chunks = group_caption_chunks(norm, max_words=4)
+    chunks = group_caption_chunks(norm, max_words=3 if is_vert else 4)
     lines: List[str] = []
     prev_end_cs = 0
     for c_idx, chunk in enumerate(chunks):
@@ -2223,8 +2235,22 @@ def sanitize_beats(
         if not isinstance(b, dict):
             continue
         say = str(b.get("say") or "").strip()
-        title_words = re.sub(r"\s+", " ", str(b.get("title") or "").upper().strip()).split(" ")
-        title = " ".join([w for w in title_words if w][:5])
+        raw_title = re.sub(r"\s+", " ", str(b.get("title") or "").replace("’", "'").upper().strip())
+        # Verwijder meta/regie-titels en herstel ontbrekende apostrofs in oudere payloads
+        if raw_title in ("TEXT CONVERSATION", "HET APP-GESPREK", "ACTIVE CHAT", "ACTIEF GESPREK", "OPEN QUESTION", "OPEN VRAAG"):
+            title = ""
+        else:
+            raw_title = re.sub(r"\bID\b", "I'D", raw_title)
+            raw_title = re.sub(r"\bSOMETHINGS\b", "SOMETHING'S", raw_title)
+            raw_title = re.sub(r"\bDONT\b", "DON'T", raw_title)
+            raw_title = re.sub(r"\bWONT\b", "WON'T", raw_title)
+            raw_title = re.sub(r"\bCANT\b", "CAN'T", raw_title)
+            raw_title = re.sub(r"\bDIDNT\b", "DIDN'T", raw_title)
+            raw_title = re.sub(r"\bWOULDNT\b", "WOULDN'T", raw_title)
+            raw_title = re.sub(r"\bYOURE\b", "YOU'RE", raw_title)
+            raw_title = re.sub(r"\bTHEYRE\b", "THEY'RE", raw_title)
+            title_words = raw_title.split(" ")
+            title = " ".join([w for w in title_words if w][:5])
 
         raw_figs = b.get("figures") if isinstance(b.get("figures"), list) else []
         figs: List[Dict[str, Any]] = []
@@ -2349,6 +2375,46 @@ def sanitize_beats(
             out.append(item)
         else:
             out.append(_align_beat_choreography_to_sentence(item, is_romantic=is_love_or_girl) if auto_align else item)
+
+    # Selective titling guard: maximaal Beat 0 (hook) + 3 gespreide kernmomenten bij >= 5 beats
+    if len(out) >= 5:
+        titled_idxs = [i for i, it in enumerate(out) if str(it.get("title") or "").strip() and it.get("manualOverride") is not True]
+        if len(titled_idxs) > 4:
+            kept_set = {0}
+            last_kept = 0
+            for i in range(1, len(out)):
+                if len(kept_set) >= 4:
+                    break
+                it = out[i]
+                if not str(it.get("title") or "").strip() or it.get("manualOverride") is True:
+                    continue
+                if i - last_kept < 3 and i < len(out) - 1:
+                    continue
+                s_say = str(it.get("say") or "")
+                is_pivotal = (
+                    it.get("contrastTone") in ("right", "wrong")
+                    or it.get("camera") == "close_up_eyes"
+                    or bool(re.search(r"\b(all your friends|no one left|told you|zero bad words|ask your friends|defend you|one bad day|truth is|maar wij|eigenlijk|volgende keer)\b", s_say, re.I))
+                    or i == len(out) - 1
+                )
+                if is_pivotal:
+                    kept_set.add(i)
+                    last_kept = i
+            for i in range(1, len(out)):
+                if i not in kept_set and out[i].get("manualOverride") is not True:
+                    out[i]["title"] = ""
+
+    # Punchline close-ups voor emotionele klappers wanneer geen custom manual camera is gezet
+    for i, it in enumerate(out):
+        if i == 0 or it.get("manualOverride") is True:
+            continue
+        s_say = str(it.get("say") or "")
+        if it.get("scenicAction") in ("phone_glow", "table_group"):
+            continue
+        if re.search(r"\b(all your friends|no one left|told you|zero bad words|ask your friends|helemaal alleen|niemand over)\b", s_say, re.I):
+            it["camera"] = "close_up_eyes"
+            it["cameraFocus"] = "b" if re.search(r"\b(all your friends|no one left|cut them off|ask your friends|helemaal alleen)\b", s_say, re.I) else "a"
+
     return out
 
 
@@ -3063,7 +3129,7 @@ def step_rendering(
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(stitched_silent), "-i", str(vo_wav),
             "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest",
             str(rendered_mp4),
         ])
 
@@ -3253,14 +3319,14 @@ def mix_final_video(
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(vo_wav),
             "-af",
-            "aresample=44100,aformat=channel_layouts=stereo,"
+            "aresample=48000,aformat=channel_layouts=stereo,"
             "highpass=f=60,"
             "equalizer=f=115:t=q:w=1.2:g=3.2,"
             "equalizer=f=240:t=q:w=1.4:g=1.4,"
             "equalizer=f=3100:t=q:w=1.5:g=1.6,"
             "acompressor=threshold=-20dB:ratio=3.5:attack=8:release=110:makeup=2dB,"
-            "loudnorm=I=-14.5:TP=-1.2:LRA=4.0",
-            "-c:a", "pcm_s16le", str(vo_norm),
+            "loudnorm=I=-14.5:TP=-1.8:LRA=4.0",
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(vo_norm),
         ])
 
     def _norm_music() -> None:
@@ -3273,11 +3339,11 @@ def mix_final_video(
             "-stream_loop", "-1", "-i", str(bgm_path),
             "-t", f"{vo_dur + 0.5:.3f}",
             "-af",
-            "aresample=44100,aformat=channel_layouts=stereo,"
+            "aresample=48000,aformat=channel_layouts=stereo,"
             "lowpass=f=4800,"
             "loudnorm=I=-24.5:TP=-2.5:LRA=6,"
             f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}",
-            "-c:a", "pcm_s16le", str(bgm_norm),
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(bgm_norm),
         ])
 
     def _norm_sfx() -> None:
@@ -3285,8 +3351,8 @@ def mix_final_video(
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(sfx_path),
-            "-af", "aresample=44100,aformat=channel_layouts=stereo,lowpass=f=8500,volume=0.72",
-            "-c:a", "pcm_s16le", str(sfx_norm),
+            "-af", "aresample=48000,aformat=channel_layouts=stereo,lowpass=f=8500,volume=0.72",
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(sfx_norm),
         ])
 
     tasks = [_norm_voice]
@@ -3342,7 +3408,7 @@ def mix_final_video(
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-threads", "0",
         *rate_args,
         "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", audio_kbps, "-shortest", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", audio_kbps, "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart",
         str(final_mp4),
     ]
 
@@ -3350,7 +3416,7 @@ def mix_final_video(
         gain_comp = float(len(mix_labels))
         filter_complex = (
             f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0,"
-            f"volume={gain_comp:.1f},alimiter=limit=-1.0dB[aout]"
+            f"volume={gain_comp:.1f},alimiter=limit=-1.6dB:attack=5:release=50[aout]"
         )
         _run_ffmpeg_with_progress(
             [
@@ -3369,6 +3435,7 @@ def mix_final_video(
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-i", str(ren_mp4),
                 "-i", str(vo_norm),
+                "-af", "alimiter=limit=-1.6dB:attack=5:release=50",
                 "-map", "0:v:0", "-map", "1:a:0",
                 *encode_video_args,
             ],

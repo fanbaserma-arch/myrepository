@@ -3087,42 +3087,39 @@ export function drawScenicProp(
       drawRoundedRectPath(ctx, cardLeft, cardTop, ct.cardW, ct.cardH, 20);
       ctx.stroke();
 
-      // Chat header bar
-      const headerH = 56;
-      ctx.fillStyle = '#181818';
-      drawRoundedRectPath(ctx, cardLeft + 2, cardTop + 2, ct.cardW - 4, headerH, 14);
-      ctx.fill();
-      ctx.fillRect(cardLeft + 2, cardTop + headerH - 12, ct.cardW - 4, 14);
+      const hasHeader = Boolean(ct.contactLabel || ct.statusLabel);
+      const headerH = hasHeader ? 48 : 0;
+      if (hasHeader) {
+        if (ct.contactLabel) {
+          ctx.fillStyle = '#181818';
+          drawRoundedRectPath(ctx, cardLeft + 2, cardTop + 2, ct.cardW - 4, headerH, 14);
+          ctx.fill();
+          ctx.fillRect(cardLeft + 2, cardTop + headerH - 12, ct.cardW - 4, 14);
 
-      // Avatar circle in header
-      ctx.fillStyle = '#262626';
-      ctx.strokeStyle = secondaryColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cardLeft + 34, cardTop + headerH * 0.5, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+          ctx.fillStyle = secondaryColor;
+          ctx.font = '800 20px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ct.contactLabel, cardLeft + 24, cardTop + headerH * 0.5);
+        }
 
-      ctx.fillStyle = secondaryColor;
-      ctx.font = '800 22px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(ct.contactLabel, cardLeft + 58, cardTop + headerH * 0.5);
-
-      // Status pill in header
-      ctx.font = '800 16px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
-      const statusW = Math.min(270, ctx.measureText(ct.statusLabel).width + 32);
-      const statusLeft = cardRight - statusW - 14;
-      const statusTop = cardTop + 13;
-      ctx.fillStyle = isRightCard ? accentColor : '#262626';
-      drawRoundedRectPath(ctx, statusLeft, statusTop, statusW, 30, 8);
-      ctx.fill();
-      ctx.fillStyle = isRightCard ? STAGE_BG_COLOR : isWrongCard ? accentColor : secondaryColor;
-      ctx.textAlign = 'center';
-      ctx.fillText(ct.statusLabel, statusLeft + statusW * 0.5, cardTop + headerH * 0.5 + 0.5);
+        if (ct.statusLabel) {
+          ctx.font = '800 16px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
+          const statusW = Math.min(270, ctx.measureText(ct.statusLabel).width + 32);
+          const statusLeft = cardRight - statusW - 16;
+          const statusTop = cardTop + 12;
+          ctx.fillStyle = isRightCard ? accentColor : '#262626';
+          drawRoundedRectPath(ctx, statusLeft, statusTop, statusW, 28, 8);
+          ctx.fill();
+          ctx.fillStyle = isRightCard ? STAGE_BG_COLOR : isWrongCard ? accentColor : secondaryColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ct.statusLabel, statusLeft + statusW * 0.5, statusTop + 14.5);
+        }
+      }
 
       // Message bubbles stacked cleanly with staggered subtle entrance
-      let curY = cardTop + headerH + 20;
+      let curY = cardTop + (hasHeader ? headerH + 14 : 22);
       const msgPadX = 24;
       const maxBubbleW = ct.cardW - 76;
       ct.messages.forEach((msg, mIdx) => {
@@ -4397,26 +4394,24 @@ export function renderStageToCanvas(
   const beatDurSec = Math.max(0.6, (activeBeatItem?.durationFrames ?? 60) / 30);
   const localSec = data.localFrame / 30;
   const beatProgress01 = Math.max(0, Math.min(1, data.localFrame / Math.max(1, activeBeatItem?.durationFrames ?? 60)));
-  const prevBeatRoom =
-    data.beatIndex > 0 && timeline.items[data.beatIndex - 1]?.beat
-      ? pickNoirRoomForBeat({
-          roomSetting: timeline.items[data.beatIndex - 1].beat.roomSetting,
-          scenicAction: timeline.items[data.beatIndex - 1].beat.scenicAction,
-          poses: timeline.items[data.beatIndex - 1].beat.figures.map((f) => f.pose),
-          say: timeline.items[data.beatIndex - 1].beat.say,
-          beatIndex: data.beatIndex - 1,
-        })
-      : null;
-  const activeNoirRoom = useNoirBackdrop
-    ? pickNoirRoomForBeat({
-        roomSetting: data.roomSetting,
-        scenicAction: activeBeat?.scenicAction,
-        poses: data.figures.map((f) => f.fig.pose),
-        say: activeBeat?.say || '',
-        beatIndex: data.beatIndex,
-        prevRoom: prevBeatRoom,
-      })
-    : null;
+  let activeNoirRoom: ReturnType<typeof pickNoirRoomForBeat> | null = null;
+  if (useNoirBackdrop) {
+    let seqPrev: ReturnType<typeof pickNoirRoomForBeat> | null = null;
+    for (let bi = 0; bi <= data.beatIndex; bi++) {
+      const bItem = timeline.items[bi]?.beat;
+      if (!bItem) continue;
+      seqPrev = pickNoirRoomForBeat({
+        roomSetting: bItem.roomSetting,
+        scenicAction: bItem.scenicAction,
+        poses: bItem.figures.map((f) => f.pose),
+        say: bItem.say || '',
+        beatIndex: bi,
+        prevRoom: seqPrev,
+        totalBeats: timeline.items.length,
+      });
+    }
+    activeNoirRoom = seqPrev;
+  }
   const fxPlan = useNoirBackdrop
     ? planBeatCinematicFx({
         say: activeBeat?.say || '',
@@ -4448,7 +4443,7 @@ export function renderStageToCanvas(
   const kb = activeNoirRoom && fxPlan
     ? computeKenBurnsTransform(fxPlan.kenBurns, beatProgress01, width, height)
     : { zoom: 1, panX: 0, panY: 0 };
-  const useKenBurnsCam = Boolean(activeNoirRoom && data.camera !== 'close_up_eyes');
+  const useKenBurnsCam = Boolean(activeNoirRoom && data.camera === 'normal');
   const stageCamZoom = (useKenBurnsCam ? kb.zoom : data.cameraZoom) + fxState.zoomOffset;
   const stagePanX = useKenBurnsCam ? kb.panX : 0;
   const stagePanY = useKenBurnsCam ? kb.panY : 0;
@@ -4489,12 +4484,16 @@ export function renderStageToCanvas(
       totalBeats: timeline.items.length,
       prevSceneId: prevSceneResolved && prevSceneResolved.sceneId !== 'custom' ? prevSceneResolved.sceneId : null,
     });
+    const hasExplicitSceneImage = Boolean(
+      (typeof activeBeat.sceneImageId === 'string' && activeBeat.sceneImageId.trim().length > 0 && activeBeat.sceneImageId !== 'auto') ||
+      (typeof activeBeat.sceneImageUrl === 'string' && activeBeat.sceneImageUrl.trim().length > 0),
+    );
     const hasMotionCard = Boolean(activeBeat.motionCard);
     const isFullMotionCard = hasMotionCard && activeBeat.motionCard?.variant === 'full_card';
     const effPalette = activeBeat.motionCard?.palette ?? activeBeat.stylePalette;
     const isLightFullCard = isFullMotionCard && effPalette === 'studio_light';
     const beatProgress = beatProgress01;
-    const sceneImg = isFullMotionCard ? null : getUnspokenSceneImage(chosenScene.url);
+    const sceneImg = (!isFullMotionCard && hasExplicitSceneImage) ? getUnspokenSceneImage(chosenScene.url) : null;
     if (isFullMotionCard || sceneImg) {
       ctx.save();
       ctx.imageSmoothingEnabled = true;
@@ -5239,7 +5238,7 @@ export function renderStageToCanvas(
       Math.max(width, height) * 0.72,
     );
     fv.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    fv.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.88, fxState.vignetteStrength * 1.45).toFixed(3)})`);
+    fv.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.34, fxState.vignetteStrength * 1.10).toFixed(3)})`);
     ctx.fillStyle = fv;
     ctx.fillRect(0, 0, width, height);
   }

@@ -59,7 +59,7 @@ export interface EvaluatedCinematicState {
 }
 
 const SNAP_BLACKOUT_RE =
-  /\b(snap|snaps|instantly|suddenly|vanish(?:ed|es)?|gone|disappear(?:ed)?|silence|silent|freeze|stop\s+saying|realize|realized|wake\s+up|knip|plotseling|ineens|verdwenen|weg|stilte|stil|wakker|beseffen)\b/i;
+  /\b(snap|snaps|snapped|finger\s*snap|instantly|suddenly|vanish(?:ed|es)?|disappear(?:ed)?|knip|knippen|vingerknip|plotseling|ineens|verdwenen)\b/i;
 const HEARTBEAT_RE =
   /\b(heart|heartbeat|anxious|anxiety|panic|fear|afraid|scared|hurt|pain|alone|lonely|panic|rush|angst|bang|pijn|eenzaam|paniek|hartslag|verloren)\b/i;
 const THINK_RE =
@@ -273,14 +273,14 @@ export function evaluateCinematicFx(
         const b3 = durationSec > 2.2 ? Math.exp(-Math.pow((t - 0.88) / 0.08, 2)) * 0.55 : 0;
         const pulse = Math.max(b1, b2, b3);
         base.zoomOffset = pulse * 0.036;
-        base.vignetteStrength = 0.22 + pulse * 0.38;
+        base.vignetteStrength = 0.08 + pulse * 0.08;
       }
       break;
     }
     case 'think_focus': {
       if (t >= 0 && t <= dur) {
         const wave = Math.sin(Math.min(1, p) * Math.PI);
-        base.vignetteStrength = wave * 0.36;
+        base.vignetteStrength = wave * 0.14;
         base.zoomOffset = easeInOutQuad(Math.min(1, p)) * 0.018;
       }
       break;
@@ -293,7 +293,7 @@ export function evaluateCinematicFx(
     }
     case 'desat_drain': {
       base.desatProgress = Math.max(0, Math.min(1, easeInOutQuad(Math.max(0, t) / Math.max(0.25, dur))));
-      base.vignetteStrength = base.desatProgress * 0.38;
+      base.vignetteStrength = base.desatProgress * 0.12;
       break;
     }
     case 'warm_bloom': {
@@ -305,7 +305,7 @@ export function evaluateCinematicFx(
     }
     case 'tension_rise': {
       const rp = Math.max(0, Math.min(1, localSec / Math.max(0.5, durationSec)));
-      base.vignetteStrength = rp * 0.42;
+      base.vignetteStrength = rp * 0.15;
       base.zoomOffset = rp * 0.035;
       break;
     }

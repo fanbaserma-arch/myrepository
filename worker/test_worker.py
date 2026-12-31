@@ -392,8 +392,8 @@ class WorkerLogicTests(unittest.TestCase):
             {"word": "toe.", "start": 1.60, "end": 2.05},
         ]
         ass_text = worker.build_ass_subtitles(words, "9:16")
-        self.assertIn("Style: Default,DejaVu Sans,60,", ass_text)
-        self.assertIn(",72,132,520,1", ass_text)
+        self.assertIn("Style: Default,DejaVu Sans,90,", ass_text)
+        self.assertIn(",48,76,450,1", ass_text)
         self.assertIn("&H004AE3F4&", ass_text)
         self.assertIn("&H00FFFFFF&", ass_text)
         self.assertIn("&H00000000&", ass_text)
@@ -1969,8 +1969,8 @@ class WorkerLogicTests(unittest.TestCase):
         ass_16_9 = worker.build_ass_subtitles(words, "16:9")
         self.assertIn("PlayResX: 1920", ass_16_9)
         self.assertIn("PlayResY: 1080", ass_16_9)
-        self.assertIn("Style: Default,DejaVu Sans,48,", ass_16_9)
-        self.assertIn(",1,4.0,1.5,2,140,140,56,1", ass_16_9)
+        self.assertIn("Style: Default,DejaVu Sans,72,", ass_16_9)
+        self.assertIn(",1,5.5,2.0,2,110,110,52,1", ass_16_9)
 
         geo_norm = scene_renderer.get_pose_geometry("explain", 5, 1.0)
         geo_16_9 = scene_renderer.get_pose_geometry("explain", 5, 1.45)
@@ -2164,10 +2164,12 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertEqual(chat_beat["figures"][0]["pose"], "scroll_phone")
         self.assertNotIn(chat_beat["figures"][1]["pose"], ("celebrate", "clap", "smile"))
 
-        # Verify chatThread extraction in pure Python (no PIL/numpy dependency)
+        # Verify chatThread extraction in pure Python (zero fake reply buttons / @HER meta labels)
         chat_thread = scene_renderer._extract_chat_thread_for_phone_beat(chat_beat, 540.0, 1920, 1080, False)
-        self.assertGreaterEqual(len(chat_thread["messages"]), 2)
-        self.assertIn(chat_thread["statusLabel"], ("ACTIEF GESPREK", "GELEZEN · GEEN REACTIE", "1 RUSTIGE REACTIE"))
+        self.assertGreaterEqual(len(chat_thread["messages"]), 1)
+        self.assertFalse(any("short & calm reply" in m["text"].lower() or "kort & rustig" in m["text"].lower() for m in chat_thread["messages"]))
+        self.assertEqual(chat_thread["contactLabel"], "")
+        self.assertNotIn("ACTIEF GESPREK", chat_thread["statusLabel"])
 
         split_first = {"say": "In een app-gesprek stuur je", "scenicAction": "phone_glow"}
         split_second = {"say": '"Hey, morgen koffie?" en je wacht rustig.'}
@@ -2176,7 +2178,8 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertLess(v_thread["cardY"], 1920 * 0.36)
         self.assertLess(v_thread["cardY"] + v_thread["cardH"] * 0.5, 785.0)
         self.assertTrue(any("Hey, morgen koffie?" in m["text"] for m in v_thread["messages"]))
-        self.assertIn(v_thread["statusLabel"], ("ACTIEF GESPREK", "GELEZEN · GEEN REACTIE", "1 RUSTIGE REACTIE"))
+        self.assertEqual(v_thread["contactLabel"], "")
+        self.assertEqual(v_thread["statusLabel"], "")
 
         import importlib.util
         if importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None:
@@ -2188,7 +2191,8 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(frame_state.get("speechBubbles"), [])
             figs_by_who = {f["fig"]["who"]: f for f in frame_state["figures"]}
             self.assertGreater(figs_by_who["a"]["scale"], figs_by_who["b"]["scale"])
-            self.assertLessEqual(figs_by_who["b"]["opacity"], 0.55)
+            self.assertLessEqual(figs_by_who["b"]["opacity"], 0.82)
+            self.assertLess(figs_by_who["b"]["opacity"], figs_by_who["a"]["opacity"])
 
             # Horizontal stillness on standing 16:9 explain/argue beats
             stand_beat = {
@@ -2376,6 +2380,119 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertIsNotNone(cleaned)
             self.assertEqual(cleaned["kind"], kind)
             self.assertEqual(cleaned["palette"], "studio_light")
+
+    def test_claude_video_critique_regression_fixes(self) -> None:
+        import importlib.util
+        import cinematic_fx
+        import noir_backgrounds
+
+        raw_beats = [
+            {"say": "If I wanted to ruin your reputation,", "title": "RUIN YOUR REPUTATION", "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "listen", "at": "right"}]},
+            {"say": "I wouldn't talk behind your back—I'd defend you.", "title": "ID DEFEND", "figures": [{"who": "a", "pose": "whisper", "at": "left"}, {"who": "b", "pose": "worried", "at": "right"}]},
+            {"say": "One bad day, one snap at a friend.", "title": "ONE BAD DAY", "figures": [{"who": "a", "pose": "point", "at": "left"}, {"who": "b", "pose": "step_back", "at": "right"}]},
+            {"say": "Next day I tell everyone,", "title": "DAY I TELL EVERYONE", "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "listen", "at": "right"}]},
+            {"say": "Be nice, she's going through a lot.", "title": "GOING THROUGH A LOT", "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "think", "at": "right"}]},
+            {"say": "Now they think something's wrong with you.", "title": "SOMETHINGS WRONG", "speechBubbles": [{"who": "a", "text": "Something's wrong with"}], "figures": [{"who": "a", "pose": "point", "at": "left"}, {"who": "b", "pose": "think", "at": "right"}]},
+            {"say": 'That night I text you: "They talked, I defended you."', "title": "TEXT CONVERSATION", "scenicAction": "phone_glow", "figures": [{"who": "a", "pose": "scroll_phone", "at": "left"}, {"who": "b", "pose": "listen", "at": "right"}]},
+            {"say": 'You cut them off, and I tell them, "Told you."', "title": "CUT THEM OFF", "figures": [{"who": "a", "pose": "shout", "at": "left"}, {"who": "b", "pose": "turn_away", "at": "right"}]},
+            {"say": "Zero bad words, all your friends gone.", "title": "ALL YOUR FRIENDS GONE", "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "worried", "at": "right"}]},
+        ]
+        cleaned = worker.sanitize_beats(raw_beats)
+
+        # 1. Apostrophes healed & zero meta titles
+        healed_single = worker.sanitize_beats([raw_beats[1]])
+        self.assertEqual(healed_single[0]["title"], "I'D DEFEND")
+        for b in cleaned:
+            self.assertNotIn(b["title"], ("TEXT CONVERSATION", "HET APP-GESPREK", "ACTIVE CHAT", "ACTIEF GESPREK", "SOMETHINGS WRONG"))
+            for sb in b.get("speechBubbles") or []:
+                self.assertNotRegex(sb["text"], r"\b(WITH|FOR|TO|OF)\s*$")
+
+        # 2. Selective headlines <= 4 on >= 5 beats while hook beat 0 stays titled
+        self.assertTrue(cleaned[0]["title"])
+        titled = [b for b in cleaned if str(b.get("title") or "").strip()]
+        self.assertLessEqual(len(titled), 4)
+
+        # 3. Punchline close-ups & never crush "all your friends gone" to blackout
+        gone_beat = cleaned[8]
+        self.assertEqual(gone_beat.get("camera"), "close_up_eyes")
+        fx_gone = cinematic_fx.plan_beat_cinematic_fx(gone_beat["say"], beat_index=8, total_beats=len(cleaned), duration_sec=2.4)
+        self.assertNotEqual(fx_gone["transition"], "finger_snap_blackout")
+        self.assertEqual(cinematic_fx.evaluate_cinematic_fx(fx_gone, 0.15, 2.4)["blackout_alpha"], 0.0)
+
+        # 4. Coherent room continuity across multi-beat narrative
+        prev_r = None
+        holds = 0
+        for i, b in enumerate(cleaned):
+            r_id = noir_backgrounds.pick_noir_room_for_beat(
+                say=b["say"],
+                scenic_action=b.get("scenicAction") or "",
+                poses=[f["pose"] for f in b.get("figures") or []],
+                beat_index=i,
+                prev_room=prev_r,
+                total_beats=len(cleaned),
+            )
+            if prev_r is not None and r_id == prev_r:
+                holds += 1
+            prev_r = r_id
+        self.assertGreaterEqual(holds, 3)
+
+        # 5. Smooth radial gradient glow + clean title zone + renderer state when numpy & PIL are present
+        if importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None:
+            import numpy as np
+            from PIL import Image, ImageDraw
+
+            ov = Image.new("RGBA", (600, 600), (0, 0, 0, 0))
+            noir_backgrounds._draw_radial_glow(ov, ImageDraw.Draw(ov), 300.0, 300.0, 140.0, (240, 154, 36), 0.36)
+            alpha_col = np.asarray(ov)[:, 300, 3]
+            center_a = int(alpha_col[300])
+            mid_a = int(alpha_col[365])
+            edge_a = int(alpha_col[435])
+            self.assertGreater(center_a, mid_a)
+            self.assertGreater(mid_a, edge_a)
+            self.assertLessEqual(edge_a, 8)
+
+            room_bedroom = noir_backgrounds.get_noir_room_base("bedroom_night", 1080, 1920, True)
+            arr_room = np.asarray(room_bedroom)
+            title_zone_max = int(arr_room[180:485, 220:860, :3].max())
+            self.assertLess(title_zone_max, 90, f"Title zone has distracting bright decor max={title_zone_max}")
+
+            renderer = scene_renderer.FastStageRenderer("9:16", cleaned, [2.0] * len(cleaned))
+            fs_gone = renderer.compute_frame_state(8 * 60 + 24)
+            self.assertEqual(fs_gone["camera"], "close_up_eyes")
+            self.assertGreaterEqual(fs_gone["cameraZoom"], 1.55)
+            for fig_st in fs_gone["figures"]:
+                self.assertGreaterEqual(fig_st["opacity"], 0.76)
+
+        # 6. Audio export sample rate == 48000 Hz and peak <= -1.0 dB
+        with tempfile.TemporaryDirectory(prefix="audiocap_") as tmp:
+            work = Path(tmp)
+            silent_mp4 = work / "silent.mp4"
+            vo_wav = work / "vo.wav"
+            bgm_wav = work / "bgm.wav"
+            ass_file = work / "subs.ass"
+            out_mp4 = work / "out.mp4"
+            worker.run_cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=#08090d:s=640x360:r=30:d=2.0", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(silent_mp4)])
+            # Deliberately hot 0 dBFS sine voice + BGM to verify limiter caps output peaks <= -1.0 dB
+            worker.run_cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=96000:duration=2.0,volume=1.0", "-c:a", "pcm_s16le", str(vo_wav)])
+            worker.run_cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=110:sample_rate=96000:duration=2.0,volume=0.8", "-c:a", "pcm_s16le", str(bgm_wav)])
+            ass_file.write_text(worker.build_ass_subtitles([{"word": "Test", "start": 0.1, "end": 1.5}], "16:9"), encoding="utf-8")
+            worker.mix_final_video(silent_mp4, vo_wav, ass_file, out_mp4, work, bgm_wav)
+
+            sr_out = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "default=nw=1:nokey=1", str(out_mp4)],
+                text=True,
+            ).strip()
+            self.assertEqual(sr_out, "48000")
+
+            vol_proc = subprocess.run(
+                ["ffmpeg", "-i", str(out_mp4), "-af", "volumedetect", "-f", "null", "-"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            m_peak = re.search(r"max_volume:\s*([-+]?\d+(?:\.\d+)?)\s*dB", vol_proc.stderr)
+            self.assertIsNotNone(m_peak, f"Could not parse max_volume from {vol_proc.stderr}")
+            self.assertLessEqual(float(m_peak.group(1)), -1.0, f"Expected audio peak <= -1.0 dB, got {m_peak.group(1)} dB")
 
 
 if __name__ == "__main__":

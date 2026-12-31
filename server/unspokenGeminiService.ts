@@ -201,6 +201,7 @@ export async function generateUnspokenVideoWithGemini(params: {
     '- Spoken narration (`say`): sharp, conversational English written for a deep calm British male narrator (no fluff openers like "Hey guys" or "Today we"). Beat 1 MUST be an instant hook (6-11 words). Final beat MUST deliver a crisp, memorable takeaway that loops naturally back to Beat 1.',
     '- Keep each beat between 6 and 13 spoken words so pacing hits ~2.6–3.4s per beat.',
     '- Vary `contrastTone` thoughtfully across beats using only: "none", "wrong", "pause", "right" (include at least one "pause" pivot beat for the 0.30s smooth dip-to-black beat drop).',
+    '- Big screen `headline`: ONLY populate a punchy 2-4 word `headline` on Beat 0 (hook) and 2-3 pivotal turning-point/climax beats! Set `headline` to "" on all other beats so titles never repeat the subtitles chunk-by-chunk, and never output director meta-labels like "TEXT CONVERSATION".',
     `- ${modeRules}`,
     '- Return a punchy YouTube Shorts `title` (max 58 chars, no hashtags), concise `description`, and 4-6 relevant `tags`.',
     '- Output strictly valid JSON matching the schema.',
@@ -262,6 +263,8 @@ export async function generateUnspokenVideoWithGemini(params: {
   ];
 
   let prevSceneId = '';
+  let extraHeadlineCount = 0;
+  let lastHeadlineIdx = 0;
   const beats: Beat[] = rawBeats.slice(0, 14).map((rb, idx) => {
     const say = String(rb.say ?? '').replace(/\s+/g, ' ').trim();
     const rawTone = String(rb.contrastTone ?? 'none').trim().toLowerCase();
@@ -278,9 +281,26 @@ export async function generateUnspokenVideoWithGemini(params: {
       prevSceneId = sceneId;
     }
 
+    const rawHeadline = String(rb.headline ?? '').toUpperCase().replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ');
+    const isDirectorMeta = /^(?:TEXT CONVERSATION|HET APP-GESPREK|ACTIVE CHAT|OPEN QUESTION)$/i.test(rawHeadline);
+    let finalHeadline = '';
+    if (!isDirectorMeta && rawHeadline) {
+      if (idx === 0) {
+        finalHeadline = rawHeadline;
+      } else if (
+        extraHeadlineCount < 3 &&
+        idx - lastHeadlineIdx >= 3 &&
+        (contrastTone === 'wrong' || contrastTone === 'right' || idx === rawBeats.length - 1)
+      ) {
+        finalHeadline = rawHeadline;
+        extraHeadlineCount += 1;
+        lastHeadlineIdx = idx;
+      }
+    }
+
     const beat: Beat = {
       say: say || `Notice what happens when you stay quiet.`,
-      title: String(rb.headline ?? '').toUpperCase().replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' '),
+      title: finalHeadline,
       figures: [{ who: 'a', pose: idx === 0 ? 'think' : 'explain', at: 'center', emotion: contrastTone === 'wrong' ? 'tense' : contrastTone === 'right' ? 'confident' : 'neutral' }],
       prop: 'none',
       lighting: 'default',

@@ -597,20 +597,12 @@ function extractChatThreadForPhoneBeat(
       const noReplyCue =
         contrastTone === 'wrong' ||
         /\b(no reply|on read|seen|ignore|geen reactie|op gelezen|negeren)\b/i.test(say);
-      if (messages[0].who === 'a') {
-        messages.push({
-          who: 'b',
-          text: noReplyCue
-            ? (isNlChat ? 'Gelezen — geen reactie' : 'Seen — no reply')
-            : (isNlChat ? 'Klinkt goed, spreek je!' : 'Sounds good, talk soon.'),
-        });
-      } else {
-        messages.push({
-          who: 'a',
-          text: noReplyCue
-            ? (isNlChat ? 'Hallo?? Heb je dit gezien?' : 'Hello?? Did you see this?')
-            : (isNlChat ? 'Top — tot dan!' : 'Got it — see you then.'),
-        });
+      if (noReplyCue) {
+        messages.push(
+          messages[0].who === 'a'
+            ? { who: 'b', text: isNlChat ? 'Gelezen — geen reactie' : 'Seen — no reply' }
+            : { who: 'a', text: isNlChat ? 'Hallo?? Heb je dit gezien?' : 'Hello?? Did you see this?' },
+        );
       }
     }
   } else {
@@ -622,12 +614,15 @@ function extractChatThreadForPhoneBeat(
     } else if (mergedQuotes.length === 1) {
       const fromB = /\b(she|he|they|zij|hij|die persoon|other)\b/i.test(say);
       messages.push({ who: fromB ? 'b' : 'a', text: mergedQuotes[0].slice(0, 42) });
-      messages.push({
-        who: fromB ? 'a' : 'b',
-        text: contrastTone === 'wrong'
-          ? (isNlChat ? 'Gelezen — geen reactie' : 'Seen — no reply')
-          : (isNlChat ? 'Kort & rustig geantwoord' : 'Short & calm reply'),
-      });
+      if (
+        contrastTone === 'wrong' ||
+        /\b(no reply|on read|seen|ignore|geen reactie|op gelezen|negeren)\b/i.test(say)
+      ) {
+        messages.push({
+          who: fromB ? 'a' : 'b',
+          text: isNlChat ? 'Gelezen — geen reactie' : 'Seen — no reply',
+        });
+      }
     } else if (
       contrastTone === 'wrong' ||
       /\b(double text|spam|over-text|panic|too fast|chasing|no reply|left on read|ignored|te snel|blijf sturen|geen reactie|negeren)\b/i.test(say)
@@ -658,13 +653,13 @@ function extractChatThreadForPhoneBeat(
     (messages.length >= 2 && messages.every((m) => m.who === 'a'));
   const statusLabel = isWrong
     ? (isNlChat ? 'GELEZEN · GEEN REACTIE' : 'READ · NO REPLY')
-    : contrastTone === 'right'
-      ? (isNlChat ? '1 RUSTIGE REACTIE' : '1 CALM REPLY')
-      : (isNlChat ? 'ACTIEF GESPREK' : 'ACTIVE CHAT');
-  const contactLabel = isNlChat ? 'CHAT · @HAAR' : 'CHAT · @HER';
+    : '';
+  const contactLabel = '';
 
-  const cardW = isVertical ? Math.round(width * 0.78) : Math.round(width * 0.34);
-  const cardH = Math.min(isVertical ? 304 : 300, 108 + messages.length * 68);
+  const hasHeader = Boolean(contactLabel || statusLabel);
+  const isCompactSingle = isVertical && !hasHeader && messages.length === 1;
+  const cardW = isCompactSingle ? Math.round(width * 0.62) : (isVertical ? Math.round(width * 0.78) : Math.round(width * 0.34));
+  const cardH = Math.min(isVertical ? 304 : 300, (hasHeader ? 98 : (isCompactSingle ? 38 : 44)) + messages.length * 68);
   const scrollerOnRight = scrollerX > width * 0.55;
   // On 9:16 vertical, float the Chat Card cleanly centered between the headline underline (~475) and the scaled scroller head (~795)
   const cardX = isVertical
@@ -773,7 +768,12 @@ export function computeStageFrame(
     hasBragTall ||
     hasGossipWhisper;
   const camera: BeatCamera =
-    hasAnyScenicScene && (rawCamera === 'overhead' || rawCamera === 'close_up_eyes') ? 'normal' : rawCamera;
+    (requestedScenic === 'phone_glow' || requestedScenic === 'table_group') &&
+    (rawCamera === 'overhead' || rawCamera === 'close_up_eyes')
+      ? 'normal'
+      : hasAnyScenicScene && rawCamera === 'overhead'
+        ? 'normal'
+        : rawCamera;
 
   const approachProgress = easeOutCubic(Math.min(1, localFrame / 38));
   const punchPhase = isWalkPunchPair ? Math.max(0, localFrame - 26) : localFrame % 42;
@@ -865,11 +865,11 @@ export function computeStageFrame(
   }
 
   if (camera === 'close_up_eyes') {
-    cameraZoom = 2.15 + easeInOutCubic(Math.min(1, localFrame / 32)) * 0.22;
+    cameraZoom = (isVertical ? 2.22 : 1.92) + easeInOutCubic(Math.min(1, localFrame / 28)) * 0.16;
   } else if (camera === 'wide') {
     cameraZoom = 0.86 + smoothRatio * (isVertical ? 0.05 : 0.055);
   } else if (camera === 'low_angle') {
-    cameraZoom = (isVertical ? 1.08 : 1.07) + smoothRatio * (isVertical ? 0.045 : 0.04);
+    cameraZoom = (isVertical ? 1.12 : 1.09) + smoothRatio * (isVertical ? 0.045 : 0.04);
   } else if (camera === 'overhead') {
     cameraZoom = 1.0 + smoothRatio * (isVertical ? 0.045 : 0.045);
   }
@@ -1176,10 +1176,10 @@ export function computeStageFrame(
         ? undefined
         : rawFxKind;
 
-    // Depth-of-focus spotlighting: gently dim inactive listener when one speaker owns the beat or sits behind phone focal view
+    // Depth-of-focus spotlighting: subtly soften inactive listener while keeping faces crisp and unmistakable
     const focusDimT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 14));
     const isPhoneBackgroundFig = isPhoneScene && isPair && fig.pose !== 'scroll_phone' && fig.who !== 'a';
-    const targetOpacity = isPhoneBackgroundFig ? 0.46 : oneSpeakerActive ? 0.50 : 1.0;
+    const targetOpacity = isPhoneBackgroundFig ? 0.76 : oneSpeakerActive ? 0.80 : 1.0;
     const finalOpacity = figOpacity * (1.0 + (targetOpacity - 1.0) * focusDimT);
 
     return {
@@ -1214,7 +1214,7 @@ export function computeStageFrame(
       ? figures.find((f) => f.fig.who === focusWho) ?? figures[0]
       : figures[0];
     cameraFocusX = target.x;
-    cameraFocusY = target.y - 268 * target.scale;
+    cameraFocusY = target.y - 236 * target.scale;
   } else if (camera === 'overhead' && figures.length > 0) {
     cameraFocusX = width * 0.5;
     cameraFocusY = isVertical ? 1050 : 590;
@@ -1669,6 +1669,8 @@ export function computeStageFrame(
     figures.length === 2 &&
     camera !== 'close_up_eyes' &&
     camera !== 'overhead' &&
+    bubbles.length === 0 &&
+    scenicProp?.kind !== 'phone_glow' &&
     !isHugPair &&
     !isKissPair &&
     !isPunchPair &&
@@ -1765,7 +1767,7 @@ export function computeStageFrame(
       if (rawT >= 0 && rawT <= 1.25) {
         const t = easeInOutCubic(Math.min(1, rawT));
         const startX = srcBubble.left + srcBubble.width * (listenerFp.x >= speakerFp.x ? 0.86 : 0.14);
-        const startY = srcBubble.top + srcBubble.height * 0.35;
+        const startY = Math.max(titleCenterY + titleLineHeight + 28, srcBubble.top - 10);
         const endX = listenerFp.x;
         const endY = listenerFp.y - 340 * listenerFp.scale;
         const ctrlX = (startX + endX) * 0.5;

@@ -117,7 +117,11 @@ export async function exportCodedTimelineToVideo(
   let audioEl: HTMLAudioElement | null = null;
   if (typeof AudioContext !== 'undefined') {
     try {
-      audioCtx = new AudioContext();
+      try {
+        audioCtx = new AudioContext({ sampleRate: 48000 });
+      } catch {
+        audioCtx = new AudioContext();
+      }
       const dest = audioCtx.createMediaStreamDestination();
       if (opts.voiceoverUrl) {
         audioEl = new Audio(opts.voiceoverUrl);

@@ -749,7 +749,7 @@ test('Editorial obsidian stage, calm pose breathing, and focal speaker dimming s
   const figB = frame.figures.find((f) => f.fig.who === 'b');
   assert.ok(figA && figB, 'expected both figures rendered');
   assert.ok(figA.opacity > 0.95, `active speaker should stay full brightness (${figA.opacity})`);
-  assert.ok(figB.opacity <= 0.56, `inactive listener should dim smoothly (${figB.opacity})`);
+  assert.ok(figB.opacity <= 0.85 && figB.opacity < figA.opacity, `inactive listener should stay visible while dimming softly (${figB.opacity})`);
 });
 
 test('Grounded calm poses, app-gesprek phone perspective + chatThread, smart beneficiary logic, and silent headlines', () => {
@@ -809,14 +809,18 @@ test('Grounded calm poses, app-gesprek phone perspective + chatThread, smart ben
   const phoneFrame = computeStageFrame('16:9', phoneTl, 26);
   assert.equal(phoneFrame.scenicProp?.kind, 'phone_glow');
   assert.ok(phoneFrame.scenicProp?.chatThread, 'expected phone_glow scenicProp to attach structured chatThread');
-  assert.ok((phoneFrame.scenicProp?.chatThread?.messages.length ?? 0) >= 2);
+  assert.ok((phoneFrame.scenicProp?.chatThread?.messages.length ?? 0) >= 1);
+  assert.ok(
+    !phoneFrame.scenicProp?.chatThread?.messages.some((m) => /short\s*&\s*calm\s*reply|kort\s*&\s*rustig/i.test(m.text)),
+    'chatThread must never inject fake reply labels',
+  );
   assert.equal(phoneFrame.bubbles.length, 0, 'phone chat beat must suppress duplicate floating speech bubbles');
   assert.equal(phoneFrame.bubble, null);
   const phoneA = phoneFrame.figures.find((f) => f.fig.who === 'a');
   const phoneB = phoneFrame.figures.find((f) => f.fig.who === 'b');
   assert.ok(phoneA && phoneB);
   assert.ok(phoneA.scale > phoneB.scale, `foreground phone holder (${phoneA.scale}) must be larger than background partner (${phoneB.scale})`);
-  assert.ok(phoneB.opacity <= 0.55, `background partner opacity (${phoneB.opacity}) must be dimmed for perspective depth`);
+  assert.ok(phoneB.opacity <= 0.84 && phoneB.opacity < phoneA.opacity, `background partner opacity (${phoneB.opacity}) must dim without turning invisible`);
 
   // 4. Smart beneficiary rule: when yellow protagonist benefits, white partner does NOT cheer/clap/smile
   for (const benefitSay of [
@@ -847,24 +851,25 @@ test('Grounded calm poses, app-gesprek phone perspective + chatThread, smart ben
   const warmPartner = genuineWarm.figures.find((f) => f.who === 'b');
   assert.ok(warmPartner && warmPartner.emotion === 'happy');
 
-  // 5. Silent comprehension: every content beat in a multi-beat script has a crisp headline
+  // 5. Selective clarity: Beat 0 (hook) ALWAYS has a crisp headline; total titled beats stay selective (1..4) with zero director labels
   const multi = splitScriptToBeats(
     'Most people double text after silence. Calm pacing gives you the upper hand. Wait one day and keep it light.',
     { format: '16:9' },
   );
   assert.ok(multi.length >= 3);
-  for (const b of multi) {
-    assert.ok((b.title ?? '').trim().length >= 3, `Expected visible headline for silent clarity on beat: "${b.say}"`);
+  assert.ok((multi[0].title ?? '').trim().length >= 3, `Expected visible hook headline on beat 0: "${multi[0].say}"`);
+  const multiTitles = multi.map((b) => (b.title ?? '').trim()).filter(Boolean);
+  assert.ok(multiTitles.length >= 1 && multiTitles.length <= 4, `Expected selective headlines (1..4), got ${multiTitles.length}`);
+  for (const t of multiTitles) {
+    assert.doesNotMatch(t, /TEXT CONVERSATION|HET APP-GESPREK|ACTIVE CHAT|OPEN QUESTION/i);
   }
 
-  // 6. Dutch benefit headlines & split-quote phone chat card (both 16:9 and 9:16 clear above head)
+  // 6. Clean split-quote phone chat card without director labels (both 16:9 and 9:16 clear above head)
   const nlBeats = splitScriptToBeats(
     'In een app-gesprek stuur je "Hey, morgen koffie?" en je wacht rustig. Dit werkt heel goed voor jou terwijl de ander rustig luistert.',
     { format: '9:16' },
   );
-  const benefitBeat = nlBeats.find((b) => /werkt heel goed voor jou/i.test(b.say));
-  assert.ok(benefitBeat, 'Expected Dutch benefit beat');
-  assert.equal(benefitBeat?.title, 'JOUW VOORDEEL');
+  assert.ok((nlBeats[0]?.title ?? '').trim().length >= 3);
 
   const splitPhoneTl = buildSceneTimeline(
     [
@@ -898,7 +903,8 @@ test('Grounded calm poses, app-gesprek phone perspective + chatThread, smart ben
     vCt?.messages.some((m) => m.text.includes('Hey, morgen koffie?')),
     'Expected split quote from next beat to populate chat card',
   );
-  assert.ok(/ACTIEF GESPREK|RUSTIGE REACTIE|GELEZEN/.test(vCt?.statusLabel ?? ''), 'Expected localized Dutch chat status label');
+  assert.equal(vCt?.contactLabel ?? '', '');
+  assert.doesNotMatch(vCt?.statusLabel ?? '', /ACTIEF GESPREK|ACTIVE CHAT|CHAT ·/i);
 });
 
 

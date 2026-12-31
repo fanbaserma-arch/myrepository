@@ -12,9 +12,8 @@ import re
 from typing import Any, Dict, List, Optional
 
 SNAP_BLACKOUT_RE = re.compile(
-    r"\b(snap|snaps|instantly|suddenly|vanish(?:ed|es)?|gone|disappear(?:ed)?|silence|silent|"
-    r"freeze|stop\s+saying|realize|realized|wake\s+up|knip|plotseling|ineens|verdwenen|weg|"
-    r"stilte|stil|wakker|beseffen)\b",
+    r"\b(snap|snaps|snapped|finger\s*snap|instantly|suddenly|vanish(?:ed|es)?|disappear(?:ed)?|"
+    r"knip|knippen|vingerknip|plotseling|ineens|verdwenen)\b",
     re.IGNORECASE,
 )
 HEARTBEAT_RE = re.compile(
@@ -204,20 +203,20 @@ def evaluate_cinematic_fx(plan: Optional[Dict[str, Any]], local_sec: float, dura
         b3 = math.exp(-((t - 0.88) / 0.08) ** 2) * 0.55 if duration_sec > 2.2 else 0.0
         pulse = max(b1, b2, b3)
         out["zoom_offset"] = pulse * 0.036
-        out["vignette_strength"] = 0.22 + pulse * 0.38
+        out["vignette_strength"] = 0.08 + pulse * 0.08
     elif trans == "think_focus" and 0.0 <= t <= dur:
         wave = math.sin(min(1.0, p) * math.pi)
-        out["vignette_strength"] = wave * 0.36
+        out["vignette_strength"] = wave * 0.14
         out["zoom_offset"] = _ease_in_out_quad(min(1.0, p)) * 0.018
     elif trans == "desat_drain":
         d = max(0.0, min(1.0, _ease_in_out_quad(max(0.0, t) / max(0.25, dur))))
-        out["vignette_strength"] = d * 0.38
+        out["vignette_strength"] = d * 0.12
     elif trans == "warm_bloom" and t >= 0.0:
         b = min(1.0, t / max(0.25, dur))
         out["bloom_alpha"] = _ease_in_out_quad(b) * 0.22
     elif trans == "tension_rise":
         rp = max(0.0, min(1.0, local_sec / max(0.5, duration_sec)))
-        out["vignette_strength"] = rp * 0.42
+        out["vignette_strength"] = rp * 0.15
         out["zoom_offset"] = rp * 0.035
     return out
 

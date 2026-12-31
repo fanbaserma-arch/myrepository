@@ -627,7 +627,9 @@ const HEADLINE_PIVOT_PREFIX_RE = /^(?:but|instead|so|yet|until|then|actually|rat
 function extractDynamicScriptHeadline(sentence: string): string {
   const cleanedRaw = sentence
     .replace(/^\s*(?:you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|persoon\s*[ab]|he|she|guy|girl|friend|other|person\s*[ab]|voice\s*[ab])\s*:\s*/i, '')
-    .replace(/["“”'()[\]]+/g, '')
+    .replace(/["“”()[\]]+/g, '')
+    .replace(/(?<![a-zA-ZÀ-ÿ])['‘’]|['‘’](?![a-zA-ZÀ-ÿ])/g, '')
+    .replace(/’/g, "'")
     .trim();
   if (!cleanedRaw) return '';
 
@@ -752,7 +754,7 @@ export function writeGrammaticalSceneHeadline(
     if (/\b(calm|short|wait|brief|rustig|kort|wacht)\b/.test(low)) {
       return isNl ? 'RUSTIGE REACTIE' : 'ONE CALM REPLY';
     }
-    return isNl ? 'HET APP-GESPREK' : 'TEXT CONVERSATION';
+    return '';
   }
   if (BENEFIT_FOR_A_ONLY_RE.test(cleanSentence) && !OTHER_PERSON_WARM_RE.test(cleanSentence)) {
     return isNl ? 'JOUW VOORDEEL' : 'YOUR ADVANTAGE';
@@ -1137,6 +1139,8 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
   let prevProp: BeatProp = 'none';
   let prevCamera: BeatCamera = 'normal';
   let consecutiveTitles = 0;
+  let extraTitlesCount = 0;
+  let lastTitleIdx = -10;
   let spokenIdx = 0;
   const isWidescreen = options?.format === '16:9';
   const neutralCycle = isWidescreen ? ACTION_16_9_NARRATION_CYCLE : NEUTRAL_NARRATION_CYCLE;
@@ -1361,34 +1365,37 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (poseA === 'fall_shock') fxA = 'shock_burst';
     else if ((poseA === 'talk' || poseA === 'argue') && speechCue?.who !== 'b') fxA = 'sound_waves';
 
-    // Dynamic camera variety for high retention (never hide scenic scenes with overhead/close_up_eyes)
+    // Dynamic camera variety for high retention: mix close-ups on emotional punchlines, wide establishing shots, and power low-angles
     let camera: BeatCamera = 'normal';
     let cameraFocus: FigureWho | 'center' | undefined;
-    if (!hasScenicScene) {
+    const isPunchlineCloseupCue =
+      /\b(oog|ogen|oogcontact|blik|staren|staart|kijk\w*\s+in|doorzien|eye|eyes|eye contact|gaze|stare|see through|all your friends gone|friends gone|no one left|told you|zero bad words|ask your friends|ask yourself|end up alone|helemaal alleen|uitkomst)\b/i.test(say);
+    const isBSpotlightPunch =
+      /\b(all your friends gone|friends gone|no one left|left behind|alone|broken|scared|cut them off|alleen|verloren)\b/i.test(say);
+    if (!hasScenicScene || (scenicAction !== 'phone_glow' && scenicAction !== 'table_group' && isPunchlineCloseupCue)) {
       if (
-        (isInLove || /\b(oog|ogen|oogcontact|blik|staren|staart|kijk\w*\s+in|doorzien|eye|eyes|eye contact|gaze|stare|see through)\b/i.test(say)) &&
+        (isInLove || isPunchlineCloseupCue || (isLast && clauses.length >= 4 && !isFirst)) &&
         prevCamera !== 'close_up_eyes' &&
+        !isFirst &&
         !isPunch
       ) {
         camera = 'close_up_eyes';
-        cameraFocus = 'a';
+        cameraFocus = isBSpotlightPunch ? 'b' : 'a';
       } else if (
         (poseA === 'slump_sad' || poseA === 'cower_small' || /\b(klein|alleen|verloren|vastzitten|midden\s+in|tiny|small|alone|trapped|lost)\b/i.test(say)) &&
         prevCamera !== 'overhead'
       ) {
         camera = 'overhead';
       } else if (
-        (poseA === 'shield_pose' || poseA === 'celebrate' || poseA === 'point' || /\b(kracht|macht|sterk|durf|leiding|baas|power|strong|leader|rise|confident)\b/i.test(say)) &&
+        (poseA === 'shield_pose' || poseA === 'celebrate' || poseA === 'point' || poseA === 'brag_tall' || /\b(kracht|macht|sterk|durf|leiding|baas|power|strong|leader|rise|confident|defend)\b/i.test(say)) &&
         prevCamera !== 'low_angle' &&
         !isFirst
       ) {
         camera = 'low_angle';
-      } else if ((poseA === 'walk_away' || isFirst) && prevCamera !== 'wide' && idx % 4 === 2) {
+      } else if ((poseA === 'walk_away' || (!isFirst && idx % 4 === 1)) && prevCamera !== 'wide') {
         camera = 'wide';
-      } else if (isWidescreen && idx % 3 === 1 && prevCamera !== 'low_angle') {
+      } else if (idx % 3 === 2 && prevCamera !== 'low_angle' && !isFirst) {
         camera = 'low_angle';
-      } else if (isWidescreen && idx % 4 === 3 && prevCamera !== 'wide') {
-        camera = 'wide';
       }
     } else if ((poseA === 'climb_stairs' || poseA === 'brag_tall' || isAngryGroup) && prevCamera !== 'low_angle') {
       camera = 'low_angle';
@@ -1574,9 +1581,44 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       }
     }
 
-    // Emit a punchy 2-4 word visual headline on every content beat so viewers immediately grasp the meaning even without audio/subtitles
-    const wantsTitle = say.trim().split(/\s+/).filter(Boolean).length >= 2;
-    const title = wantsTitle ? extractTitleFromSentence(say, prop, emotionA) : '';
+    // Selective headline placement: ALWAYS on beat 0 (hook), plus ONLY 2-3 spaced pivotal moments (never subtitle echoes on every beat)
+    const totalSpoken = clauses.length;
+    const maxExtraTitles = totalSpoken >= 9 ? 3 : totalSpoken >= 4 ? 2 : 1;
+    const minSpacing = totalSpoken <= 3 ? 1 : 3;
+    const candidateTitle = say.trim().split(/\s+/).filter(Boolean).length >= 2
+      ? extractTitleFromSentence(say, prop, emotionA)
+      : '';
+    const hasKeyConcept =
+      BENEFIT_FOR_A_ONLY_RE.test(say) ||
+      NEGATED_RETREAT_RE.test(say) ||
+      /\b(told you|all your friends|friends gone|no one left|zero bad words|ask your friends|ask yourself|ruin your reputation|truth is|never|instead|actually|end up alone|verloren|voordeel|waarheid)\b/i.test(say);
+    const isStrongCandidate =
+      candidateTitle.split(/\s+/).filter(Boolean).length >= 2 &&
+      (/\b(truth|trust|silence|quiet|respect|power|control|advantage|voordeel|wrong|never|not|stop|friends|gone|alone|told|zero|reputation|defend|boundary|calm|pause)\b/i.test(candidateTitle) ||
+        HEADLINE_HIGH_SIGNAL_RE.test(candidateTitle.split(/\s+/)[0] ?? ''));
+    const canPlaceExtraTitle =
+      !isFirst &&
+      candidateTitle.length >= 3 &&
+      extraTitlesCount < maxExtraTitles &&
+      idx - lastTitleIdx >= minSpacing &&
+      (hasKeyConcept || (isLast && isStrongCandidate) || (totalSpoken <= 3 && BENEFIT_FOR_A_ONLY_RE.test(say)));
+    const fallbackFirstTitle =
+      isFirst && candidateTitle.length < 3
+        ? extractDynamicScriptHeadline(say) || extractDynamicScriptHeadline(clauses.slice(0, 2).join(' '))
+        : '';
+    const title = isFirst
+      ? candidateTitle.length >= 3
+        ? candidateTitle
+        : fallbackFirstTitle
+      : canPlaceExtraTitle
+        ? candidateTitle
+        : '';
+    if (isFirst && title) {
+      lastTitleIdx = idx;
+    } else if (canPlaceExtraTitle && title) {
+      extraTitlesCount += 1;
+      lastTitleIdx = idx;
+    }
 
     prevPoseA = poseA;
     recentPosesA.push(poseA);
@@ -1624,15 +1666,26 @@ function trimSnippetForBubble(raw: string, isQuestion = false): string {
   const words = txt.split(/\s+/).filter(Boolean);
   if (words.length === 0) return isQuestion ? '?' : '...';
   const kept: string[] = [];
-  for (const w of words.slice(0, 4)) {
+  for (const w of words.slice(0, 7)) {
     const cand = [...kept, w].join(' ');
-    if (cand.length <= 23) kept.push(w);
+    if (cand.length <= 36) kept.push(w);
     else break;
   }
-  if (kept.length === 0) kept.push(words[0].slice(0, 23));
+  if (kept.length === 0) kept.push(words[0].slice(0, 34));
+  // Never strand a dangling preposition right before a short pronoun ("with" -> "with you")
+  const danglingPrepRe = /^(?:with|to|for|about|of|on|in|at|by|from|met|van|voor|op|aan|naar|over|bij)$/i;
+  if (kept.length < words.length && danglingPrepRe.test(kept[kept.length - 1])) {
+    const nextW = words[kept.length];
+    const extended = [...kept, nextW].join(' ');
+    if (extended.length <= MAX_SPEECH_BUBBLE_CHARS) {
+      kept.push(nextW);
+    } else if (kept.length >= 2) {
+      kept.pop();
+    }
+  }
   let out = kept.join(' ').replace(/[,;:-]+$/, '');
   if (isQuestion && !out.endsWith('?')) out = out.replace(/[.!]+$/, '') + '?';
-  return out.slice(0, 26);
+  return out.slice(0, MAX_SPEECH_BUBBLE_CHARS);
 }
 
 function detectBeatSpeechOrThought(beat: Beat): { who: 'a' | 'b'; text: string; kind: 'speech' | 'thought'; label?: string } | null {
