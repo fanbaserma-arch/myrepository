@@ -3,6 +3,7 @@ import type {
   BeatBystanderGroup,
   BeatEmotion,
   BeatFigure,
+  BeatProp,
   BeatSpeechBubble,
   FigureGender,
   PoseName,
@@ -416,6 +417,7 @@ export function splitStructuredScriptToBeats(
         say: vo,
         title: '',
         figures: [makeFigure('a', 'explain', 'center', 'confident', primaryGender)],
+        prop: 'mic',
         targetDurationSec: targetTotal,
         directToCamera: true,
         ...(blk.onScreenText ? { onScreenText: blk.onScreenText } : {}),
@@ -443,6 +445,7 @@ export function splitStructuredScriptToBeats(
         say: vo,
         title: hookTitle,
         figures: blk.hasSide ? [figA, figB] : [figA],
+        prop: hasCondescending ? 'warning' : 'question',
         ...(baseGroup ? { bystanderGroup: baseGroup } : {}),
         targetDurationSec: targetTotal,
         ...(blk.label ? { beatLabel: blk.label } : {}),
@@ -475,27 +478,33 @@ export function splitStructuredScriptToBeats(
         let figB: BeatFigure;
         let contrastTone: Beat['contrastTone'];
         let grpState: BeatBystanderGroup['state'] = 'listen';
+        let beatProp: BeatProp;
         if (isSnap) {
           figA = makeFigure('a', 'argue', 'left', 'angry', primaryGender, 'angry_steam');
           figB = makeFigure('b', 'arms_crossed', 'right', 'arrogant', secondaryGender);
           contrastTone = 'wrong';
+          beatProp = 'flame';
         } else if (isLaugh) {
           figA = makeFigure('a', 'shrug', 'left', 'anxious', primaryGender, 'sweat_drops');
           figB = makeFigure('b', 'smile', 'right', 'arrogant', secondaryGender);
           contrastTone = 'wrong';
+          beatProp = 'mask';
         } else if (isComposure) {
           figA = makeFigure('a', 'slump_sad', 'left', 'ashamed', primaryGender);
           figB = makeFigure('b', 'brag_tall', 'right', 'arrogant', secondaryGender);
           grpState = 'listen';
+          beatProp = 'scale';
         } else {
           figA = makeFigure('a', 'step_back', 'left', 'anxious', primaryGender);
           figB = makeFigure('b', 'point', 'right', 'arrogant', secondaryGender);
           grpState = 'turn_away';
+          beatProp = 'crown';
         }
         result.push({
           say: chunk,
           title: '',
           figures: [figA, figB],
+          prop: beatProp,
           ...(baseGroup ? { bystanderGroup: { ...baseGroup, state: grpState } } : {}),
           ...(contrastTone ? { contrastTone } : {}),
           targetDurationSec: durs[ci],
@@ -521,6 +530,7 @@ export function splitStructuredScriptToBeats(
           say: chunk,
           title: '',
           figures: blk.hasSide ? [figA, figB] : [figA],
+          prop: isEyeLine ? 'eye' : 'hourglass',
           ...(ci === 0 ? { pauseBefore: true } : {}),
           ...(hasNoBlink ? { noBlink: true } : {}),
           contrastTone: 'pause',
@@ -598,10 +608,18 @@ export function splitStructuredScriptToBeats(
               : baseGroup.state
             : 'listen'
           : 'listen';
+      const responseProp: BeatProp = isQuoteBeat
+        ? item.bubble?.style === 'question'
+          ? 'question'
+          : 'speech'
+        : item.isPostQuote
+          ? 'mirror'
+          : 'speech';
       result.push({
         say: item.text,
         title: '',
         figures: blk.hasSide ? [figA, figB] : [figA],
+        prop: responseProp,
         ...(item.bubble ? { speechBubbles: [item.bubble] } : {}),
         ...(isQuoteBeat && hasUncomfortable ? { targetReaction: 'flinch' as const } : {}),
         ...(baseGroup ? { bystanderGroup: { ...baseGroup, state: grpState } } : {}),

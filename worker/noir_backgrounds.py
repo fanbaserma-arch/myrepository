@@ -603,7 +603,6 @@ def _draw_accessory_pil(img, acc_id: str, side: str, width: int, height: int, fl
         win_h = (290 if is_v else 220) * s
         win_x = w * 0.05 if side == "left" else w * 0.95 - win_w
         win_y = fy - (600 if is_v else 410) * s
-        _draw_radial_glow(img, win_x + win_w * 0.5, win_y + win_h * 0.45, 135 * s, 0.07 if desat else 0.16, warm_rgb, desat)
         dr = ImageDraw.Draw(img, "RGBA")
         dr.rectangle((win_x, win_y, win_x + win_w, win_y + win_h), fill=(3, 5, 12, 255), outline=(255, 255, 255, 58), width=max(1, int(round(1.6 * s))))
         mx = win_x + win_w * 0.68
@@ -612,16 +611,6 @@ def _draw_accessory_pil(img, acc_id: str, side: str, width: int, height: int, fl
         dr.ellipse((mx - 5.5 * s, my - 12.5 * s, mx + 15.5 * s, my + 8.5 * s), fill=(3, 5, 12, 255))
         dr.line([(win_x + win_w * 0.5, win_y), (win_x + win_w * 0.5, win_y + win_h)], fill=(255, 255, 255, 42), width=1)
         dr.line([(win_x, win_y + win_h * 0.52), (win_x + win_w, win_y + win_h * 0.52)], fill=(255, 255, 255, 42), width=1)
-        beam_col = (210, 215, 230, 20) if desat else (*warm_rgb, 24)
-        dr.polygon(
-            [
-                (win_x, win_y + win_h),
-                (win_x + win_w, win_y + win_h),
-                (win_x + win_w + (190 if side == "left" else -40) * s, fy + 20 * s),
-                (win_x + (30 if side == "left" else -190) * s, fy + 20 * s),
-            ],
-            fill=beam_col,
-        )
 
 
 def render_noir_room_pil(

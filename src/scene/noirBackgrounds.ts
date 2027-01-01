@@ -914,8 +914,6 @@ function drawNightWindow(
   w: number,
   h: number,
   floorY: number,
-  warmColor: string,
-  desat: boolean,
 ): void {
   const isV = h > w;
   const s = isV ? w / 1080 : h / 1080;
@@ -926,8 +924,6 @@ function drawNightWindow(
   const winY = floorY - (isV ? 600 : 410) * s;
 
   ctx.save();
-  drawAmberGlow(ctx, winX + winW * 0.5, winY + winH * 0.45, 135 * s, desat ? 0.07 : 0.16, warmColor, desat);
-
   // Subtle recessed dark window glass with crescent moon
   ctx.fillStyle = '#03050C';
   ctx.strokeStyle = 'rgba(255,255,255,0.22)';
@@ -950,19 +946,6 @@ function drawNightWindow(
   // Window mullions
   line(ctx, winX + winW * 0.5, winY, winX + winW * 0.5, winY + winH, 'rgba(255,255,255,0.16)', 1.2 * s);
   line(ctx, winX, winY + winH * 0.52, winX + winW, winY + winH * 0.52, 'rgba(255,255,255,0.16)', 1.2 * s);
-
-  // Soft oblique light beam spilling downward from window onto dark stage
-  const beam = ctx.createLinearGradient(winX + winW * 0.5, winY + winH, winX + winW * 0.5 + (side === 'left' ? 170 : -170) * s, floorY + 20 * s);
-  beam.addColorStop(0, desat ? 'rgba(210,215,230,0.09)' : rgba(warmColor, 0.11));
-  beam.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = beam;
-  ctx.beginPath();
-  ctx.moveTo(winX, winY + winH);
-  ctx.lineTo(winX + winW, winY + winH);
-  ctx.lineTo(winX + winW + (side === 'left' ? 190 : -40) * s, floorY + 20 * s);
-  ctx.lineTo(winX + (side === 'left' ? 30 : -190) * s, floorY + 20 * s);
-  ctx.closePath();
-  ctx.fill();
   ctx.restore();
 }
 
@@ -999,7 +982,7 @@ function drawAccessoryById(
       drawTeacupTable(ctx, side, w, h, floorY, warmColor, desat);
       break;
     case 'night_window':
-      drawNightWindow(ctx, side, w, h, floorY, warmColor, desat);
+      drawNightWindow(ctx, side, w, h, floorY);
       break;
   }
 }

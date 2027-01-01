@@ -3387,15 +3387,20 @@ class FastStageRenderer:
         accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
     ) -> None:
         clean_prop = sanitize_prop(beat.get("prop"))
-        if clean_prop == "none" or not fig_positions or (not is_first_beat and local_frame < 2):
+        is_static_structured = bool(beat.get("beatLabel"))
+        if clean_prop == "none" or not fig_positions or (not is_static_structured and not is_first_beat and local_frame < 2):
             return
 
-        pop_scale, pop_op = (
-            (1.0, 1.0)
-            if is_first_beat and local_frame <= 0
-            else _title_overshoot_scale(max(0, local_frame if is_first_beat else local_frame - 2), is_first_beat=is_first_beat, fade_hook_after_2s=False)
-        )
-        float_y = math.sin(local_frame * 0.12) * 5.0
+        if is_static_structured:
+            pop_scale, pop_op = 1.0, 1.0
+            float_y = 0.0
+        else:
+            pop_scale, pop_op = (
+                (1.0, 1.0)
+                if is_first_beat and local_frame <= 0
+                else _title_overshoot_scale(max(0, local_frame if is_first_beat else local_frame - 2), is_first_beat=is_first_beat, fade_hook_after_2s=False)
+            )
+            float_y = math.sin(local_frame * 0.12) * 5.0
         px = self.width * 0.5
         py = 655.0 if self.is_vertical else (328.0 if len(fig_positions) >= 2 else 370.0)
 
@@ -3409,8 +3414,8 @@ class FastStageRenderer:
                 px = f0["x"] - (280.0 if self.is_vertical else 295.0)
                 py = 745.0 if self.is_vertical else 405.0
             else:
-                px = f0["x"] + (245.0 if self.is_vertical else 265.0)
-                py = 705.0 if self.is_vertical else 385.0
+                px = f0["x"] + (255.0 if self.is_vertical else 265.0)
+                py = 710.0 if self.is_vertical else 385.0
 
         base_scale = 1.58 if self.is_vertical else 1.35
         eff_scale = base_scale * pop_scale
@@ -5555,7 +5560,8 @@ class FastStageRenderer:
             if flank_prop != "none" and fig_positions:
                 sp_first = fp_by_who.get(active_bubbles[0]["who"]) or fig_positions[0]
                 flank_x = min(self.width - 135.0, self.width * 0.84) if sp_first["x"] < self.width * 0.5 else max(135.0, self.width * 0.16)
-                flank_y = (715.0 if self.is_vertical else 355.0) + math.sin(local_frame * 0.11) * 6.0
+                flank_bob = 0.0 if beat.get("beatLabel") else math.sin(local_frame * 0.11) * 6.0
+                flank_y = (715.0 if self.is_vertical else 355.0) + flank_bob
                 f_sprite = self._get_prop_sprite(flank_prop, (1.16 if self.is_vertical else 1.00), accent_rgb=accent_rgb)
                 fsw, fsh = f_sprite.size
                 self._alpha_paste_np(frame_u8, f_sprite, int(round(flank_x - fsw / 2.0)), int(round(flank_y - fsh / 2.0)))

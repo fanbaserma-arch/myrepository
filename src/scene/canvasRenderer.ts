@@ -4935,7 +4935,7 @@ export function renderStageToCanvas(
       drawCanvasProp(ctx, {
         ...data.prop,
         x: flankX,
-        y: flankY + Math.sin(data.localFrame * 0.11) * 6,
+        y: flankY + (data.staticProps ? 0 : Math.sin(data.localFrame * 0.11) * 6),
         scale: data.prop.scale * 0.72,
         opacity: Math.min(0.88, data.prop.opacity * 0.92),
       }, stageAccent, stageSecondary);

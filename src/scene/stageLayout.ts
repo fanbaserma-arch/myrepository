@@ -561,6 +561,7 @@ export interface ComputedStageFrame {
   noBlink: boolean;
   directToCamera: boolean;
   onScreenText: string | null;
+  staticProps?: boolean;
   arrow: ComputedArrow | null;
   prop: ComputedProp | null;
   bubble: ComputedBubble | null;
@@ -1633,10 +1634,13 @@ export function computeStageFrame(
   }
 
   let prop: ComputedProp | null = null;
+  const isStaticStructured = Boolean(beat?.beatLabel);
   const cleanProp = sanitizeProp(beat?.prop);
   if (cleanProp !== 'none' && !(scenicProp?.kind === 'phone_glow' && cleanProp === 'phone') && figures.length > 0) {
-    const pop = titleOvershootScale(isFirstBeat ? localFrame : Math.max(0, localFrame - 2), isFirstBeat, false);
-    const floatY = Math.sin(localFrame * 0.12) * 5;
+    const pop = isStaticStructured
+      ? { scale: 1, opacity: 1 }
+      : titleOvershootScale(isFirstBeat ? localFrame : Math.max(0, localFrame - 2), isFirstBeat, false);
+    const floatY = isStaticStructured ? 0 : Math.sin(localFrame * 0.12) * 5;
     let px = width * 0.5;
     let py = isVertical ? 655 : (figures.length >= 2 ? 328 : 370);
 
@@ -1649,8 +1653,8 @@ export function computeStageFrame(
         px = f0.x - (isVertical ? 280 : 295);
         py = isVertical ? 745 : 405;
       } else {
-        px = f0.x + (isVertical ? 245 : 265);
-        py = isVertical ? 705 : 385;
+        px = f0.x + (isVertical ? 255 : 265);
+        py = isVertical ? 710 : 385;
       }
     }
 
@@ -1660,7 +1664,7 @@ export function computeStageFrame(
       x: px,
       y: py + floatY,
       scale: baseScale * pop.scale,
-      opacity: isFirstBeat ? 1 : localFrame < 2 ? 0 : pop.opacity,
+      opacity: isStaticStructured || isFirstBeat ? 1 : localFrame < 2 ? 0 : pop.opacity,
     };
   }
 
@@ -1797,6 +1801,7 @@ export function computeStageFrame(
   // Flowing topic arcs: staggered luxury topic icons curving high between speaker and listener (never overlapping faces!)
   const topicArcs: ComputedTopicArc[] = [];
   if (
+    !isStaticStructured &&
     figures.length === 2 &&
     bystanders.length === 0 &&
     !beat?.warningAccent &&
@@ -1884,6 +1889,7 @@ export function computeStageFrame(
   // and turns into the listener's next question mark above their head
   let pickupFlight: ComputedPickupFlight | null = null;
   if (
+    !isStaticStructured &&
     figures.length === 2 &&
     camera !== 'close_up_eyes' &&
     camera !== 'overhead' &&
@@ -1959,6 +1965,7 @@ export function computeStageFrame(
     noBlink: Boolean(beat?.noBlink),
     directToCamera: Boolean(beat?.directToCamera),
     onScreenText: beat?.onScreenText?.trim() ? beat.onScreenText.trim() : null,
+    staticProps: isStaticStructured,
     arrow,
     prop: bubbles.length > 0 || camera === 'close_up_eyes' ? null : prop,
     bubble,

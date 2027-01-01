@@ -149,4 +149,30 @@ test('splitScriptToBeats budgets exact durations and preserves all 5 director be
   });
   assert.equal(gate.blocked, false, `Expected gate pass, got blockers: ${gate.blockerReasons.join(' | ')}`);
   assert.equal(gate.passedCount, 4);
+
+  // Every structured beat carries a story-relevant symbol without bobbing/popping/flying motion
+  assert.equal(safe[0].prop, 'warning');
+  assert.equal(snapBeat.prop, 'flame');
+  assert.equal(laughBeat.prop, 'mask');
+  assert.equal(safe.find((b) => /composure/i.test(b.say))?.prop, 'scale');
+  assert.equal(pauseBeats[0].prop, 'hourglass');
+  assert.equal(quoteBeat.prop, 'question');
+  assert.equal(safe.find((b) => /shifts the pressure/i.test(b.say))?.prop, 'mirror');
+  assert.equal(last.prop, 'mic');
+
+  for (const item of tl.items) {
+    const fEarly = computeStageFrame('9:16', tl, item.startFrame + 4);
+    const fLate = computeStageFrame('9:16', tl, item.startFrame + Math.min(30, Math.max(8, item.durationFrames - 2)));
+    assert.equal(fEarly.staticProps, true);
+    assert.equal(fEarly.topicArcs.length, 0, `Unexpected topicArcs on beat ${item.index}`);
+    assert.equal(fEarly.pickupFlight, null, `Unexpected pickupFlight on beat ${item.index}`);
+    assert.equal(fLate.topicArcs.length, 0, `Unexpected late topicArcs on beat ${item.index}`);
+    assert.equal(fLate.pickupFlight, null, `Unexpected late pickupFlight on beat ${item.index}`);
+    if (fEarly.prop && fLate.prop) {
+      assert.equal(fEarly.prop.x, fLate.prop.x, `Prop X moved on beat ${item.index}`);
+      assert.equal(fEarly.prop.y, fLate.prop.y, `Prop Y floated on beat ${item.index}`);
+      assert.equal(fEarly.prop.scale, fLate.prop.scale, `Prop scale popped on beat ${item.index}`);
+      assert.equal(fEarly.prop.opacity, fLate.prop.opacity, `Prop opacity faded on beat ${item.index}`);
+    }
+  }
 });
