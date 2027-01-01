@@ -3572,14 +3572,14 @@ def mix_final_video(
     # Kies bitrate/CRF in één enkele snelle pass zodat lange video's direct onder max_bytes (48 MB) blijven
     audio_bps = 160_000 if vo_dur <= 180.0 else (128_000 if vo_dur <= 420.0 else 96_000)
     audio_kbps = f"{audio_bps // 1000}k"
-    rate_args: List[str] = ["-crf", "18"]
-    vf_chain = f"ass='{ass_filter_path}'"
+    rate_args: List[str] = ["-crf", "16"]
+    vf_chain = f"unsharp=5:5:0.6:5:5:0.0,ass='{ass_filter_path}'"
 
     if max_bytes and max_bytes > 0:
         target_total_bps = int((max_bytes * 0.88 * 8) / max(1.0, vo_dur))
         max_video_bps = max(220_000, target_total_bps - audio_bps)
         bufsize_bps = max(max_video_bps * 2, 1_000_000)
-        crf_val = "20" if max_video_bps < 4_500_000 else "18"
+        crf_val = "18" if max_video_bps < 4_500_000 else "16"
         rate_args = [
             "-crf", crf_val,
             "-maxrate", str(max_video_bps),
@@ -3594,7 +3594,7 @@ def mix_final_video(
 
     encode_video_args = [
         "-vf", vf_chain,
-        "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-threads", "0",
+        "-c:v", "libx264", "-preset", "medium", "-tune", "animation", "-threads", "0",
         *rate_args,
         "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", audio_kbps, "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart",
