@@ -88,10 +88,34 @@ TTS_FALLBACK_AFTER_ATTEMPT = 4
 TTS_REQUEST_DELAY_SEC = float(os.environ.get("TTS_REQUEST_DELAY_SEC", "0.25"))
 TTS_STREAM_TIMEOUT_SEC = 45.0
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
-SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DIST_DIR = REPO_ROOT / "dist"
+
+def _load_env_file() -> None:
+    for env_path in [
+        REPO_ROOT / ".env",
+        REPO_ROOT / ".env.local",
+        Path.cwd() / ".env",
+        Path(__file__).resolve().parent / ".env",
+    ]:
+        if env_path.is_file():
+            try:
+                for line in env_path.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip("'\"")
+                    if k and k not in os.environ:
+                        os.environ[k] = v
+            except Exception:
+                pass
+
+_load_env_file()
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
 
 ALLOWED_POSES = {
     "idle",
@@ -1721,6 +1745,20 @@ GEMINI_TTS_STYLE = os.environ.get(
 )
 
 
+def _get_gemini_api_key() -> str:
+    key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_KEY") or "").strip()
+    if key:
+        return key
+    try:
+        from google.colab import userdata  # type: ignore
+        c_key = str(userdata.get("GEMINI_API_KEY") or userdata.get("GOOGLE_API_KEY") or "").strip()
+        if c_key:
+            return c_key
+    except Exception:
+        pass
+    return ""
+
+
 async def _tts_to_mp3(
     text: str,
     voice: str,
@@ -1734,9 +1772,13 @@ async def _tts_to_mp3(
     if not clean_text:
         raise RuntimeError("Lege tekst ontvangen voor Gemini TTS.")
     
-    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    api_key = _get_gemini_api_key()
     if not api_key:
-        raise RuntimeError("GEMINI_API_KEY ontbreekt op de server voor Gemini TTS.")
+        raise RuntimeError(
+            "GEMINI_API_KEY ontbreekt op de server voor Gemini TTS. "
+            "Stel GEMINI_API_KEY in bij GitHub Secrets (Settings > Secrets and variables > Actions), "
+            "in je .env bestand of in Colab Secrets."
+        )
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TTS_MODEL}:generateContent?key={api_key}"
     prompt = f"Voice style and direction: {GEMINI_TTS_STYLE}\n\nNarration text verbatim: {clean_text}"
