@@ -23,8 +23,53 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import edge_tts
-import requests
+import base64
+try:
+    import requests
+except ImportError:
+    import urllib.request
+    import urllib.error
+    class _MockResponse:
+        def __init__(self, status_code: int, content: bytes):
+            self.status_code = status_code
+            self.content = content
+            self.text = content.decode("utf-8", errors="replace")
+        def json(self) -> Any:
+            return json.loads(self.text) if self.text else {}
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}: {self.text[:300]}")
+    class _MockRequests:
+        Response = _MockResponse
+        class exceptions:
+            RequestException = Exception
+        def _request(self, method: str, url: str, headers: Any = None, data: Any = None, json_data: Any = None, timeout: float = 30) -> _MockResponse:
+            req_headers = dict(headers or {})
+            body_bytes = None
+            if json_data is not None:
+                body_bytes = json.dumps(json_data).encode("utf-8")
+                req_headers["Content-Type"] = "application/json"
+            elif isinstance(data, (bytes, bytearray)):
+                body_bytes = data
+            elif isinstance(data, str):
+                body_bytes = data.encode("utf-8")
+            req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return _MockResponse(resp.status, resp.read())
+            except urllib.error.HTTPError as err:
+                return _MockResponse(err.code, err.read())
+            except Exception as exc:
+                raise RuntimeError(str(exc))
+        def get(self, url: str, **kwargs: Any) -> _MockResponse:
+            return self._request("GET", url, headers=kwargs.get("headers"), timeout=kwargs.get("timeout", 30))
+        def post(self, url: str, **kwargs: Any) -> _MockResponse:
+            return self._request("POST", url, headers=kwargs.get("headers"), data=kwargs.get("data"), json_data=kwargs.get("json"), timeout=kwargs.get("timeout", 30))
+        def patch(self, url: str, **kwargs: Any) -> _MockResponse:
+            return self._request("PATCH", url, headers=kwargs.get("headers"), json_data=kwargs.get("json"), timeout=kwargs.get("timeout", 30))
+        def delete(self, url: str, **kwargs: Any) -> _MockResponse:
+            return self._request("DELETE", url, headers=kwargs.get("headers"), timeout=kwargs.get("timeout", 30))
+    requests = _MockRequests() # type: ignore
 
 from music_selector import resolve_background_music
 from render_frames import render_chunk_mp4
@@ -1667,6 +1712,15 @@ def _tts_retry_wait_sec(attempt: int) -> float:
     return float(min(60, 5 * (attempt + 1)))
 
 
+GEMINI_TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
+GEMINI_TTS_VOICE_ID = os.environ.get("GEMINI_TTS_VOICE_ID", "")
+GEMINI_TTS_LOCATION = os.environ.get("GEMINI_TTS_LOCATION", "global")
+GEMINI_TTS_STYLE = os.environ.get(
+    "GEMINI_TTS_STYLE",
+    "Deep, mature male psychological narrator. Rich baritone, subtle gravelly texture, warm resonance, neutral American English. Calm, deliberate, confident and mysterious. Natural human intonation, controlled pacing, subtle dramatic pauses and precise emphasis on psychologically important words. Never robotic, monotonous or theatrical."
+)
+
+
 async def _tts_to_mp3(
     text: str,
     voice: str,
@@ -1675,37 +1729,74 @@ async def _tts_to_mp3(
     pitch: str = "+0Hz",
     volume: str = "+0%",
 ) -> List[Dict[str, Any]]:
-    """Genereert MP3 én vangt exacte edge-tts WordBoundary woordtijden af in één stream."""
+    """Genereert MP3 via Google Gemini 3.8 Flash TTS met professionele stemidentiteit en validatie."""
     clean_text = str(text or "").strip()
     if not clean_text:
-        raise RuntimeError("Lege tekst ontvangen voor edge-tts.")
+        raise RuntimeError("Lege tekst ontvangen voor Gemini TTS.")
+    
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY ontbreekt op de server voor Gemini TTS.")
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TTS_MODEL}:generateContent?key={api_key}"
+    prompt = f"Voice style and direction: {GEMINI_TTS_STYLE}\n\nNarration text verbatim: {clean_text}"
+
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt}
+                ]
+            }
+        ],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"]
+        }
+    }
+    if GEMINI_TTS_VOICE_ID:
+        payload["generationConfig"]["speechConfig"] = {
+            "voiceConfig": {
+                "prebuiltVoiceConfig": {
+                    "voiceName": GEMINI_TTS_VOICE_ID
+                }
+            }
+        }
+
+    headers = {"Content-Type": "application/json"}
+    
+    def _post_sync():
+        return requests.post(url, headers=headers, json=payload, timeout=60)
+
+    loop = asyncio.get_running_loop()
+    resp = await loop.run_in_executor(None, _post_sync)
+    
+    if resp.status_code != 200:
+        raise RuntimeError(f"Gemini TTS API error (HTTP {resp.status_code}): {resp.text[:300]}")
+
+    data = resp.json()
+    candidates = data.get("candidates", [])
+    if not candidates:
+        raise RuntimeError("Gemini TTS leverde geen candidates op.")
+
+    parts = candidates[0].get("content", {}).get("parts", [])
+    audio_b64 = None
+    for part in parts:
+        inline = part.get("inlineData") or part.get("inline_data")
+        if inline and inline.get("data"):
+            audio_b64 = inline.get("data")
+            break
+
+    if not audio_b64:
+        raise RuntimeError("Gemini TTS leverde geen audio inline data op.")
+
+    audio_bytes = base64.b64decode(audio_b64)
+    if not audio_bytes or len(audio_bytes) < 100:
+        raise RuntimeError("Gemini TTS leverde lege of ongeldige audio bytes op.")
+
     if out_mp3.exists():
         out_mp3.unlink()
-    comm = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate, pitch=pitch or "+0Hz", volume=volume or "+0%")
-    boundaries: List[Dict[str, Any]] = []
-    audio_chunks: List[bytes] = []
-
-    async def _collect() -> None:
-        async for chunk in comm.stream():
-            ctype = chunk.get("type")
-            if ctype == "audio":
-                data = chunk.get("data")
-                if data:
-                    audio_chunks.append(data)
-            elif ctype == "WordBoundary":
-                w_text = str(chunk.get("text") or "").strip()
-                if w_text:
-                    boundaries.append({
-                        "text": w_text,
-                        "offset": float(chunk.get("offset") or 0.0) / 10_000_000.0,
-                        "duration": max(0.06, float(chunk.get("duration") or 1200000) / 10_000_000.0),
-                    })
-
-    await asyncio.wait_for(_collect(), timeout=TTS_STREAM_TIMEOUT_SEC)
-    if not audio_chunks:
-        raise RuntimeError("Geen audiogegevens ontvangen van edge-tts.")
-    out_mp3.write_bytes(b"".join(audio_chunks))
-    return boundaries
+    out_mp3.write_bytes(audio_bytes)
+    return []
 
 
 def generate_beat_tts_mp3(
@@ -1730,7 +1821,7 @@ def generate_beat_tts_mp3(
                         flush=True,
                     )
                 return bounds if isinstance(bounds, list) else []
-            raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
+            raise RuntimeError("Gemini TTS leverde een leeg audiobestand op.")
         except Exception as exc:
             last_err = exc
             if attempt >= TTS_MAX_RETRIES - 1:
@@ -1739,7 +1830,7 @@ def generate_beat_tts_mp3(
                     file=sys.stderr,
                     flush=True,
                 )
-                raise RuntimeError(f"edge-tts mislukt na {TTS_MAX_RETRIES} pogingen: {exc}") from exc
+                raise RuntimeError(f"Gemini TTS mislukt na {TTS_MAX_RETRIES} pogingen: {exc}") from exc
             wait_sec = _tts_retry_wait_sec(attempt)
             next_voice = _pick_retry_voice(voice, attempt + 1, voice_remap)
             swap_note = f" (volgende poging met {next_voice})" if next_voice != cand_voice else ""
@@ -1750,7 +1841,7 @@ def generate_beat_tts_mp3(
                 flush=True,
             )
             time.sleep(wait_sec)
-    raise RuntimeError(f"edge-tts leverde een leeg audiobestand op: {last_err}")
+    raise RuntimeError(f"Gemini TTS leverde een leeg audiobestand op: {last_err}")
 
 
 async def _tts_batch_async(
@@ -1795,7 +1886,7 @@ async def _tts_batch_async(
                         if done_count % 8 == 0 or done_count == total:
                             print(f"[Worker] TTS voortgang: {done_count}/{total} beats ingesproken.", flush=True)
                         return
-                    raise RuntimeError("edge-tts leverde een leeg audiobestand op.")
+                    raise RuntimeError("Gemini TTS leverde een leeg audiobestand op.")
                 except Exception as exc:
                     if attempt >= TTS_MAX_RETRIES - 1:
                         print(
@@ -1803,7 +1894,7 @@ async def _tts_batch_async(
                             file=sys.stderr,
                             flush=True,
                         )
-                        raise RuntimeError(f"edge-tts mislukt bij beat {idx + 1}: {exc}") from exc
+                        raise RuntimeError(f"Gemini TTS mislukt bij beat {idx + 1}: {exc}") from exc
                     wait_sec = _tts_retry_wait_sec(attempt)
                     next_voice = (
                         speaker_voice
@@ -1818,7 +1909,7 @@ async def _tts_batch_async(
                         flush=True,
                     )
                     await asyncio.sleep(wait_sec)
-            raise RuntimeError(f"edge-tts leverde leeg bestand voor beat {idx + 1}.")
+            raise RuntimeError(f"Gemini TTS leverde leeg bestand voor beat {idx + 1}.")
 
     await asyncio.gather(*(_one(idx, sv, txt, r, p, v, path) for idx, sv, txt, r, p, v, path in items))
     return all_bounds

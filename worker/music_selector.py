@@ -19,7 +19,10 @@ import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import requests
+try:
+    import requests
+except ImportError:
+    requests = None
 
 SAMPLE_RATE = 44100
 

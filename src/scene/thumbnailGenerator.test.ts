@@ -649,3 +649,94 @@ test('renderCustomThumbnail honors arrowDirection (left_to_right, right_to_left,
     }
   }
 });
+
+test('renderCustomThumbnail inserts yellow, white, or gray bystander group cleanly', () => {
+  const figures: Array<{ x: number; isMain: boolean; shadowColor: string }> = [];
+  let lastTranslateX = 0;
+  const gradient = { addColorStop: () => undefined };
+  const ctx: Record<string, unknown> = {
+    save: () => undefined,
+    restore: () => undefined,
+    beginPath: () => undefined,
+    closePath: () => undefined,
+    moveTo: () => undefined,
+    lineTo: () => undefined,
+    quadraticCurveTo: () => undefined,
+    bezierCurveTo: () => undefined,
+    arc: () => undefined,
+    ellipse: () => undefined,
+    rect: () => undefined,
+    roundRect: () => undefined,
+    clip: () => undefined,
+    fill: () => undefined,
+    stroke: () => undefined,
+    fillRect: () => undefined,
+    strokeRect: () => undefined,
+    clearRect: () => undefined,
+    fillText: () => undefined,
+    drawImage: () => {
+      const sc = String(ctx.shadowColor);
+      const isMain = sc.includes('244, 227, 74')
+        ? true
+        : sc.includes('255, 255, 255')
+          ? false
+          : null;
+      if (Number(ctx.shadowBlur) <= 0) return;
+      const prev = figures[figures.length - 1];
+      if (prev && Math.abs(prev.x - lastTranslateX) < 0.01) {
+        return;
+      }
+      figures.push({ x: lastTranslateX, isMain: Boolean(isMain), shadowColor: sc });
+    },
+    translate: (x: number) => {
+      lastTranslateX = x;
+    },
+    rotate: () => undefined,
+    scale: () => undefined,
+    setLineDash: () => undefined,
+    measureText: (t: string) => ({ width: String(t).length * 24 }),
+    createRadialGradient: () => gradient,
+    createLinearGradient: () => gradient,
+    createPattern: () => ({}),
+  };
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 0, height: 0, getContext: () => ctx as unknown as CanvasRenderingContext2D }),
+  };
+
+  try {
+    figures.length = 0;
+    renderCustomThumbnail(ctx as unknown as CanvasRenderingContext2D, {
+      title: 'Groep Test',
+      format: '9:16',
+      variant: 'spotlight',
+      primarySide: 'left',
+      groupTone: 'white',
+    });
+    // Should have 1 main figure on left + 3 group figures on right = 4 total figures
+    assert.equal(figures.length, 4, `expected 4 figures (1 main + 3 group), got ${figures.length}`);
+    const main = figures[0];
+    const groupFigs = figures.slice(1);
+    assert.ok(main.x < 540, 'main should be on left');
+    assert.ok(groupFigs.every((f) => f.x > 540), 'group figures should be on right');
+
+    // Also test groupTone = 'none' -> only 1 figure
+    figures.length = 0;
+    renderCustomThumbnail(ctx as unknown as CanvasRenderingContext2D, {
+      title: 'Solo Test',
+      format: '9:16',
+      variant: 'spotlight',
+      primarySide: 'left',
+      groupTone: 'none',
+    });
+    assert.equal(figures.length, 1);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
+

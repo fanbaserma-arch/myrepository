@@ -351,7 +351,7 @@ if shutil.which("ffmpeg") and os.path.exists("/usr/share/fonts/truetype/dejavu/D
 else:
     run_step("[2/4] FFmpeg en lettertype installeren...", "apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core")
 
-pkg_check = subprocess.run([sys.executable, "-c", "import requests, edge_tts, av, PIL, numpy"], capture_output=True)
+pkg_check = subprocess.run([sys.executable, "-c", "import requests, av, PIL, numpy"], capture_output=True)
 if pkg_check.returncode == 0:
     print("\\n>>> [3/4] Python-pakketten staan al klaar.", flush=True)
 else:

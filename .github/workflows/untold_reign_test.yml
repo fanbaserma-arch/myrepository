@@ -40,7 +40,6 @@ jobs:
       - name: Install Python dependencies
         run: |
           pip install -r worker/requirements.txt
-          pip install --upgrade edge-tts==7.4.3
 
       - name: Run Untold_Reign preflight checks
         run: python -m unittest discover -s channels/Untold_Reign -p "test_*.py" -v

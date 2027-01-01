@@ -8,6 +8,7 @@ import {
   THUMBNAIL_ACCENTS,
   THUMBNAIL_VARIANTS,
   ThumbnailArrowDirection,
+  ThumbnailGroupTone,
   ThumbnailSide,
   ThumbnailVariant,
 } from '@/scene/thumbnailGenerator';
@@ -64,6 +65,7 @@ export default function CustomThumbnailCard({
   const [accentColor, setAccentColor] = useState<string>('#F4E34A');
   const [characterScale, setCharacterScale] = useState<number>(1);
   const [secondCharacterScale, setSecondCharacterScale] = useState<number>(1);
+  const [groupTone, setGroupTone] = useState<ThumbnailGroupTone>('none');
   const [userTouchedStyle, setUserTouchedStyle] = useState(false);
   const [downloadedNotice, setDownloadedNotice] = useState(false);
 
@@ -136,6 +138,7 @@ export default function CustomThumbnailCard({
         scriptHint: script,
         characterScale,
         secondCharacterScale,
+        groupTone,
       });
     };
 
@@ -151,7 +154,7 @@ export default function CustomThumbnailCard({
       };
     }
     return undefined;
-  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, primarySide, showSecondPerson, secondGender, secondPose, secondEmotion, secondSide, arrowDirection, accentColor, script, characterScale, secondCharacterScale]);
+  }, [dims.width, dims.height, effectiveTitle, format, variant, prop, pose, emotion, gender, primarySide, showSecondPerson, secondGender, secondPose, secondEmotion, secondSide, arrowDirection, accentColor, script, characterScale, secondCharacterScale, groupTone]);
 
   function handleDownloadPng() {
     const canvas = canvasRef.current;
@@ -189,6 +192,7 @@ export default function CustomThumbnailCard({
     setAccentColor('#F4E34A');
     setCharacterScale(1);
     setSecondCharacterScale(1);
+    setGroupTone('none');
   }
 
   function handleRandomCombo() {
@@ -566,6 +570,39 @@ export default function CustomThumbnailCard({
                   />
                 </label>
               )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-700/70 space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                Groep invoegen (bystanders)
+              </span>
+              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Groep op thumbnail">
+                {[
+                  { id: 'none', label: 'Geen' },
+                  { id: 'yellow', label: 'Geel (we)' },
+                  { id: 'white', label: 'Wit (they)' },
+                ].map((g) => {
+                  const active = groupTone === g.id;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setUserTouchedStyle(true);
+                        setGroupTone(g.id as ThumbnailGroupTone);
+                      }}
+                      className={`min-h-[30px] rounded-lg border px-1 text-[11px] font-semibold transition-colors truncate ${
+                        active
+                          ? 'border-slate-900 dark:border-[#F4E34A] bg-slate-900 dark:bg-[#F4E34A] text-white dark:text-[#07080c]'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

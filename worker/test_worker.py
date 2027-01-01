@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 # Mock externe netwerkpakketten indien lokaal niet geïnstalleerd (alleen FFmpeg-tests)
-for mod_name in ("edge_tts", "requests", "playwright", "playwright.sync_api"):
+for mod_name in ("requests", "playwright", "playwright.sync_api"):
     if mod_name not in sys.modules:
         import types
         dummy = types.ModuleType(mod_name)
@@ -2065,7 +2065,7 @@ class WorkerLogicTests(unittest.TestCase):
             with patch.object(worker, "_tts_to_mp3", side_effect=always_fail), patch.object(
                 asyncio, "sleep", side_effect=fake_sleep
             ):
-                with self.assertRaisesRegex(RuntimeError, "edge-tts mislukt bij beat 1"):
+                with self.assertRaisesRegex(RuntimeError, "Gemini TTS mislukt bij beat 1"):
                     asyncio.run(worker._tts_batch_async(jobs, concurrency=1, request_delay_sec=0.0))
 
     def test_horror_lighting_and_devil_accessory_sanitize_and_render(self) -> None:

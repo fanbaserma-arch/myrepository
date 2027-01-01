@@ -37,6 +37,7 @@ export const THUMBNAIL_ACCENTS: Array<{ hex: string; label: string }> = [
 
 export type ThumbnailSide = 'left' | 'right';
 export type ThumbnailArrowDirection = 'auto' | 'left_to_right' | 'right_to_left' | 'none';
+export type ThumbnailGroupTone = 'none' | 'yellow' | 'white';
 
 export interface ThumbnailRenderOptions {
   title: string;
@@ -53,6 +54,7 @@ export interface ThumbnailRenderOptions {
   secondEmotion?: BeatEmotion;
   secondSide?: ThumbnailSide;
   arrowDirection?: ThumbnailArrowDirection;
+  groupTone?: ThumbnailGroupTone;
   accentColor?: string;
   scriptHint?: string;
   characterScale?: number;
@@ -609,6 +611,43 @@ function drawPropBadge(
   }, accentColor);
 }
 
+function drawThumbnailGroup(
+  ctx: CanvasRenderingContext2D,
+  groupTone: ThumbnailGroupTone,
+  centerX: number,
+  floorY: number,
+  baseScale: number,
+  facing: 1 | -1,
+  isVertical: boolean,
+): void {
+  if (groupTone === 'none') return;
+  const color = groupTone === 'yellow' ? STAGE_ACCENT : '#FFFFFF';
+  const offsets = [-1, 0, 1];
+  const spread = (isVertical ? 54 : 64) * baseScale;
+  const poses: PoseName[] = ['listen', 'idle', 'listen'];
+  const emotions: BeatEmotion[] = ['curious', 'tense', 'neutral'];
+
+  offsets.forEach((dir, idx) => {
+    const gx = centerX + dir * spread;
+    const gy = floorY - (dir === 0 ? (isVertical ? 12 : 9) : 0);
+    const gScale = baseScale * (dir === 0 ? 0.94 : 0.86);
+    drawStaticFigure(
+      ctx,
+      poses[idx],
+      emotions[idx],
+      gx,
+      gy,
+      gScale,
+      facing,
+      facing * 3.5,
+      22,
+      false,
+      'neutral',
+      color,
+    );
+  });
+}
+
 /**
  * Renders a standalone high-contrast thumbnail in the exact format of the video
  * (1080×1920 for 9:16 or 1920×1080 for 16:9), with the ENTIRE video title rendered clearly.
@@ -636,6 +675,7 @@ export function renderCustomThumbnail(
   const secondEmotion: BeatEmotion = options.secondEmotion ?? defaultEmotionForPose(secondPose);
   const sSide: ThumbnailSide = options.secondSide ?? 'right';
   const arrowDirection: ThumbnailArrowDirection = options.arrowDirection ?? 'auto';
+  const groupTone = options.groupTone ?? 'none';
   const isPairClose = showSecond && (pose === 'hug' || pose === 'kiss' || secondPose === 'hug' || secondPose === 'kiss');
   const isSideBySideSplit = showSecond && pSide !== sSide;
   const charactersOnlyLeft = pSide === 'left' && (!showSecond || sSide === 'left');
@@ -1341,6 +1381,35 @@ export function renderCustomThumbnail(
     ctx.lineTo(ax2 - headLen * Math.cos(angle + Math.PI / 6), yStart - headLen * Math.sin(angle + Math.PI / 6));
     ctx.stroke();
     ctx.restore();
+  }
+
+  if (groupTone !== 'none') {
+    const isBothSidesTaken = showSecond && pSide !== sSide;
+    const grpSide = isBothSidesTaken
+      ? 'center'
+      : pSide === 'left'
+        ? 'right'
+        : 'left';
+    const groupCenterX = grpSide === 'center'
+      ? width * 0.5
+      : grpSide === 'left'
+        ? (isVertical ? width * 0.26 : width * 0.28)
+        : (isVertical ? width * 0.74 : width * 0.72);
+    const groupFacing: 1 | -1 = grpSide === 'right' ? -1 : 1;
+    const groupBaseY = isBothSidesTaken
+      ? floorY - (isVertical ? 30 : 24)
+      : floorY;
+    const groupBaseScale = (isVertical ? 1.55 : 1.25) * (isBothSidesTaken ? 0.78 : 0.88);
+
+    drawThumbnailGroup(
+      ctx,
+      groupTone,
+      groupCenterX,
+      groupBaseY,
+      groupBaseScale,
+      groupFacing,
+      isVertical,
+    );
   }
 
   // Subtle dark gradient at the top so the headline always hits max contrast
