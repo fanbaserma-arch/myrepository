@@ -1759,7 +1759,7 @@ def _get_gemini_api_key() -> str:
     return ""
 
 
-KOKORO_VOICE = os.environ.get("KOKORO_VOICE") or "am_onyx"
+KOKORO_VOICE = os.environ.get("KOKORO_VOICE") or "zwaar"
 KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 KOKORO_DIR = Path(os.environ.get("KOKORO_DIR") or Path.home() / ".cache" / "kokoro")
 _kokoro_model = None
@@ -1786,9 +1786,15 @@ def _kokoro_synth(text: str, speed: float, out_mp3: Path) -> None:
         if _kokoro_model is None:
             from kokoro_onnx import Kokoro
             _kokoro_model = Kokoro(_kokoro_file("kokoro-v1.0.onnx"), _kokoro_file("voices-v1.0.bin"))
-        samples, sample_rate = _kokoro_model.create(text, voice=KOKORO_VOICE, speed=speed, lang="en-us")
+        voice, audio_filter = KOKORO_VOICE, []
+        if voice == "zwaar":
+            voice = _kokoro_model.get_voice_style("am_onyx") * 0.45 + _kokoro_model.get_voice_style("am_fenrir") * 0.55
+            speed = min(2.0, speed * 1.1)
+        samples, sample_rate = _kokoro_model.create(text, voice=voice, speed=speed, lang="en-us")
+        if KOKORO_VOICE == "zwaar":
+            audio_filter = ["-af", f"asetrate={int(sample_rate * 0.95)},aresample={sample_rate},atempo=1.0526,bass=g=3,alimiter=limit=0.95"]
     subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0", str(out_mp3)],
+        ["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0", *audio_filter, str(out_mp3)],
         input=samples.astype("float32").tobytes(), check=True,
     )
 
