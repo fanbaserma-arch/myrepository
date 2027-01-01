@@ -973,7 +973,7 @@ _FULL_QUOTE_RE = re.compile(r'^\s*["“”]([^"“”]{2,})["“”]\s*[.!?]?\s*
 # Alleen dubbele aanhalingstekens triggeren een personage-stem in TTS (enkele apostroffen niet!).
 _INLINE_QUOTE_SPAN_RE = re.compile(r'["“”]([^"“”]{2,})["“”]')
 _INLINE_ATTR_QUOTE_RE = re.compile(
-    r"""\b(you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))""",
+    r"""\b(i\s+(?:[a-z]{2,18}\s+)?(?:text(?:\s+you)?|tell(?:\s+(?:them|him|her))?)|you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|text(?:\s+you)?|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|text(?:\s+you)?|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))""",
     re.IGNORECASE,
 )
 _TRAILING_ATTR_RE = re.compile(
@@ -1076,7 +1076,11 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         bubble_kind = "thought" if (bubbles and bubbles[0].get("style") == "thought") else "speech"
         a_passive = bool(fig_a and fig_a.get("pose") in ("idle", "listen", "step_back", "arms_crossed", "sit_think", "cower_small"))
         b_active = bool(fig_b and fig_b.get("pose") in ("talk", "explain", "point", "shout", "argue", "whisper", "gossip_whisper"))
-        if bubble_speaker in ("a", "b"):
+        if re.search(r"\b(i\s+defended\s+you|they\s+talked|told\s+you|going\s+through\s+a\s+lot)\b", text, re.I):
+            who = "a"
+        elif re.search(r"\bwhat\s+did\s+they\s+say\b", text, re.I):
+            who = "b" if has_b else "a"
+        elif bubble_speaker in ("a", "b"):
             who = "b" if (bubble_speaker == "b" and has_b) else "a"
         elif has_b and a_passive and b_active:
             who = "b"
@@ -1093,13 +1097,16 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         is_brain = bool(re.search(r"\bbrain\b", attr))
         is_thought = is_brain or bool(re.search(r"\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b", attr))
         if (
+            any(attr.startswith(p) for p in ("i ", "you ", "your brain", "say", "ask", "tell ", "jij "))
+            or bool(re.search(r"\b(i\s+defended\s+you|they\s+talked|told\s+you|going\s+through\s+a\s+lot)\b", text, re.I))
+        ):
+            who = "a"
+        elif (
             _FEMALE_ATTR_SUBJ_RE.search(attr)
             or (is_brain and bool(re.search(r"\bwhy am i helping\b", text, re.I)))
             or ("his brain" in attr)
         ):
             who = "b"
-        elif any(attr.startswith(p) for p in ("you ", "your brain", "say", "ask", "tell ", "jij ")):
-            who = "a"
         elif attr.startswith(("he ", "hij ")) or re.search(r"\b(?:zei|vroeg|dacht)\s+hij\b", attr):
             b_is_girl = bool(fig_b and fig_b.get("gender") == "girl")
             who = "a" if (b_is_girl or not has_b) else "b"
@@ -1122,7 +1129,10 @@ def detect_dialogue_info(beat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if snippet:
             return {"who": "b", "text": snippet, "label": subj, "is_full_dialogue": False, "kind": "speech"}
 
-    m_other_thought = _OTHER_PERSON_THOUGHT_RE.search(raw_say)
+    skip_other_thought = bool(beat.get("bystanderGroup")) or bool(
+        re.match(r"^\s*(?:now\s+)?they\s+think\b.*\bwith\s+you\b", raw_say, re.I)
+    )
+    m_other_thought = None if skip_other_thought else _OTHER_PERSON_THOUGHT_RE.search(raw_say)
     if m_other_thought:
         subj = m_other_thought.group(1).strip()
         verb = m_other_thought.group(2).lower().strip()
@@ -1396,7 +1406,7 @@ def compute_beat_voice_profile(beat: Dict[str, Any], tempo: str) -> Dict[str, An
         "pitch": "+0Hz",
         "volume": "+0%",
         "af": "",
-        "pause_before": False,
+        "pause_before": bool(beat.get("pauseBefore")),
     }
 
 
@@ -2370,8 +2380,39 @@ def sanitize_beats(
                 item["stylePalette"] = safe_pal
         if b.get("loopEnding") is True:
             item["loopEnding"] = True
+        bg = b.get("bystanderGroup")
+        if isinstance(bg, dict) and bg.get("state") in ("listen", "turn_away", "exit_frame", "glance_target"):
+            cnt_raw = bg.get("count")
+            cnt = max(2, min(3, int(cnt_raw))) if isinstance(cnt_raw, (int, float)) else 3
+            item["bystanderGroup"] = {
+                "count": cnt,
+                "state": str(bg.get("state")),
+                "side": "right" if bg.get("side") == "right" else "left",
+                "excludeTarget": bool(bg.get("excludeTarget", True)),
+            }
+        if b.get("targetReaction") == "flinch":
+            item["targetReaction"] = "flinch"
+        if b.get("warningAccent") is True:
+            item["warningAccent"] = True
+        if b.get("pauseBefore") is True:
+            item["pauseBefore"] = True
+        t_dur = b.get("targetDurationSec")
+        if isinstance(t_dur, (int, float)) and not isinstance(t_dur, bool) and t_dur > 0:
+            item["targetDurationSec"] = round(max(0.4, min(60.0, float(t_dur))), 2)
+        if b.get("noBlink") is True:
+            item["noBlink"] = True
+        if b.get("directToCamera") is True:
+            item["directToCamera"] = True
+        ost = b.get("onScreenText")
+        if isinstance(ost, str) and ost.strip():
+            item["onScreenText"] = ost.strip()[:140]
+        blabel = b.get("beatLabel")
+        if isinstance(blabel, str) and blabel.strip():
+            item["beatLabel"] = blabel.strip()[:60]
         if is_manual:
             item["manualOverride"] = True
+            out.append(item)
+        elif item.get("beatLabel") or item.get("directToCamera") or item.get("noBlink"):
             out.append(item)
         else:
             out.append(_align_beat_choreography_to_sentence(item, is_romantic=is_love_or_girl) if auto_align else item)
@@ -2409,11 +2450,18 @@ def sanitize_beats(
         if i == 0 or it.get("manualOverride") is True:
             continue
         s_say = str(it.get("say") or "")
-        if it.get("scenicAction") in ("phone_glow", "table_group"):
+        if (
+            it.get("scenicAction") in ("phone_glow", "table_group")
+            or it.get("warningAccent") is True
+            or isinstance(it.get("bystanderGroup"), dict)
+        ):
             continue
-        if re.search(r"\b(all your friends|no one left|told you|zero bad words|ask your friends|helemaal alleen|niemand over)\b", s_say, re.I):
+        if re.search(r"\b(all your friends|no one left|ask your friends|helemaal alleen|niemand over)\b", s_say, re.I):
             it["camera"] = "close_up_eyes"
-            it["cameraFocus"] = "b" if re.search(r"\b(all your friends|no one left|cut them off|ask your friends|helemaal alleen)\b", s_say, re.I) else "a"
+            it["cameraFocus"] = "b"
+        elif re.search(r"\b(told you|zero bad words)\b", s_say, re.I) and not it.get("speechBubbles"):
+            it["camera"] = "close_up_eyes"
+            it["cameraFocus"] = "a"
 
     return out
 
@@ -2494,6 +2542,8 @@ def _headline_looks_fragment(title: str) -> bool:
     words = [w for w in words if w]
     if len(words) < 2 or len(words) > 5:
         return True
+    if words[0] == "how" and len(words) >= 2 and words[1] == "to" and len(words) >= 3 and words[-1] not in _HEADLINE_FRAGMENT_EDGE_RE:
+        return False
     if words[0] in _HEADLINE_FRAGMENT_EDGE_RE or words[-1] in _HEADLINE_FRAGMENT_EDGE_RE:
         return True
     return False
@@ -2599,9 +2649,10 @@ def run_pre_export_quality_gate(
             and contrast != "wrong"
         ):
             line_err.append("Tegenstrijdige beweging: positieve zin toont toch afwijzende of terugdeinzende houding.")
-        if _OTHER_PEOPLE_RE.search(say) and len(figs) < 2 and scenic != "table_group":
+        has_group_scene = scenic == "table_group" or isinstance(b.get("bystanderGroup"), dict)
+        if _OTHER_PEOPLE_RE.search(say) and len(figs) < 2 and not has_group_scene:
             line_err.append("Script noemt andere personen, maar slechts 1 stickman is zichtbaar.")
-        if idx == len(spoken_beats) - 1 and p0 == "idle" and not b.get("prop") and not b.get("speechBubbles"):
+        if idx == len(spoken_beats) - 1 and p0 == "idle" and not b.get("prop") and not b.get("speechBubbles") and not b.get("warningAccent") and not b.get("directToCamera") and not b.get("onScreenText"):
             line_err.append("Eindshot mist een duidelijk zichtbaar resultaat.")
         if _headline_looks_fragment(title):
             line_err.append(f"Koptekst '{title}' is een onaf zinsfragment.")
@@ -2636,6 +2687,9 @@ def run_pre_export_quality_gate(
             last_p0 in ("celebrate", "smile", "explain", "hug", "kiss", "clap", "salute", "shield_pose", "open_door", "climb_stairs", "walk_toward", "walk_away", "point", "stop_hand", "uncross", "wave")
             or bool(last_b.get("prop"))
             or bool(last_b.get("speechBubbles"))
+            or bool(last_b.get("warningAccent"))
+            or bool(last_b.get("directToCamera"))
+            or bool(last_b.get("onScreenText"))
         )
         if not has_visible_ending:
             silent_issues.append("Eindbeeld toont geen duidelijk visueel resultaat zonder geluid.")
@@ -2695,7 +2749,7 @@ def step_voicing(video: Dict[str, Any], copy_vo_to: Optional[Path] = None) -> Di
         ])
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.220",
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.340",
             "-c:a", "pcm_s16le", str(silence_dramatic_wav),
         ])
         run_cmd([
@@ -2729,6 +2783,7 @@ def step_voicing(video: Dict[str, Any], copy_vo_to: Optional[Path] = None) -> Di
             (not allow_dialogue_switch)
             and (not loop_active)
             and all(not isinstance(b.get("sectionCard"), dict) for b in beats)
+            and all(not b.get("pauseBefore") for b in beats)
             and len(spoken_indices) >= 1
         )
         single_pass_ok = False
@@ -2931,7 +2986,7 @@ def step_voicing(video: Dict[str, Any], copy_vo_to: Optional[Path] = None) -> Di
                 concat_parts.append(wav_p)
                 if idx < len(beats) - 1 and not isinstance(beats[idx + 1].get("sectionCard"), dict):
                     use_dramatic = bool(profiles[idx + 1]["pause_before"])
-                    gap_sec = 0.220 if use_dramatic else GAP_SILENCE_SEC
+                    gap_sec = 0.340 if use_dramatic else GAP_SILENCE_SEC
                     concat_parts.append(silence_dramatic_wav if use_dramatic else silence_wav)
                     beat_durations.append(round(speech_dur + gap_sec, 4))
                     beat_gaps.append(gap_sec)

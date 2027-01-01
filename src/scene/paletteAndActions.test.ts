@@ -34,7 +34,7 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
     const rgbMatches = [...src.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)];
     const forbiddenRgb = rgbMatches
       .map((m) => `${m[1]},${m[2]},${m[3]}`)
-      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '4,4,6', '24,24,24', '38,38,38', '0,0,0', '168,85,247', '255,200,96', '255,165,52'].includes(rgb));
+      .filter((rgb) => !['244,227,74', '255,255,255', '7,8,12', '4,4,6', '24,24,24', '38,38,38', '0,0,0', '168,85,247', '255,200,96', '255,165,52', '232,90,58'].includes(rgb));
     assert.deepEqual(forbiddenRgb, [], `Forbidden RGB colors in ${rel}: ${forbiddenRgb.join(', ')}`);
   }
 });

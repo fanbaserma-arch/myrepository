@@ -144,7 +144,7 @@ export function planBeatCinematicFx(input: PlanBeatFxInput): BeatCinematicPlan {
     transitionDurationSec = 0.3;
     sfx = 'finger_snap';
     sfxOffsetSec = 0.02;
-  } else if (scenic === 'phone_glow' || prop === 'phone' || (PHONE_ALERT_RE.test(say) && idx <= 3)) {
+  } else if (scenic === 'phone_glow' || prop === 'phone' || PHONE_ALERT_RE.test(say)) {
     transition = 'phone_alert';
     transitionOffsetSec = 0.1;
     transitionDurationSec = 0.65;

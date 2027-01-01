@@ -37,7 +37,8 @@ CONCRETE_MOODS = (
 
 SUSPENSE_RE = re.compile(
     r"\b(plot\s*twist|verraad|geheim|nacht|achtervolg|bedrog|manipul\w*|narcis\w*|"
-    r"thriller|stalk\w*|gevangen|onthult|twist|betray\w*|exposed|trap|hidden)\b",
+    r"thriller|stalk\w*|gevangen|onthult|twist|betray\w*|exposed|trap|hidden|"
+    r"reputation|behind\s+(?:your|their|his|her)\s+back|defend(?:ed)?|turned\s+away)\b",
     re.IGNORECASE,
 )
 
@@ -45,7 +46,7 @@ TENSION_RE = re.compile(
     r"\b(spanning|gevaar\w*|angst\w*|bang|fout\w*|misluk\w*|afwijz\w*|schrik\w*|donker\w*|probleem|"
     r"waarschuwing|strijd|ruzie|vecht\w*|klap|vuist|verlies|druk|keuzestress|ongemakkelijk\w*|"
     r"waarheid|realiteit|risico|tension|fear|danger|mistake|dark|problem|warn\w*|"
-    r"fail\w*|pressure|fight|argue|conflict)\b",
+    r"fail\w*|pressure|fight|argue|conflict|ruin|reputation|cut\s+them\s+off)\b",
     re.IGNORECASE,
 )
 

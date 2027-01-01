@@ -247,6 +247,15 @@ export interface SectionCard {
   title: string;
 }
 
+export type BystanderGroupState = 'listen' | 'turn_away' | 'exit_frame' | 'glance_target';
+
+export interface BeatBystanderGroup {
+  count: number;
+  state: BystanderGroupState;
+  side: 'left' | 'right';
+  excludeTarget?: boolean;
+}
+
 export interface Beat {
   say: string;
   figures: BeatFigure[];
@@ -268,6 +277,24 @@ export interface Beat {
   roomSetting?: RoomSetting;
   /** Exaggerated situational backdrop/props making the action clear without sound */
   scenicAction?: ScenicAction;
+  /** Muted gray friend-group silhouettes for social exclusion / behind-the-back beats */
+  bystanderGroup?: BeatBystanderGroup;
+  /** Subtle micro-reaction on target figure ('b') such as brief flinch on receiving a text */
+  targetReaction?: 'none' | 'flinch';
+  /** Subtle red/amber warning highlight for closing self-check question */
+  warningAccent?: boolean;
+  /** Insert restrained silence pause before this beat in voiceover */
+  pauseBefore?: boolean;
+  /** Optional target beat duration in seconds from structured Length: X seconds directives */
+  targetDurationSec?: number;
+  /** Suppress blinking for steady eye-contact hold beats */
+  noBlink?: boolean;
+  /** Center solo main character facing straight into the camera (CTA / direct address) */
+  directToCamera?: boolean;
+  /** Clean editorial on-screen text overlay specified explicitly by director script (never spoken) */
+  onScreenText?: string;
+  /** Internal structured beat label (e.g. HOOK, THE PAUSE) — never spoken or rendered */
+  beatLabel?: string;
   /** Arc role for silent-story structure verification */
   storyStage?: StoryStage;
   /** Purely visual description (no voice-over allowed) used for silent self-check */

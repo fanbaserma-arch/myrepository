@@ -2572,8 +2572,187 @@ class WorkerLogicTests(unittest.TestCase):
             amber_pixels = int(((arr[..., 0] > 140) & (arr[..., 1] > 80) & (arr[..., 0] > arr[..., 2] + 40)).sum())
             self.assertGreater(amber_pixels, 200)
 
+    def test_reputation_isolation_roles_pause_and_music(self) -> None:
+        import cinematic_fx
+
+        raw_beats = [
+            {
+                "say": "If I wanted to ruin your reputation, I wouldn't talk behind your back.",
+                "title": "HOW TO DESTROY SOMEONE'S REPUTATION",
+                "figures": [{"who": "a", "pose": "whisper", "at": "left"}, {"who": "b", "pose": "listen", "at": "right"}],
+            },
+            {
+                "say": 'Next day I tell everyone, "Be nice, she\'s going through a lot."',
+                "bystanderGroup": {"state": "listen", "count": 3, "side": "left"},
+                "figures": [{"who": "a", "pose": "whisper", "at": "left"}, {"who": "b", "pose": "think", "at": "right"}],
+            },
+            {
+                "say": "Now they think something's wrong with you.",
+                "bystanderGroup": {"state": "turn_away", "count": 3, "side": "left"},
+                "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "step_back", "at": "right"}],
+            },
+            {
+                "say": "One snap at a friend.",
+                "figures": [{"who": "a", "pose": "argue", "at": "left"}, {"who": "b", "pose": "step_back", "at": "right"}],
+            },
+            {
+                "say": 'That night I text you: "They talked, I defended you."',
+                "scenicAction": "phone_glow",
+                "targetReaction": "flinch",
+                "figures": [{"who": "a", "pose": "scroll_phone", "at": "left"}, {"who": "b", "pose": "step_back", "at": "right"}],
+            },
+            {
+                "say": 'You cut them off, and I tell them, "See? Told you."',
+                "bystanderGroup": {"state": "exit_frame", "count": 3, "side": "left"},
+                "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "turn_away", "at": "right"}],
+            },
+            {
+                "say": "Zero bad words, all your friends gone.",
+                "camera": "close_up_eyes",
+                "figures": [{"who": "a", "pose": "explain", "at": "left"}, {"who": "b", "pose": "worried", "at": "right"}],
+            },
+            {
+                "say": 'ask, "What did they say?"',
+                "warningAccent": True,
+                "pauseBefore": True,
+                "camera": "normal",
+                "speechBubbles": [{"who": "b", "text": "What did they say?", "style": "question"}],
+                "figures": [{"who": "a", "pose": "idle", "at": "left"}, {"who": "b", "pose": "think", "at": "right"}],
+            },
+        ]
+        cleaned = worker.sanitize_beats(raw_beats)
+
+        # 1. Preserve bystanderGroup, targetReaction, warningAccent, pauseBefore, and HOW TO headline
+        self.assertEqual(cleaned[0]["title"], "HOW TO DESTROY SOMEONE'S REPUTATION")
+        self.assertEqual(cleaned[1].get("bystanderGroup", {}).get("state"), "listen")
+        self.assertEqual(cleaned[2].get("bystanderGroup", {}).get("state"), "turn_away")
+        self.assertEqual(cleaned[4].get("targetReaction"), "flinch")
+        self.assertEqual(cleaned[5].get("bystanderGroup", {}).get("state"), "exit_frame")
+        self.assertEqual(cleaned[6].get("camera"), "close_up_eyes")
+        self.assertTrue(cleaned[7].get("warningAccent"))
+        self.assertTrue(cleaned[7].get("pauseBefore"))
+        self.assertIn(cleaned[7].get("camera"), (None, "normal"))
+
+        # 2. Voice profile respects pauseBefore
+        vp = worker.compute_beat_voice_profile(cleaned[7], "normaal")
+        self.assertTrue(vp.get("pause_before"))
+
+        # 3. Quality gate accepts warningAccent + bystanderGroup beats
+        script = " ".join(b["say"] for b in cleaned)
+        gate_res = worker.run_pre_export_quality_gate({"script": script, "beats": cleaned})
+        self.assertFalse(gate_res.get("blocked"), f"Quality gate blocked: {gate_res}")
+
+        # 4. Phone notification chime fires even when beat_index > 3
+        fx_phone = cinematic_fx.plan_beat_cinematic_fx(
+            cleaned[4]["say"],
+            beat_index=4,
+            total_beats=len(cleaned),
+            duration_sec=2.4,
+            scenic_action=cleaned[4].get("scenicAction") or "",
+        )
+        self.assertEqual(fx_phone.get("sfx"), "notification_pop")
+
+        # 5. Music mood selects dark suspense/tension pulse for reputation manipulation script
+        mood = music_selector.detect_music_mood(script)
+        self.assertIn(mood, ("suspense_pulse", "tension", "noir_cinema"))
+
+        # 6. Hook title fades cleanly after ~2s while prop scale does not fade
+        _, op_start = scene_renderer._title_overshoot_scale(0, is_first_beat=True)
+        _, op_end = scene_renderer._title_overshoot_scale(66, is_first_beat=True)
+        _, op_prop = scene_renderer._title_overshoot_scale(66, is_first_beat=True, fade_hook_after_2s=False)
+        self.assertEqual(op_start, 1.0)
+        self.assertEqual(op_end, 0.0)
+        self.assertEqual(op_prop, 1.0)
+
+        # 7. Phone chat attributes "They talked, I defended you." to manipulator 'a' with compact expanded cardH
+        thread = scene_renderer._extract_chat_thread_for_phone_beat(cleaned[4], 320.0, 1080, 1920, True)
+        self.assertIsNotNone(thread)
+        self.assertEqual(thread["messages"][0]["who"], "a")
+        self.assertEqual(thread["cardH"], 124)
+
+
+class TestStructuredBeatDirectives(unittest.TestCase):
+    def test_preserves_structured_fields_and_renders_cleanly(self):
+        raw = [
+            {
+                "say": "How do you respond when someone disrespects you in front of others?",
+                "title": "HOW TO HANDLE DISRESPECT",
+                "beatLabel": "HOOK",
+                "targetDurationSec": 3.0,
+                "bystanderGroup": {"count": 3, "state": "listen", "side": "left", "excludeTarget": True},
+                "figures": [
+                    {"who": "a", "pose": "arms_crossed", "at": "left", "emotion": "neutral"},
+                    {"who": "b", "pose": "point", "at": "right", "emotion": "arrogant"},
+                ],
+            },
+            {
+                "say": "Instead, pause for two full seconds.",
+                "title": "",
+                "beatLabel": "THE PAUSE",
+                "targetDurationSec": 2.2,
+                "pauseBefore": True,
+                "noBlink": True,
+                "contrastTone": "pause",
+                "figures": [
+                    {"who": "a", "pose": "arms_crossed", "at": "left", "emotion": "neutral"},
+                    {"who": "b", "pose": "arms_crossed", "at": "right", "emotion": "tense"},
+                ],
+            },
+            {
+                "say": "'Are you okay?'",
+                "title": "",
+                "beatLabel": "THE RESPONSE",
+                "targetDurationSec": 1.8,
+                "targetReaction": "flinch",
+                "bystanderGroup": {"count": 3, "state": "glance_target", "side": "left", "excludeTarget": True},
+                "speechBubbles": [{"who": "a", "text": "Are you okay?", "style": "question"}],
+                "figures": [
+                    {"who": "a", "pose": "explain", "at": "left", "emotion": "confident"},
+                    {"who": "b", "pose": "step_back", "at": "right", "emotion": "anxious", "fx": "sweat_drops"},
+                ],
+            },
+            {
+                "say": "I'm breaking down real social situations from the comments—so drop yours below, and maybe it's next.",
+                "title": "",
+                "beatLabel": "Q&A LOOP CTA",
+                "targetDurationSec": 4.0,
+                "directToCamera": True,
+                "onScreenText": "Drop your situation below — maybe it's next.",
+                "figures": [{"who": "a", "pose": "explain", "at": "center", "emotion": "confident"}],
+            },
+        ]
+        cleaned = worker.sanitize_beats(raw)
+        self.assertEqual(cleaned[0]["targetDurationSec"], 3.0)
+        self.assertEqual(cleaned[0]["beatLabel"], "HOOK")
+        self.assertTrue(cleaned[1]["noBlink"])
+        self.assertTrue(cleaned[1]["pauseBefore"])
+        self.assertEqual(cleaned[2]["bystanderGroup"]["state"], "glance_target")
+        self.assertEqual(cleaned[2]["speechBubbles"][0]["text"], "Are you okay?")
+        self.assertTrue(cleaned[3]["directToCamera"])
+        self.assertEqual(cleaned[3]["onScreenText"], "Drop your situation below — maybe it's next.")
+        self.assertEqual(len(cleaned[3]["figures"]), 1)
+
+        gate = worker.run_pre_export_quality_gate({"beats": cleaned})
+        self.assertFalse(gate.get("blocked"), f"Quality gate blocked: {gate}")
+
+        durs = [b["targetDurationSec"] for b in cleaned]
+        ranges = scene_renderer.build_timeline_ranges(cleaned, durs)
+        self.assertEqual(len(ranges), 4)
+        self.assertEqual(ranges[-1]["end_frame"], round(sum(durs) * scene_renderer.FPS))
+        try:
+            import numpy as _np  # noqa: F401
+            from PIL import Image as _Img  # noqa: F401
+        except ImportError:
+            return
+        renderer = scene_renderer.FastStageRenderer(fmt="9:16", beats=cleaned, beat_durations=durs)
+        for item in renderer.items:
+            raw_bytes = renderer.render_frame_rgb_bytes(item["start_frame"] + 12)
+            self.assertEqual(len(raw_bytes), 1080 * 1920 * 3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
 
 

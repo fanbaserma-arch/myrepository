@@ -340,7 +340,7 @@ function checkFramePerLineActions(beats: Beat[]): {
     }
 
     // Mentioned people must appear on screen
-    const hasGroupScene = beat.scenicAction === 'table_group';
+    const hasGroupScene = beat.scenicAction === 'table_group' || Boolean(beat.bystanderGroup);
     if (hasOtherPeopleMention(line) && figs.length < 2 && !hasGroupScene) {
       issues.push('Script noemt andere mensen, maar er is maar één stickman in beeld.');
     }
@@ -353,6 +353,9 @@ function checkFramePerLineActions(beats: Beat[]): {
     // Closing beat should show a clear visible result
     if (beats.length >= 2 && idx === beats.length - 1) {
       const hasVisibleResult =
+        Boolean(beat.warningAccent) ||
+        Boolean(beat.directToCamera) ||
+        Boolean(beat.onScreenText) ||
         figs.some((f) => RESULT_POSES.has(f.pose)) ||
         (beat.speechBubbles ?? []).some((b) => b.style === 'check') ||
         (beat.scenicAction !== undefined && beat.scenicAction !== 'none');
@@ -519,6 +522,7 @@ export function repairBeatsForQualityGate(
     const needsPartner =
       (hasOtherPeopleMention(line) || intendedSpeaker === 'b') &&
       beat.scenicAction !== 'table_group' &&
+      !beat.bystanderGroup &&
       figs.length < 2;
     if (needsPartner) {
       const hasA = figs.some((f) => f.who === 'a');
@@ -579,7 +583,7 @@ export function repairBeatsForQualityGate(
     });
 
     // Ensure closing beat shows clear visible result
-    if (sanitized.length >= 2 && beatIdx === sanitized.length - 1) {
+    if (sanitized.length >= 2 && beatIdx === sanitized.length - 1 && !beat.warningAccent) {
       if (!figs.some((f) => RESULT_POSES.has(f.pose))) {
         figs = figs.map((f, fIdx) =>
           fIdx === 0 || f.who === 'a' ? { ...f, pose: 'salute' as PoseName } : f,

@@ -1,4 +1,4 @@
-import { computeArticulatedLegJoints, getPoseGeometry, PoseGeometry } from './poses';
+import { computeArticulatedLegJoints, defaultHandsForPose, getPoseGeometry, PoseGeometry } from './poses';
 import {
   computeStageFrame,
   ComputedProp,
@@ -262,10 +262,23 @@ export function drawFacialFeatures(
     ctx.stroke();
     if (isTalking) drawTalkingMouth();
     else {
+      const isUncomfortable =
+        emotion === 'anxious' ||
+        emotion === 'ashamed' ||
+        emotion === 'sad' ||
+        emotion === 'tense' ||
+        emotion === 'overwhelmed' ||
+        emotion === 'disgusted' ||
+        emotion === 'angry';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(mx - 6, -245);
-      ctx.quadraticCurveTo(mx, -240, mx + 6, -245);
+      if (isUncomfortable) {
+        ctx.moveTo(mx - 6.5, -242);
+        ctx.quadraticCurveTo(mx, -246.5, mx + 6.5, -242);
+      } else {
+        ctx.moveTo(mx - 6, -245);
+        ctx.quadraticCurveTo(mx, -240, mx + 6, -245);
+      }
       ctx.stroke();
     }
     return;
@@ -1963,6 +1976,7 @@ export interface DrawFigureOptions {
   opacity?: number;
   isTalking?: boolean;
   eyesClosed?: boolean;
+  noBlink?: boolean;
   localFrame?: number;
   glowColor?: string;
   glowBlur?: number;
@@ -2238,7 +2252,7 @@ export function drawPictogramFigureToContext(
   } else {
     // Natural independent blinking per character (offset so two characters never blink in lockstep)
     const blinkCycle = (localFrame + (isMain ? 18 : 63)) % 96;
-    const autoBlink = !opts.eyesClosed && blinkCycle >= 91 && blinkCycle <= 94;
+    const autoBlink = !opts.noBlink && !opts.eyesClosed && blinkCycle >= 91 && blinkCycle <= 94;
     drawFacialFeatures(
       figCtx,
       opts.emotion,
@@ -3123,9 +3137,10 @@ export function drawScenicProp(
       }
 
       // Message bubbles stacked cleanly with staggered subtle entrance
+      const isCompactSingle = !hasHeader && ct.messages.length === 1;
       let curY = cardTop + (hasHeader ? headerH + 14 : 22);
       const msgPadX = 24;
-      const maxBubbleW = ct.cardW - 76;
+      const maxBubbleW = isCompactSingle ? ct.cardW - 44 : ct.cardW - 76;
       ct.messages.forEach((msg, mIdx) => {
         const msgStart = 3 + mIdx * 7;
         const msgP = easeOutCubic(Math.max(0, Math.min(1, (lf - msgStart) / 10)));
@@ -3135,32 +3150,35 @@ export function drawScenicProp(
         ctx.globalAlpha = enterP * msgP;
         ctx.translate(0, (1 - msgP) * 14);
         ctx.font = '700 24px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif';
-        const wrapped = wrapBubbleLines(msg.text, 26, 2);
+        const wrapped = wrapBubbleLines(msg.text, isCompactSingle ? 34 : 26, 2);
         const longestLineW = wrapped.reduce((mx, ln) => Math.max(mx, ctx.measureText(ln).width), 0);
-        const bW = Math.min(maxBubbleW, Math.max(132, Math.round(longestLineW + 40)));
-        const bH = 22 + wrapped.length * 29;
+        const bW = Math.min(maxBubbleW, Math.max(132, Math.round(longestLineW + 44)));
+        const bH = 24 + wrapped.length * 30;
         const isOutgoing = msg.who === 'a';
-        const bLeft = isOutgoing ? cardRight - msgPadX - bW : cardLeft + msgPadX;
+        const bLeft = isCompactSingle
+          ? cardLeft + (ct.cardW - bW) * 0.5
+          : (isOutgoing ? cardRight - msgPadX - bW : cardLeft + msgPadX);
+        const bTop = isCompactSingle ? cardTop + (ct.cardH - bH) * 0.5 : curY;
 
         if (isOutgoing) {
           ctx.fillStyle = accentColor;
-          drawRoundedRectPath(ctx, bLeft, curY, bW, bH, 14);
+          drawRoundedRectPath(ctx, bLeft, bTop, bW, bH, 14);
           ctx.fill();
           ctx.fillStyle = STAGE_BG_COLOR;
         } else {
           ctx.fillStyle = '#181818';
           ctx.strokeStyle = hexToRgba(secondaryColor, 0.55);
           ctx.lineWidth = 2;
-          drawRoundedRectPath(ctx, bLeft, curY, bW, bH, 14);
+          drawRoundedRectPath(ctx, bLeft, bTop, bW, bH, 14);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = secondaryColor;
         }
 
-        ctx.textAlign = 'left';
+        ctx.textAlign = isCompactSingle ? 'center' : 'left';
         ctx.textBaseline = 'middle';
         wrapped.forEach((ln, li) => {
-          ctx.fillText(ln, bLeft + 20, curY + 11 + (li + 0.5) * 29);
+          ctx.fillText(ln, isCompactSingle ? bLeft + bW * 0.5 : bLeft + 22, bTop + 12 + (li + 0.5) * 30);
         });
         ctx.restore();
         curY += bH + 14;
@@ -4718,6 +4736,50 @@ export function renderStageToCanvas(
   }
 
   const stillSampleFrame = useNoirBackdrop ? 18 : data.localFrame;
+  for (const b of data.bystanders) {
+    if (useNoirBackdrop && data.camera !== 'overhead') {
+      const shRx = 48 * b.scale;
+      const shRy = 9 * b.scale;
+      ctx.save();
+      const shadowG = ctx.createRadialGradient(b.x, b.y + 4, 2, b.x, b.y + 4, shRx);
+      shadowG.addColorStop(0, `rgba(0,0,0,${(0.42 * b.opacity).toFixed(3)})`);
+      shadowG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = shadowG;
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y + 4, shRx, shRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    const bPoseName =
+      b.pose === 'exit_frame'
+        ? 'walk_away'
+        : b.pose === 'glance_target'
+          ? 'listen'
+          : b.pose;
+    const bHands = defaultHandsForPose(bPoseName);
+    drawPictogramFigureToContext(ctx, {
+      pose: bPoseName,
+      geo: b.geo,
+      emotion: b.emotion,
+      accessory: 'plain',
+      leftHand: b.geo.leftHand ?? bHands.leftHand,
+      rightHand: b.geo.rightHand ?? bHands.rightHand,
+      x: b.x,
+      y: b.y,
+      scale: b.scale,
+      facing: b.facing,
+      eyeOff: b.facing > 0 ? 4.5 : -3.5,
+      opacity: b.opacity,
+      isTalking: false,
+      eyesClosed: false,
+      noBlink: false,
+      localFrame: b.pose === 'exit_frame' ? data.localFrame : stillSampleFrame,
+      isMain: false,
+      color: b.color,
+      secondaryColor: b.color,
+      gender: 'neutral',
+    });
+  }
   for (const fp of data.figures) {
     const drawX = fp.x + fp.slideOffset;
     const isDevilFigure = fp.isMain && (isDevilScene || fp.accessory === 'devil');
@@ -4768,7 +4830,11 @@ export function renderStageToCanvas(
         figureColor,
       );
     } else {
-      const eyeOff = fp.geo.eyeOffsetX !== undefined ? fp.geo.eyeOffsetX : fp.partnerBiasX;
+      const eyeOff = data.directToCamera
+        ? 0
+        : fp.geo.eyeOffsetX !== undefined
+          ? fp.geo.eyeOffsetX
+          : fp.partnerBiasX;
       drawPictogramFigureToContext(ctx, {
         pose: fp.fig.pose,
         geo: fp.geo,
@@ -4784,6 +4850,7 @@ export function renderStageToCanvas(
         opacity: fp.opacity,
         isTalking: fp.isTalking,
         eyesClosed: fp.eyesClosed,
+        noBlink: data.noBlink,
         localFrame: stillSampleFrame,
         isMain: fp.isMain,
         color: figureColor,
@@ -5005,11 +5072,19 @@ export function renderStageToCanvas(
         });
         ctx.shadowBlur = 0;
 
-        // Animated sweeping yellow underline right underneath the callout text
+        // Animated sweeping yellow (or amber/red warning) underline right underneath the callout text
         const sweepP = Math.max(0.25, Math.min(1, data.localFrame / 14));
         const lineW = (w - 28) * sweepP;
-        ctx.fillStyle = stageAccent;
-        ctx.fillRect(x0 + 14, y1 - 8, lineW, 4);
+        if (data.warningAccent) {
+          ctx.strokeStyle = 'rgba(232, 90, 58, 0.78)';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(x0 + 6, y0 + 6, Math.max(20, w - 12), Math.max(20, h - 12));
+          ctx.fillStyle = 'rgba(255, 165, 52, 1)';
+          ctx.fillRect(x0 + 14, y1 - 8, lineW, 4);
+        } else {
+          ctx.fillStyle = stageAccent;
+          ctx.fillRect(x0 + 14, y1 - 8, lineW, 4);
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -5145,14 +5220,15 @@ export function renderStageToCanvas(
     );
   }
 
-  if (!opts?.silentMode && data.titleLines.length > 0) {
+  if (!opts?.silentMode && data.titleLines.length > 0 && data.titleAnim.opacity > 0.01) {
     if (useNoirBackdrop) {
-      const topScrim = ctx.createLinearGradient(0, 0, 0, data.titleCenterY + data.titleLineHeight * 1.4 + 40);
-      topScrim.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
-      topScrim.addColorStop(0.68, 'rgba(0, 0, 0, 0.48)');
+      const scrimH = data.titleCenterY + data.titleLineHeight * 1.4 + 40;
+      const topScrim = ctx.createLinearGradient(0, 0, 0, scrimH);
+      topScrim.addColorStop(0, `rgba(0, 0, 0, ${(0.72 * data.titleAnim.opacity).toFixed(3)})`);
+      topScrim.addColorStop(0.68, `rgba(0, 0, 0, ${(0.48 * data.titleAnim.opacity).toFixed(3)})`);
       topScrim.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = topScrim;
-      ctx.fillRect(0, 0, width, data.titleCenterY + data.titleLineHeight * 1.4 + 40);
+      ctx.fillRect(0, 0, width, scrimH);
     }
     ctx.save();
     ctx.globalAlpha = data.titleAnim.opacity;
@@ -5221,6 +5297,60 @@ export function renderStageToCanvas(
     ctx.restore();
   }
 
+  if (!opts?.silentMode && data.onScreenText) {
+    const ostText = data.onScreenText.trim();
+    const maxChars = data.isVertical ? 24 : 38;
+    const words = ostText.split(/\s+/).filter(Boolean);
+    const ostLines: string[] = [];
+    let cur = '';
+    for (const w of words) {
+      if (!cur) cur = w;
+      else if (`${cur} ${w}`.length <= maxChars) cur = `${cur} ${w}`;
+      else {
+        ostLines.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) ostLines.push(cur);
+    const displayLines = ostLines.slice(0, 3);
+    if (displayLines.length > 0) {
+      const enterT = Math.min(1, Math.max(0.2, data.localFrame / 10));
+      const fontSize = data.isVertical ? 46 : 42;
+      const lineH = Math.round(fontSize * 1.24);
+      const padX = data.isVertical ? 36 : 42;
+      const padY = data.isVertical ? 24 : 20;
+      ctx.save();
+      ctx.globalAlpha = enterT;
+      ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Liberation Sans", "DejaVu Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      let maxW = 0;
+      for (const ln of displayLines) {
+        maxW = Math.max(maxW, ctx.measureText(ln).width);
+      }
+      const boxW = Math.min(width - (data.isVertical ? 96 : 160), maxW + padX * 2);
+      const boxH = displayLines.length * lineH + padY * 2;
+      const centerY = data.isVertical ? 365 : 195;
+      const x0 = (width - boxW) / 2;
+      const y0 = centerY - boxH / 2;
+      ctx.fillStyle = 'rgba(4, 4, 6, 0.86)';
+      drawRoundedRectPath(ctx, x0, y0, boxW, boxH, 16);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(stageAccent, 0.55);
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = stageSecondary;
+      const textStartY = y0 + padY + lineH * 0.5;
+      displayLines.forEach((ln, idx) => {
+        ctx.fillText(ln, width / 2, textStartY + idx * lineH, boxW - padX * 1.2);
+      });
+      const barW = Math.min(boxW - padX * 1.5, boxW * 0.72) * Math.min(1, Math.max(0.35, data.localFrame / 16));
+      ctx.fillStyle = stageAccent;
+      ctx.fillRect((width - barW) / 2, y0 + boxH - 8, barW, 4);
+      ctx.restore();
+    }
+  }
+
   drawContrastBadge(ctx, data.contrastTone, width, data.isVertical, stageSecondary, stageAccent);
 
   const beats = timeline.items.map((it) => it.beat);
@@ -5245,6 +5375,24 @@ export function renderStageToCanvas(
     hv.addColorStop(0.62, 'rgba(0, 0, 0, 0.34)');
     hv.addColorStop(1, 'rgba(0, 0, 0, 0.84)');
     ctx.fillStyle = hv;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Subtle restrained red/amber warning accent edge framing on final check beat
+  if (data.warningAccent) {
+    const pulse = 0.85 + 0.15 * Math.sin(data.localFrame * 0.2);
+    const wg = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.46,
+      Math.min(width, height) * 0.26,
+      width * 0.5,
+      height * 0.5,
+      Math.max(width, height) * 0.74,
+    );
+    wg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    wg.addColorStop(0.68, `rgba(232, 90, 58, ${(0.07 * pulse).toFixed(3)})`);
+    wg.addColorStop(1, `rgba(255, 165, 52, ${(0.14 * pulse).toFixed(3)})`);
+    ctx.fillStyle = wg;
     ctx.fillRect(0, 0, width, height);
   }
 

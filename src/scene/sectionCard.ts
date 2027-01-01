@@ -1,3 +1,5 @@
+import { extractStructuredVoiceoverText, isStructuredBeatScript } from './structuredScript';
+
 export interface SectionCard {
   /** Optional step number such as "1", "2", "3", omitted for sections like "Conclusion". */
   number?: string;
@@ -74,7 +76,11 @@ export function parseSectionHeaderLine(
  * so caption fidelity checks compare strictly against spoken words.
  */
 export function stripSectionHeaders(script: string): string {
-  return String(script ?? '')
+  const raw = String(script ?? '');
+  if (isStructuredBeatScript(raw)) {
+    return extractStructuredVoiceoverText(raw);
+  }
+  return raw
     .replace(/\r\n/g, '\n')
     .split('\n')
     .filter((line) => parseSectionHeaderLine(line) === null)

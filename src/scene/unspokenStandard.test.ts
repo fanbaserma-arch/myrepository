@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runPreExportQualityGate, repairBeatsForQualityGate } from './exportQualityGate';
 import { planBeatCinematicFx, evaluateCinematicFx } from './cinematicFx';
 import { drawSubtitleChunkToContext } from './hyperMotion';
 import { pickNoirRoomForBeat } from './noirBackgrounds';
@@ -557,3 +558,113 @@ test('Claude video critique fixes: apostrophes, full bubbles, selective headline
   );
   assert.ok(measuredFonts.some((f) => /\b82px\b/.test(f)), `Expected ~82px vertical subtitle font, got ${measuredFonts.join(', ')}`);
 });
+
+test('Reputation isolation: clear I/you/they roles, hook fade after 2s, phone flinch, bystanders exit, and closing warningAccent', () => {
+  const script =
+    "If I wanted to ruin your reputation, I wouldn't talk behind your back. I'd defend you. " +
+    'One bad day, one snap at a friend. Next day I tell everyone, "Be nice, she\'s going through a lot." ' +
+    'Sounds sweet, right? Now they think something\'s wrong with you. ' +
+    'That night I text you: "They talked, I defended you." ' +
+    'You cut them off, and I tell them, "See? Told you." ' +
+    'Zero bad words, all your friends gone. ' +
+    'If someone says, "I defended you," ask, "What did they say?"';
+
+  const beats = splitScriptToBeats(script, { format: '9:16' });
+  const tl = buildSceneTimeline(beats, 'normaal');
+
+  // 1. Beat 0 hook fades out after ~2s
+  assert.ok((beats[0].title ?? '').trim().length >= 3, 'Beat 0 must have a hook title');
+  const hookStart = computeStageFrame('9:16', tl, tl.items[0].startFrame);
+  assert.equal(hookStart.titleAnim.opacity, 1);
+  const hookFadeFrame = tl.items[0].startFrame + Math.min(68, tl.items[0].durationFrames - 1);
+  const hookEnd = computeStageFrame('9:16', tl, hookFadeFrame);
+  if (tl.items[0].durationFrames > 66) {
+    assert.equal(hookEnd.titleAnim.opacity, 0);
+  }
+
+  // 2. Behind-the-back bystanderGroup progression: listen -> turn_away -> exit_frame
+  const tellIdx = beats.findIndex((b) => /tell everyone/i.test(b.say));
+  const doubtIdx = beats.findIndex((b) => /something's wrong with you/i.test(b.say));
+  const cutIdx = beats.findIndex((b) => /cut them off/i.test(b.say));
+  const exitIdx = beats.findIndex((b) => /zero bad words/i.test(b.say));
+  assert.ok(tellIdx >= 0 && doubtIdx > tellIdx && cutIdx > doubtIdx && exitIdx > cutIdx, 'Expected progression beats');
+
+  assert.equal(beats[tellIdx].bystanderGroup?.state, 'listen');
+  assert.equal(beats[doubtIdx].bystanderGroup?.state, 'turn_away');
+  assert.equal(beats[cutIdx].bystanderGroup?.state, 'turn_away');
+  assert.equal(beats[exitIdx].bystanderGroup?.state, 'exit_frame');
+
+  const tellFrame = computeStageFrame('9:16', tl, tl.items[tellIdx].startFrame + 18);
+  assert.equal(tellFrame.bystanders.length, 3);
+  assert.ok(tellFrame.bystanders.every((bg) => bg.color === '#828998'));
+  const tellFigA = tellFrame.figures.find((f) => f.fig.who === 'a');
+  const tellFigB = tellFrame.figures.find((f) => f.fig.who === 'b');
+  assert.ok(tellFigA && tellFigB);
+  assert.equal(tellFigA.fig.isMain, true);
+  assert.ok(tellFigB.x - tellFigA.x >= 450, `Expected clear separation between manipulator (${tellFigA.x}) and excluded target (${tellFigB.x})`);
+
+  const exitLateFrame = computeStageFrame('9:16', tl, tl.items[exitIdx].startFrame + tl.items[exitIdx].durationFrames - 2);
+  assert.equal(exitLateFrame.bystanders.length, 0, 'Gray bystanders must exit frame completely by end of exit_frame beat');
+
+  // 3. No physical punch for verbal snap, no giant clock on "One bad day" / "Next day"
+  const snapIdx = beats.findIndex((b) => /snap at a friend/i.test(b.say));
+  assert.ok(snapIdx >= 0);
+  assert.ok(!beats[snapIdx].figures?.some((f) => f.pose === 'punch' || f.pose === 'walk_and_punch'));
+  const badDayIdx = beats.findIndex((b) => /one bad day/i.test(b.say));
+  if (badDayIdx >= 0) {
+    assert.notEqual(beats[badDayIdx].scenicAction, 'clock_giant');
+  }
+  assert.notEqual(beats[tellIdx].scenicAction, 'clock_giant');
+
+  // 4. Phone notification "They talked, I defended you." -> who: 'a', phone_glow, targetReaction: 'flinch' on 'b'
+  const phoneIdx = beats.findIndex((b) => /they talked/i.test(b.say));
+  assert.ok(phoneIdx >= 4, `Expected phone beat at index > 3, got ${phoneIdx}`);
+  const phoneBeat = beats[phoneIdx];
+  assert.equal(phoneBeat.scenicAction, 'phone_glow');
+  assert.equal(phoneBeat.targetReaction, 'flinch');
+  const phoneFrame = computeStageFrame('9:16', tl, tl.items[phoneIdx].startFrame + 14);
+  assert.equal(phoneFrame.scenicProp?.kind, 'phone_glow');
+  assert.equal(phoneFrame.scenicProp?.chatThread?.messages[0]?.who, 'a');
+  assert.match(phoneFrame.scenicProp?.chatThread?.messages[0]?.text ?? '', /They talked/i);
+  const flinchB = phoneFrame.figures.find((f) => f.fig.who === 'b');
+  assert.ok(flinchB, 'Target b must appear during phone notification flinch');
+  assert.equal(flinchB.eyesClosed, true);
+
+  // notification_pop SFX fires even when phone beat idx > 3
+  const phoneFx = planBeatCinematicFx({
+    say: phoneBeat.say,
+    beatIndex: phoneIdx,
+    totalBeats: beats.length,
+    durationSec: 2.4,
+    scenicAction: phoneBeat.scenicAction,
+  });
+  assert.equal(phoneFx.sfx, 'notification_pop');
+
+  // 5. "See? Told you." keeps camera normal and shows 'a' bubble
+  const toldIdx = beats.findIndex((b) => /told you/i.test(b.say));
+  assert.ok(toldIdx >= 0);
+  assert.equal(beats[toldIdx].camera ?? 'normal', 'normal');
+  assert.equal(beats[toldIdx].speechBubbles?.[0]?.who, 'a');
+
+  // 6. Closing "What did they say?" has warningAccent, pauseBefore, normal camera, 'b' question bubble, zero topicArcs
+  const askIdx = beats.findIndex((b) => /what did they say/i.test(b.say));
+  assert.ok(askIdx >= 0);
+  const askBeat = beats[askIdx];
+  assert.equal(askBeat.warningAccent, true);
+  assert.equal(askBeat.pauseBefore, true);
+  assert.equal(askBeat.camera ?? 'normal', 'normal');
+  assert.equal(askBeat.speechBubbles?.[0]?.who, 'b');
+  assert.equal(askBeat.speechBubbles?.[0]?.style, 'question');
+
+  const askFrame = computeStageFrame('9:16', tl, tl.items[askIdx].startFrame + 16);
+  assert.equal(askFrame.warningAccent, true);
+  assert.equal(askFrame.topicArcs.length, 0);
+  assert.equal(askFrame.pickupFlight, null);
+
+  // Quality gate & repair preserve warningAccent and bystanderGroup cleanly
+  const repaired = repairBeatsForQualityGate(beats, script);
+  assert.equal(repaired[askIdx].warningAccent, true);
+  const report = runPreExportQualityGate({ script, beats: repaired, format: '9:16' });
+  assert.equal(report.blocked, false, `Quality gate blocked: ${report.blockerReasons.join(' | ')}`);
+});
+

@@ -110,7 +110,7 @@ def plan_beat_cinematic_fx(
         trans_dur = 0.3
         sfx = "finger_snap"
         sfx_off = 0.02
-    elif scenic_action == "phone_glow" or prop == "phone" or (PHONE_ALERT_RE.search(text) and beat_index <= 3):
+    elif scenic_action == "phone_glow" or prop == "phone" or PHONE_ALERT_RE.search(text):
         transition = "phone_alert"
         trans_off = 0.1
         trans_dur = 0.65

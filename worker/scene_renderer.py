@@ -1488,17 +1488,23 @@ def _compute_base_pose_geometry(
     }
 
 
-def _title_overshoot_scale(local_frame: int, is_first_beat: bool = False) -> Tuple[float, float]:
+def _title_overshoot_scale(local_frame: int, is_first_beat: bool = False, fade_hook_after_2s: bool = True) -> Tuple[float, float]:
     if is_first_beat:
+        op = 1.0
+        if fade_hook_after_2s:
+            if local_frame >= 66:
+                op = 0.0
+            elif local_frame > 52:
+                op = max(0.0, 1.0 - _ease_out_cubic((local_frame - 52) / 14.0))
         if local_frame <= 0:
-            return 1.0, 1.0
+            return 1.0, op
         if local_frame <= 10:
             t = _ease_out_cubic(local_frame / 10.0)
-            return 1.0 + t * 0.035, 1.0
+            return 1.0 + t * 0.035, op
         if local_frame <= 16:
             t = _ease_out_cubic((local_frame - 10) / 6.0)
-            return 1.035 - t * 0.035, 1.0
-        return 1.0, 1.0
+            return 1.035 - t * 0.035, op
+        return 1.0, op
     if local_frame < 1:
         return 0.84, 0.35
     if local_frame <= 10:
@@ -1685,6 +1691,8 @@ def _draw_facial_features(
         quad((rx - 5.5, -262.0), (rx, -257.5), (rx + 5.5, -262.0), 2.8)
         if is_talking:
             talking_mouth()
+        elif emotion in ("anxious", "ashamed", "sad", "tense", "overwhelmed", "disgusted", "angry"):
+            quad((mx - 6.5, -242.0), (mx, -246.5), (mx + 6.5, -242.0), 2.6)
         else:
             quad((mx - 6.0, -245.0), (mx, -240.0), (mx + 6.0, -245.0), 2.6)
         return
@@ -2280,6 +2288,7 @@ def _render_figure_sprite(
     camera: str = "normal",
     geo_override: Optional[Dict[str, Any]] = None,
     accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
+    color_override_rgb: Optional[Tuple[int, int, int]] = None,
 ):
     from PIL import Image, ImageDraw, ImageFilter
 
@@ -2293,7 +2302,7 @@ def _render_figure_sprite(
     is_girl_back_view = is_girl and pose == "turn_away"
     is_girl_side_view = is_girl and (not is_girl_back_view) and pose in _GIRL_SIDE_VIEW_POSES
     is_devil = is_main and (accessory == "devil" or pose in ("devil_scare", "devil_taunt", "devil_threat") or accent_rgb == DEVIL_PURPLE_RGB)
-    body_rgb = (255, 255, 255) if not is_main else (DEVIL_PURPLE_RGB if is_devil else accent_rgb)
+    body_rgb = color_override_rgb if color_override_rgb is not None else ((255, 255, 255) if not is_main else (DEVIL_PURPLE_RGB if is_devil else accent_rgb))
     body_rgba = (*body_rgb, 255)
     geo = geo_override if geo_override is not None else get_pose_geometry(pose, local_frame)
     pad_l, pad_r, pad_t, pad_b = 240.0, 240.0, 360.0, 60.0
@@ -2822,7 +2831,9 @@ def _extract_chat_thread_for_phone_beat(
             messages.append({"who": "b", "text": merged_quotes[0][:42]})
             messages.append({"who": "a", "text": merged_quotes[1][:42]})
         elif len(merged_quotes) == 1:
-            from_b = bool(re.search(r"\b(she|he|they|zij|hij|die persoon|other)\b", say, re.I))
+            from_b = (not bool(re.search(r"\b(i\s+text|i\s+defended|they\s+talked)\b", say, re.I))) and bool(
+                re.search(r"\b(she|he|they|zij|hij|die persoon|other)\b", say, re.I)
+            )
             messages.append({"who": "b" if from_b else "a", "text": merged_quotes[0][:42]})
             if contrast_tone == "wrong":
                 messages.append({
@@ -2861,7 +2872,7 @@ def _extract_chat_thread_for_phone_beat(
     has_header = bool(contact_label or status_label)
     is_compact_single = is_vertical and (not has_header) and len(messages) == 1
     card_w = int(round(width * (0.62 if is_compact_single else (0.78 if is_vertical else 0.34))))
-    card_h = min(304 if is_vertical else 300, (92 if has_header else (38 if is_compact_single else 48)) + len(messages) * 68)
+    card_h = min(304 if is_vertical else 300, (92 if has_header else (48 if is_compact_single else 48)) + len(messages) * (76 if is_compact_single else 68))
     scroller_on_right = scroller_x > width * 0.55
     if is_vertical:
         card_x = float(round(width * 0.50))
@@ -3382,7 +3393,7 @@ class FastStageRenderer:
         pop_scale, pop_op = (
             (1.0, 1.0)
             if is_first_beat and local_frame <= 0
-            else _title_overshoot_scale(max(0, local_frame if is_first_beat else local_frame - 2), is_first_beat=is_first_beat)
+            else _title_overshoot_scale(max(0, local_frame if is_first_beat else local_frame - 2), is_first_beat=is_first_beat, fade_hook_after_2s=False)
         )
         float_y = math.sin(local_frame * 0.12) * 5.0
         px = self.width * 0.5
@@ -3497,6 +3508,60 @@ class FastStageRenderer:
         ov_1x = ov.resize((bw, bh), Image.Resampling.LANCZOS)
         self._alpha_paste_np(canvas_u8, ov_1x, bx0, by0)
 
+    def _draw_on_screen_text_onto(self, canvas_u8: Any, text: str, local_frame: int, accent_rgb: Tuple[int, int, int] = ACCENT_RGB) -> None:
+        from PIL import Image, ImageDraw
+
+        clean = str(text or "").strip()
+        if not clean:
+            return
+        max_chars = 24 if self.is_vertical else 38
+        words = clean.split()
+        lines: List[str] = []
+        cur = ""
+        for w in words:
+            if not cur:
+                cur = w
+            elif len(cur) + 1 + len(w) <= max_chars:
+                cur = f"{cur} {w}"
+            else:
+                lines.append(cur)
+                cur = w
+        if cur:
+            lines.append(cur)
+        lines = lines[:3]
+        if not lines:
+            return
+
+        enter_t = min(1.0, max(0.2, local_frame / 10.0))
+        fs = 46 if self.is_vertical else 42
+        line_h = int(round(fs * 1.24))
+        pad_x = 36 if self.is_vertical else 42
+        pad_y = 24 if self.is_vertical else 20
+        font = self._get_font(fs)
+        probe = ImageDraw.Draw(Image.new("RGBA", (16, 16)))
+        max_w = max(float(probe.textbbox((0, 0), ln, font=font)[2] - probe.textbbox((0, 0), ln, font=font)[0]) for ln in lines)
+        box_w = int(min(self.width - (96 if self.is_vertical else 160), max_w + pad_x * 2))
+        box_h = len(lines) * line_h + pad_y * 2
+        center_y = 365 if self.is_vertical else 195
+        x0 = (self.width - box_w) // 2
+        y0 = center_y - box_h // 2
+
+        ov = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(ov)
+        bg_a = int(round(220 * enter_t))
+        stroke_a = int(round(140 * enter_t))
+        fg_a = int(round(255 * enter_t))
+        dr.rounded_rectangle((0, 0, box_w - 1, box_h - 1), radius=16, fill=(4, 4, 6, bg_a), outline=(*accent_rgb, stroke_a), width=3)
+        ty = pad_y + line_h * 0.5
+        for idx, ln in enumerate(lines):
+            bb = dr.textbbox((0, 0), ln, font=font)
+            tw = bb[2] - bb[0]
+            dr.text((int(round((box_w - tw) / 2.0)), int(round(ty + idx * line_h - (bb[3] - bb[1]) / 2.0 - bb[1]))), ln, font=font, fill=(255, 255, 255, fg_a))
+        bar_w = int(min(box_w - pad_x * 1.5, box_w * 0.72) * min(1.0, max(0.35, local_frame / 16.0)))
+        bx0 = (box_w - bar_w) // 2
+        dr.rectangle((bx0, box_h - 8, bx0 + bar_w, box_h - 4), fill=(*accent_rgb, fg_a))
+        self._alpha_paste_np(canvas_u8, ov, x0, y0)
+
     def _draw_title_onto(self, canvas_u8: Any, beat: Dict[str, Any], local_frame: int, is_first_beat: bool = False, accent_rgb: Tuple[int, int, int] = ACCENT_RGB, contrast_tone: str = "none") -> None:
         from PIL import Image, ImageDraw
 
@@ -3509,7 +3574,9 @@ class FastStageRenderer:
         base_fs = 96 if self.is_vertical else 82
         max_w_safe = self.width * 0.84
         fs = max(54, min(base_fs, int(math.floor(max_w_safe / (longest * 0.62))))) if longest > 10 else base_fs
-        t_scale, t_opacity = _title_overshoot_scale(local_frame, is_first_beat=is_first_beat)
+        t_scale, t_opacity = _title_overshoot_scale(local_frame, is_first_beat=is_first_beat, fade_hook_after_2s=True)
+        if t_opacity <= 0.01:
+            return
         eff_fs = max(24, int(round(fs * t_scale)))
         line_h = int(round(eff_fs * 1.13))
         center_y = 340 if self.is_vertical else 190
@@ -3588,6 +3655,7 @@ class FastStageRenderer:
         slot_index: int = 0,
         camera: str = "normal",
         accent_rgb: Tuple[int, int, int] = ACCENT_RGB,
+        warning_accent: bool = False,
     ) -> None:
         from PIL import Image, ImageDraw
 
@@ -3715,7 +3783,7 @@ class FastStageRenderer:
                     bb = dr.textbbox((0, 0), ln.upper(), font=font)
                     dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln.upper(), font=font, fill=t_col)
         else:
-            # Signature floating uppercase white dialogue callout + animated left-to-right yellow underline
+            # Signature floating uppercase white dialogue callout + animated left-to-right yellow (or red/amber warning) underline
             dr.rectangle((lx0 + 6.0, ly0 + 6.0, max(lx0 + 26.0, lx1 - 6.0), max(ly0 + 26.0, ly1 - 6.0)), fill=(*BG_RGB, int(round(alpha_val * 0.68))))
             for idx, ln in enumerate(lines):
                 ty = ly0 + pad_y + line_h * (idx + 0.5)
@@ -3726,7 +3794,15 @@ class FastStageRenderer:
                     dr.text((text_cx - (bb[2] - bb[0]) / 2.0, ty - (bb[3] - bb[1]) / 2.0), ln.upper(), font=font, fill=fill_white)
             sweep_p = max(0.25, min(1.0, local_frame / 14.0))
             ul_w = max(12.0, ((lx1 - lx0) - 28.0) * sweep_p)
-            dr.rectangle((lx0 + 14.0, ly1 - 8.0, lx0 + 14.0 + ul_w, ly1 - 4.0), fill=(*accent_rgb, alpha_val))
+            if warning_accent:
+                dr.rectangle(
+                    (lx0 + 6.0, ly0 + 6.0, max(lx0 + 26.0, lx1 - 6.0), max(ly0 + 26.0, ly1 - 6.0)),
+                    outline=(232, 90, 58, int(round(alpha_val * 0.80))),
+                    width=2,
+                )
+                dr.rectangle((lx0 + 14.0, ly1 - 8.0, lx0 + 14.0 + ul_w, ly1 - 4.0), fill=(255, 181, 61, alpha_val))
+            else:
+                dr.rectangle((lx0 + 14.0, ly1 - 8.0, lx0 + 14.0 + ul_w, ly1 - 4.0), fill=(*accent_rgb, alpha_val))
 
         if abs(pop_scale - 1.0) > 0.01:
             nw = max(4, int(round(sw * pop_scale)))
@@ -4283,22 +4359,24 @@ class FastStageRenderer:
                             except ValueError:
                                 dc.text((s_left + 12, c_top + 20), status_txt, font=font_st, fill=st_col)
 
+                    msgs_list = ct.get("messages") or []
+                    is_compact_msg = (not has_header) and len(msgs_list) == 1
                     cur_y = c_top + (header_h + 20.0 if has_header else 24.0)
-                    max_bub_w = card_w - 76.0
-                    for m_idx, msg in enumerate(ct.get("messages") or []):
+                    max_bub_w = (card_w - 44.0) if is_compact_msg else (card_w - 76.0)
+                    for m_idx, msg in enumerate(msgs_list):
                         m_start = 3 + m_idx * 7
                         m_p = _ease_out_cubic(max(0.0, min(1.0, (lf - m_start) / 10.0)))
                         if m_p <= 0.01:
                             continue
-                        wrapped = wrap_bubble_lines(str(msg.get("text") or ""), max_chars=26, max_lines=2)
+                        wrapped = wrap_bubble_lines(str(msg.get("text") or ""), max_chars=(34 if is_compact_msg else 26), max_lines=2)
                         if not wrapped:
                             continue
                         longest_w = max(float(dc.textbbox((0, 0), ln, font=font_msg)[2] - dc.textbbox((0, 0), ln, font=font_msg)[0]) for ln in wrapped)
-                        b_w = min(max_bub_w, max(132.0, longest_w + 40.0))
-                        b_h = 22.0 + len(wrapped) * 29.0
+                        b_w = min(max_bub_w, max(132.0, longest_w + 44.0))
+                        b_h = 24.0 + len(wrapped) * 30.0
                         is_out = msg.get("who") == "a"
-                        b_left = (c_right - 24.0 - b_w) if is_out else (c_left + 24.0)
-                        y_off_m = cur_y + (1.0 - m_p) * 14.0
+                        b_left = (c_left + (card_w - b_w) * 0.5) if is_compact_msg else ((c_right - 24.0 - b_w) if is_out else (c_left + 24.0))
+                        y_off_m = (c_top + (card_h - b_h) * 0.5 if is_compact_msg else cur_y) + (1.0 - m_p) * 14.0
                         m_alpha = int(round(enter_p * m_p * 255))
                         if is_out:
                             dc.rounded_rectangle((b_left, y_off_m, b_left + b_w, y_off_m + b_h), radius=14, fill=(*accent_rgb, m_alpha))
@@ -4307,11 +4385,14 @@ class FastStageRenderer:
                             dc.rounded_rectangle((b_left, y_off_m, b_left + b_w, y_off_m + b_h), radius=14, fill=(24, 24, 24, m_alpha), outline=(255, 255, 255, int(round(m_alpha * 0.55))), width=2)
                             t_col_m = (255, 255, 255, m_alpha)
                         for l_i, ln_txt in enumerate(wrapped):
-                            ty_m = y_off_m + 11.0 + (l_i + 0.5) * 29.0
+                            ty_m = y_off_m + 12.0 + (l_i + 0.5) * 30.0
                             try:
-                                dc.text((b_left + 20.0, ty_m), ln_txt, font=font_msg, fill=t_col_m, anchor="lm")
+                                if is_compact_msg:
+                                    dc.text((b_left + b_w * 0.5, ty_m), ln_txt, font=font_msg, fill=t_col_m, anchor="mm")
+                                else:
+                                    dc.text((b_left + 22.0, ty_m), ln_txt, font=font_msg, fill=t_col_m, anchor="lm")
                             except ValueError:
-                                dc.text((b_left + 20.0, ty_m - 12.0), ln_txt, font=font_msg, fill=t_col_m)
+                                dc.text((b_left + 22.0, ty_m - 12.0), ln_txt, font=font_msg, fill=t_col_m)
                         cur_y += b_h + 14.0
                     self._alpha_paste_np(canvas_u8, ov_card, 0, 0)
         elif kind == "puppet_strings":
@@ -4771,7 +4852,7 @@ class FastStageRenderer:
                 target_off = 104.0 if self.is_vertical else 92.0
                 end_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
                 fx = fx + (end_x - fx) * _ease_out_cubic(min(1.0, local_frame / 30.0))
-            elif is_whisper_pair:
+            elif is_whisper_pair and not isinstance(beat.get("bystanderGroup"), dict):
                 target_off = 116.0 if self.is_vertical else 112.0
                 end_x = self.width * 0.5 + (-target_off if is_left_side else target_off)
                 fx = fx + (end_x - fx) * _ease_out_cubic(min(1.0, local_frame / 24.0))
@@ -4818,6 +4899,13 @@ class FastStageRenderer:
                         fy -= 24.0 if self.is_vertical else 18.0
                 else:
                     fx = self.width * (0.29 if self.is_vertical else 0.26)
+            elif beat.get("directToCamera") is True and len(figs) == 1:
+                fx = self.width * 0.5
+            elif isinstance(beat.get("bystanderGroup"), dict):
+                if fig.get("who") != "b":
+                    fx = self.width * (0.21 if self.is_vertical else 0.22)
+                else:
+                    fx = self.width * (0.81 if self.is_vertical else 0.82)
             elif is_table_group_scene and fig.get("who") != "b":
                 fx = self.width * (0.24 if self.is_vertical else 0.28)
             elif has_litter_trash and len(figs) == 1:
@@ -4874,7 +4962,9 @@ class FastStageRenderer:
                 facing = 1
             else:
                 facing = -1 if (is_right_side and pose_should_mirror_on_right(pose)) else 1
-            if is_pair:
+            if beat.get("directToCamera") is True:
+                bias = 0.0
+            elif is_pair:
                 bias = 3.5 if facing == -1 else (3.5 if is_left_side else -3.5)
             else:
                 bias = 0.0
@@ -5259,19 +5349,79 @@ class FastStageRenderer:
         action_energy = 1.0 if self.is_vertical else 1.18
         # Still-photo Ken Burns mode for Unspoken_Standard noir: lock crisp hero keyframe 18 (zero limb flailing/slide-in)
         pose_sample_frame = 18 if use_noir_bg else local_frame
+        # Render 2-3 muted cool slate-gray bystanders behind main characters when bystanderGroup is active
+        bg_spec = beat.get("bystanderGroup")
+        if isinstance(bg_spec, dict) and camera not in ("close_up_eyes", "overhead"):
+            b_count = max(2, min(3, int(bg_spec.get("count") or 3)))
+            b_state = str(bg_spec.get("state") or "listen")
+            b_slots = (0.43, 0.54) if b_count == 2 else (0.40, 0.49, 0.58)
+            b_depths = (0.86, 0.81) if b_count == 2 else (0.86, 0.80, 0.84)
+            base_b_scale = 1.60 if self.is_vertical else 1.30
+            b_floor_y = 1296.0 if self.is_vertical else 815.0
+            for bi in range(b_count):
+                base_bx = self.width * b_slots[bi]
+                by = b_floor_y - ((14.0 if self.is_vertical else 10.0) if bi == 1 else 0.0)
+                bx = base_bx
+                b_op = 0.88
+                b_pose = "listen"
+                b_facing = -1
+                b_emo = "curious"
+                b_sample_f = 18
+                if b_state == "turn_away":
+                    turn_t = _ease_out_cubic(min(1.0, local_frame / 20.0))
+                    bx = base_bx - turn_t * ((22.0 if self.is_vertical else 26.0) + bi * 5.0)
+                    b_pose = "turn_away"
+                    b_emo = "tense"
+                elif b_state == "glance_target":
+                    glance_t = _ease_out_cubic(min(1.0, local_frame / 16.0))
+                    bx = base_bx + glance_t * ((14.0 if self.is_vertical else 16.0) + bi * 4.0)
+                    b_pose = "listen"
+                    b_facing = 1
+                    b_emo = "tense"
+                elif b_state == "exit_frame":
+                    exit_dur = max(24.0, min(34.0, beat_dur_frames * 0.65))
+                    exit_t = _ease_in_out_cubic(min(1.0, max(0.0, local_frame - bi * 3.0) / exit_dur))
+                    bx = base_bx - exit_t * (base_bx + 220.0)
+                    b_op = max(0.0, 0.88 * (1.0 - exit_t * 1.12))
+                    b_pose = "walk_away"
+                    b_sample_f = local_frame
+                if b_op > 0.01:
+                    b_sprite, bax, bay = _render_figure_sprite(
+                        fig={"who": "b", "pose": b_pose, "emotion": b_emo, "accessory": "plain", "gender": "neutral"},
+                        partner_bias_x=(4.5 if b_facing > 0 else -3.5),
+                        scale=base_b_scale * b_depths[bi],
+                        local_frame=b_sample_f,
+                        slide_opacity=b_op,
+                        is_talking=False,
+                        facing=b_facing,
+                        eyes_closed=False,
+                        camera=camera,
+                        geo_override=get_pose_geometry(b_pose, b_sample_f, 1.0),
+                        accent_rgb=accent_rgb,
+                        color_override_rgb=(130, 137, 152),
+                    )
+                    self._alpha_paste_np(frame_u8, b_sprite, int(round(bx)) - bax, int(round(by)) - bay)
+
         for fp in fig_positions:
             fig = fp["fig"]
             who_id = "b" if fig.get("who") == "b" else "a"
             fp_by_who[who_id] = fp
             pose = sanitize_pose(fig.get("pose"))
             raw_geo = get_pose_geometry(pose, pose_sample_frame, action_energy)
-            geo = raw_geo
+            geo = dict(raw_geo)
             prev_fig = None
             if not use_noir_bg and not is_first_beat and prev_beat and local_frame < 14:
                 prev_fig = next((pf for pf in (prev_beat.get("figures") or []) if ("b" if pf.get("who") == "b" else "a") == who_id), None)
                 if prev_fig is not None:
                     prev_geo = get_pose_geometry(sanitize_pose(prev_fig.get("pose")), prev_dur, action_energy)
-                    geo = _lerp_pose_geo(prev_geo, raw_geo, local_frame / 14.0)
+                    geo = dict(_lerp_pose_geo(prev_geo, raw_geo, local_frame / 14.0))
+            has_flinch = who_id == "b" and beat.get("targetReaction") == "flinch"
+            flinch_env = math.sin(((local_frame - 6) / 24.0) * math.pi) if (has_flinch and 6 <= local_frame <= 30) else 0.0
+            if flinch_env > 0.0:
+                geo["torsoDx"] = float(geo.get("torsoDx") or 0.0) + flinch_env * 10.0
+                geo["torsoRotate"] = float(geo.get("torsoRotate") or 0.0) + flinch_env * 5.0
+                geo["headDx"] = float(geo.get("headDx") or 0.0) + flinch_env * 12.0
+                geo["headRotate"] = float(geo.get("headRotate") or 0.0) + flinch_env * 8.0
             is_dlg_speaker = who_id in speaking_who_set
             is_thinking = (who_id in thinking_who_set) and not is_dlg_speaker
             # Spreek-mond en geluidsgolven horen strikt bij het daadwerkelijk sprekende personage (nooit bij denken)
@@ -5317,8 +5467,11 @@ class FastStageRenderer:
             )
             focus_dim_t = 1.0 if is_first_beat else _ease_in_out_cubic(min(1.0, local_frame / 14.0))
             is_phone_bg_fig = (requested_scenic == "phone_glow" or has_scroll_phone) and is_pair and pose != "scroll_phone" and who_id != "a"
-            target_op = 0.76 if is_phone_bg_fig else (0.80 if one_speaker_active else 1.0)
+            raw_target_op = 0.80 if is_phone_bg_fig else (0.82 if one_speaker_active else 1.0)
+            target_op = 1.0 if (camera == "close_up_eyes" and explicit_focus_who == who_id) else raw_target_op
             final_op = slide_op * (1.0 + (target_op - 1.0) * focus_dim_t)
+            flinch_blink = bool(has_flinch and 10 <= local_frame <= 18)
+            flinch_x_off = flinch_env * (14.0 if self.is_vertical else 16.0)
             sprite, ax, ay = _render_figure_sprite(
                 fig=fig_for_sprite,
                 partner_bias_x=fp["bias"],
@@ -5327,12 +5480,12 @@ class FastStageRenderer:
                 slide_opacity=final_op,
                 is_talking=is_talking,
                 facing=fp["facing"],
-                eyes_closed=bool(geo.get("eyesClosed")),
+                eyes_closed=(False if beat.get("noBlink") is True else (bool(geo.get("eyesClosed")) or flinch_blink)),
                 camera=camera,
                 geo_override=geo,
                 accent_rgb=accent_rgb,
             )
-            left = int(round(fp["x"] + slide_off)) - ax
+            left = int(round(fp["x"] + slide_off + flinch_x_off)) - ax
             top = int(round(fp["y"])) - ay
             self._alpha_paste_np(frame_u8, sprite, left, top)
 
@@ -5409,7 +5562,17 @@ class FastStageRenderer:
             for b_i, b_obj in enumerate(active_bubbles):
                 sp_fp = fp_by_who.get(b_obj["who"]) or (fig_positions[0] if fig_positions else None)
                 if sp_fp is not None:
-                    self._draw_speech_bubble_onto(frame_u8, b_obj, sp_fp, local_frame, is_first_beat=is_first_beat, slot_index=b_i, camera=camera, accent_rgb=accent_rgb)
+                    self._draw_speech_bubble_onto(
+                        frame_u8,
+                        b_obj,
+                        sp_fp,
+                        local_frame,
+                        is_first_beat=is_first_beat,
+                        slot_index=b_i,
+                        camera=camera,
+                        accent_rgb=accent_rgb,
+                        warning_accent=bool(beat.get("warningAccent")),
+                    )
         elif camera != "close_up_eyes" and not suppress_bubbles_for_phone:
             self._draw_prop_onto(frame_u8, beat, fig_positions, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb)
 
@@ -5475,9 +5638,12 @@ class FastStageRenderer:
                 warm_rgb=DEVIL_PURPLE_RGB if is_devil_scene else AMBER_GOLD_RGB,
             )
 
-        # Draw headline in screen-space so dramatic zooms never clip it
+        # Draw headline / on-screen text in screen-space so dramatic zooms never clip it
         if not silent_mode:
             self._draw_title_onto(frame_u8, beat, local_frame, is_first_beat=is_first_beat, accent_rgb=accent_rgb, contrast_tone=contrast_tone)
+            ost_val = str(beat.get("onScreenText") or "").strip()
+            if ost_val:
+                self._draw_on_screen_text_onto(frame_u8, ost_val, local_frame, accent_rgb=accent_rgb)
         self._draw_contrast_badge_onto(frame_u8, contrast_tone, accent_rgb=accent_rgb)
         self._draw_negation_cross_onto(frame_u8, frame_idx / float(FPS), accent_rgb=accent_rgb)
 
@@ -5510,6 +5676,12 @@ class FastStageRenderer:
         if bloom_a > 0.008:
             amber_vec = np.array([255.0, 200.0, 96.0], dtype=np.float32)
             out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
+        if beat.get("warningAccent") is True:
+            edge_t = np.clip(1.0 - (self.vig_fp.astype(np.float32) / 256.0), 0.0, 1.0)
+            warn_pulse = 0.85 + 0.15 * math.sin(local_frame * 0.2)
+            warn_w = np.clip(edge_t * (0.28 * warn_pulse), 0.0, 0.22)[..., None]
+            warn_rgb = np.array([232.0, 118.0, 58.0], dtype=np.float32)
+            out_f = out_f * (1.0 - warn_w) + warn_rgb * warn_w
         blackout_a = float(fx_state.get("blackout_alpha", 0.0))
         if blackout_a > 0.005:
             out_f *= max(0.0, 1.0 - min(1.0, blackout_a))

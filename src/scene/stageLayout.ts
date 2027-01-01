@@ -24,6 +24,7 @@ import {
   ALLOWED_SCENIC_ACTIONS,
   BarrierState,
   Beat,
+  BeatBystanderGroup,
   BeatCamera,
   BeatEmotion,
   BeatFigure,
@@ -76,14 +77,25 @@ export function easeOutQuint(t: number): number {
   return 1 - Math.pow(1 - c, 5);
 }
 
-export function titleOvershootScale(localFrame: number, isFirstBeat = false): { scale: number; opacity: number } {
+export function titleOvershootScale(
+  localFrame: number,
+  isFirstBeat = false,
+  fadeHookAfterTwoSec = true,
+): { scale: number; opacity: number } {
   if (isFirstBeat) {
-    // Beat 0 hook title MUST appear at full 1.0 opacity on frame 0 (zero fade-in).
+    // Beat 0 hook title appears at full 1.0 opacity on frame 0 and fades out cleanly after ~2s (frames 52..66)
     if (localFrame <= 8) {
       const t = easeOutCubic(localFrame / 8);
       return { scale: 1.03 - t * 0.03, opacity: 1 };
     }
-    return { scale: 1, opacity: 1 };
+    if (!fadeHookAfterTwoSec || localFrame <= 52) {
+      return { scale: 1, opacity: 1 };
+    }
+    if (localFrame < 66) {
+      const fadeT = easeOutCubic((localFrame - 52) / 14);
+      return { scale: 1, opacity: Math.max(0, 1 - fadeT) };
+    }
+    return { scale: 1, opacity: 0 };
   }
   if (localFrame < 1) {
     return { scale: 0.84, opacity: 0.35 };
@@ -156,7 +168,7 @@ export function quadBezierLength(
 const DIALOGUE_PREFIX_RE =
   /^\s*(you|me|protagonist|viewer|ik|jij|je|hij|zij|ze|man|vrouw|vriend|vriendin|ander|baas|they|them|boss|persoon\s*([ab])|he|she|guy|girl|friend|other|person\s*([ab])|voice\s*([ab])|speaker\s*([ab])|her|him|someone|partner)\s*:\s*(.+)$/i;
 const INLINE_ATTR_QUOTE_RE =
-  /\b(you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))/i;
+  /\b(i\s+(?:[a-z]{2,18}\s+)?(?:text(?:\s+you)?|tell(?:\s+(?:them|him|her))?)|you\s+(?:[a-z]{2,18}\s+)?(?:say|ask|think|text(?:\s+you)?|tell(?:\s+(?:them|him|her|yourself))?)|(?:their|her|his|someone'?s|the\s+other\s+person'?s|the\s+rival'?s|the\s+listener'?s|the\s+partner'?s|your)\s+brain\s+(?:asks?|answers?|thinks?|says?|replies?)|and\s+think|smile\s+and\s+say|(?:she|her\s+friend|the\s+girl|the\s+woman|girl|woman|they|someone|somebody|the\s+other\s+person|(?:your|the)\s+(?:partner|listener|rival))\s+(?:smiles?\s+and\s+|laughs?\s+and\s+)?(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|replied|answers?|tells?|whispers?|adds?|thinks?|wonders?|assumes?|said|asked|thought)|he\s+(?:[a-z]{2,18}\s+)?(?:says?|asks?|replies?|answers?|whispers?|thinks?)|hij\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht)|(?:zij|ze|het\s+meisje|de\s+vrouw|de\s+ander|iemand)\s+(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)|(?:zegt|zei|vraagt|vroeg|denkt|dacht|antwoordt|antwoordde|fluistert|fluisterde)\s+(?:zij|ze|het\s+meisje|de\s+vrouw|hij|de\s+ander|iemand)|jij\s+(?:zegt|vraagt|denkt)|(?:[a-z]{2,18}\s+){0,2}(?:say|says|said|ask|asks|asked|reply|replies|replied|answer|answers|answered|text(?:\s+you)?|tell(?:\s+(?:them|him|her|yourself))?|whisper|whispers|whispered|add|adds|added|think|thinks|thought|zeg|zegt|zei|vraag|vraagt|vroeg|antwoord|antwoordt|antwoordde|fluister|fluistert|fluisterde|denk|denkt|dacht))\s*[:,]?\s*(?:["“”]([^"“”]{2,})["“”]|['‘]((?:(?!['’](?![a-zA-Z])).){2,}?)['’](?=[\s.,!?;:)\]]|$))/i;
 const FEMALE_ATTR_SUBJ_RE =
   /\b(their\s+brain|her\s+brain|her\s+friend|she|her|they|someone|somebody|other\s+person|rival|partner|listener|girl|woman|zij|ze|haar|meisje|vrouw|vriendin|de\s+ander|iemand)\b/i;
 const OTHER_PERSON_THOUGHT_RE =
@@ -200,7 +212,12 @@ export interface DialogueInfo {
 }
 
 export function detectDialogueInfo(
-  beat: { say?: string; figures?: BeatFigure[]; speechBubbles?: { who: 'a' | 'b'; text: string; style?: string }[] } | null,
+  beat: {
+    say?: string;
+    figures?: BeatFigure[];
+    speechBubbles?: { who: 'a' | 'b'; text: string; style?: string }[];
+    bystanderGroup?: BeatBystanderGroup;
+  } | null,
 ): DialogueInfo | null {
   if (!beat) return null;
   const rawSay = (beat.say ?? '').trim();
@@ -243,7 +260,11 @@ export function detectDialogueInfo(
     const poseA = figA?.pose;
     const poseB = figB?.pose;
     let who: 'a' | 'b' = 'a';
-    if (bubbleSpeaker === 'a' || bubbleSpeaker === 'b') {
+    if (/\b(i\s+defended\s+you|they\s+talked|told\s+you|going\s+through\s+a\s+lot)\b/i.test(text)) {
+      who = 'a';
+    } else if (/\bwhat\s+did\s+they\s+say\b/i.test(text)) {
+      who = hasB ? 'b' : 'a';
+    } else if (bubbleSpeaker === 'a' || bubbleSpeaker === 'b') {
       who = bubbleSpeaker === 'b' && hasB ? 'b' : 'a';
     } else if (
       hasB &&
@@ -274,7 +295,9 @@ export function detectDialogueInfo(
     const isBrain = /\bbrain\b/.test(attr);
     const isThought = isBrain || /\b(think|thinks|thought|wonder|wonders|assume|assumes|denkt|dacht)\b/.test(attr);
     let who: 'a' | 'b' = 'a';
-    if (
+    if (/^(?:i|you|jij)\s+/.test(attr) || /\b(i\s+defended\s+you|they\s+talked|told\s+you|going\s+through\s+a\s+lot)\b/i.test(text)) {
+      who = 'a';
+    } else if (
       FEMALE_ATTR_SUBJ_RE.test(attr) ||
       attr.includes('his brain') ||
       (isBrain && /\bwhy am i helping\b/i.test(text))
@@ -304,7 +327,10 @@ export function detectDialogueInfo(
     }
   }
 
-  const mOtherThought = OTHER_PERSON_THOUGHT_RE.exec(rawSay);
+  const skipOtherThought =
+    Boolean(beat.bystanderGroup) ||
+    /^\s*(?:now\s+)?they\s+think\b.*\bwith\s+you\b/i.test(rawSay);
+  const mOtherThought = skipOtherThought ? null : OTHER_PERSON_THOUGHT_RE.exec(rawSay);
   if (mOtherThought) {
     const subj = mOtherThought[1].trim();
     const verb = mOtherThought[2].toLowerCase().trim();
@@ -367,6 +393,18 @@ export interface ComputedBubble {
   tailBaseRight: number;
   scale: number;
   opacity: number;
+}
+
+export interface ComputedBystander {
+  x: number;
+  y: number;
+  scale: number;
+  facing: 1 | -1;
+  opacity: number;
+  color: string;
+  pose: 'listen' | 'turn_away' | 'exit_frame' | 'glance_target';
+  emotion: BeatEmotion;
+  geo: PoseGeometry;
 }
 
 export interface ComputedFigure {
@@ -518,6 +556,11 @@ export interface ComputedStageFrame {
   roomSetting: RoomSetting;
   scenicProp: ComputedScenicProp | null;
   figures: ComputedFigure[];
+  bystanders: ComputedBystander[];
+  warningAccent: boolean;
+  noBlink: boolean;
+  directToCamera: boolean;
+  onScreenText: string | null;
   arrow: ComputedArrow | null;
   prop: ComputedProp | null;
   bubble: ComputedBubble | null;
@@ -612,7 +655,7 @@ function extractChatThreadForPhoneBeat(
       messages.push({ who: 'b', text: mergedQuotes[0].slice(0, 42) });
       messages.push({ who: 'a', text: mergedQuotes[1].slice(0, 42) });
     } else if (mergedQuotes.length === 1) {
-      const fromB = /\b(she|he|they|zij|hij|die persoon|other)\b/i.test(say);
+      const fromB = !/\b(i\s+text|i\s+defended|they\s+talked)\b/i.test(say) && /\b(she|he|they|zij|hij|die persoon|other)\b/i.test(say);
       messages.push({ who: fromB ? 'b' : 'a', text: mergedQuotes[0].slice(0, 42) });
       if (
         contrastTone === 'wrong' ||
@@ -659,7 +702,7 @@ function extractChatThreadForPhoneBeat(
   const hasHeader = Boolean(contactLabel || statusLabel);
   const isCompactSingle = isVertical && !hasHeader && messages.length === 1;
   const cardW = isCompactSingle ? Math.round(width * 0.62) : (isVertical ? Math.round(width * 0.78) : Math.round(width * 0.34));
-  const cardH = Math.min(isVertical ? 304 : 300, (hasHeader ? 98 : (isCompactSingle ? 38 : 44)) + messages.length * 68);
+  const cardH = Math.min(isVertical ? 304 : 300, (hasHeader ? 98 : (isCompactSingle ? 48 : 44)) + messages.length * (isCompactSingle ? 76 : 68));
   const scrollerOnRight = scrollerX > width * 0.55;
   // On 9:16 vertical, float the Chat Card cleanly centered between the headline underline (~475) and the scaled scroller head (~795)
   const cardX = isVertical
@@ -910,7 +953,7 @@ export function computeStageFrame(
       const startX = fx;
       const endX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
       fx = startX + (endX - startX) * easeOutCubic(Math.min(1, localFrame / 30));
-    } else if (isWhisperPair) {
+    } else if (isWhisperPair && !beat?.bystanderGroup) {
       const targetOffset = isVertical ? 116 : 112;
       const endX = width * 0.5 + (isLeftSide ? -targetOffset : targetOffset);
       fx = fx + (endX - fx) * easeOutCubic(Math.min(1, localFrame / 24));
@@ -966,6 +1009,14 @@ export function computeStageFrame(
       } else {
         fx = width * (isVertical ? 0.29 : 0.26);
       }
+    } else if (beat?.directToCamera && rawFigures.length === 1) {
+      fx = width * 0.5;
+    } else if (beat?.bystanderGroup) {
+      if (fig.who === 'a') {
+        fx = width * (isVertical ? 0.21 : 0.22);
+      } else {
+        fx = width * (isVertical ? 0.81 : 0.82);
+      }
     } else if (isTableGroupScene && fig.who === 'a') {
       fx = isVertical ? width * 0.24 : width * 0.28;
     } else if (hasLitterTrash && rawFigures.length === 1) {
@@ -982,6 +1033,16 @@ export function computeStageFrame(
       } else if (fig.pose === 'step_back') {
         fx -= moveDir * easeOutCubic(Math.min(1, localFrame / 16)) * 28;
       }
+    }
+
+    // Brief micro-flinch reaction on target figure 'b' when text/accusation hits
+    const hasTargetFlinch = fig.who === 'b' && beat?.targetReaction === 'flinch';
+    const flinchEnv =
+      hasTargetFlinch && localFrame >= 6 && localFrame <= 30
+        ? Math.sin(((localFrame - 6) / 24) * Math.PI)
+        : 0;
+    if (flinchEnv > 0) {
+      fx += flinchEnv * (isVertical ? 14 : 16);
     }
 
     const emotionRaw = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
@@ -1117,15 +1178,17 @@ export function computeStageFrame(
             ? -1
             : 1;
     const partnerBiasX =
-      rawFigures.length === 2
-        ? facing === -1
-          ? 4.0
-          : isLeftSide
+      beat?.directToCamera
+        ? 0
+        : rawFigures.length === 2
+          ? facing === -1
             ? 4.0
-            : isRightSide
-              ? -4.0
-              : 0
-        : 0;
+            : isLeftSide
+              ? 4.0
+              : isRightSide
+                ? -4.0
+                : 0
+          : 0;
     const slideDir = isLeftSide ? -1 : 1;
     const isNoirStillMode = !LEGACY_ANIMATED_ROOMS.has(beat?.roomSetting ?? 'none');
     const slideOffset =
@@ -1140,6 +1203,15 @@ export function computeStageFrame(
     if (!isNoirStillMode && !isFirstBeat && prevFig && prevBeatItem && localFrame < POSE_TRANSITION_FRAMES) {
       const prevGeo = getPoseGeometry(prevFig.pose, prevBeatItem.durationFrames, actionEnergy);
       geo = interpolatePoseGeometry(prevGeo, rawGeo, localFrame / POSE_TRANSITION_FRAMES);
+    }
+    if (flinchEnv > 0) {
+      geo = {
+        ...geo,
+        torsoDx: (geo.torsoDx ?? 0) + flinchEnv * 10,
+        torsoRotate: (geo.torsoRotate ?? 0) + flinchEnv * 5,
+        headDx: (geo.headDx ?? 0) + flinchEnv * 12,
+        headRotate: (geo.headRotate ?? 0) + flinchEnv * 8,
+      };
     }
     const defaultHands = defaultHandsForPose(effectivePose);
     const leftHand: HandShape = geo.leftHand ?? defaultHands.leftHand;
@@ -1179,8 +1251,10 @@ export function computeStageFrame(
     // Depth-of-focus spotlighting: subtly soften inactive listener while keeping faces crisp and unmistakable
     const focusDimT = isFirstBeat ? 1 : easeInOutCubic(Math.min(1, localFrame / 14));
     const isPhoneBackgroundFig = isPhoneScene && isPair && fig.pose !== 'scroll_phone' && fig.who !== 'a';
-    const targetOpacity = isPhoneBackgroundFig ? 0.76 : oneSpeakerActive ? 0.80 : 1.0;
+    const rawTargetOpacity = isPhoneBackgroundFig ? 0.80 : oneSpeakerActive ? 0.82 : 1.0;
+    const targetOpacity = camera === 'close_up_eyes' && beat?.cameraFocus === fig.who ? 1.0 : rawTargetOpacity;
     const finalOpacity = figOpacity * (1.0 + (targetOpacity - 1.0) * focusDimT);
+    const flinchBlink = hasTargetFlinch && localFrame >= 10 && localFrame <= 18;
 
     return {
       fig: effectivePose === fig.pose ? fig : { ...fig, pose: effectivePose },
@@ -1195,7 +1269,7 @@ export function computeStageFrame(
       slideOffset: smoothSlide,
       opacity: finalOpacity,
       isTalking,
-      eyesClosed: Boolean(geo.eyesClosed),
+      eyesClosed: beat?.noBlink ? false : Boolean(geo.eyesClosed) || flinchBlink,
       leftHand,
       rightHand,
       geo,
@@ -1203,6 +1277,63 @@ export function computeStageFrame(
       gender,
     };
   });
+
+  // Compute 2-3 muted cool slate-gray bystander stick figures when beat specifies bystanderGroup
+  const bystanders: ComputedBystander[] = [];
+  if (beat?.bystanderGroup && camera !== 'close_up_eyes' && camera !== 'overhead') {
+    const bgSpec = beat.bystanderGroup;
+    const count = Math.min(3, Math.max(2, bgSpec.count || 3));
+    const slots = count === 2 ? [0.43, 0.54] : [0.40, 0.49, 0.58];
+    const depthScales = count === 2 ? [0.86, 0.81] : [0.86, 0.80, 0.84];
+    const baseBystanderScale = isVertical ? 1.60 : 1.30;
+    const bystanderFloorY = isVertical ? 1296 : 815;
+    for (let bi = 0; bi < count; bi++) {
+      const baseBx = width * slots[bi];
+      const by = bystanderFloorY - (bi === 1 ? (isVertical ? 14 : 10) : 0);
+      let bx = baseBx;
+      let bOpacity = 0.88;
+      let bPose: ComputedBystander['pose'] = bgSpec.state;
+      let bFacing: 1 | -1 = -1;
+      let bEmotion: BeatEmotion = bgSpec.state === 'listen' ? 'curious' : 'tense';
+      let poseKey: 'listen' | 'turn_away' | 'walk_away' = 'listen';
+      let sampleF = 18;
+      if (bgSpec.state === 'turn_away') {
+        const turnT = easeOutCubic(Math.min(1, localFrame / 20));
+        bx = baseBx - turnT * (isVertical ? 22 + bi * 5 : 26 + bi * 5);
+        bPose = 'turn_away';
+        poseKey = 'turn_away';
+        bEmotion = 'tense';
+      } else if (bgSpec.state === 'glance_target') {
+        const glanceT = easeOutCubic(Math.min(1, localFrame / 16));
+        bx = baseBx + glanceT * (isVertical ? 14 + bi * 4 : 16 + bi * 4);
+        bFacing = 1;
+        bPose = 'glance_target';
+        poseKey = 'listen';
+        bEmotion = 'tense';
+      } else if (bgSpec.state === 'exit_frame') {
+        const exitDur = Math.max(24, Math.min(34, beatDurationFrames * 0.65));
+        const exitT = easeInOutCubic(Math.min(1, Math.max(0, localFrame - bi * 3) / exitDur));
+        bx = baseBx - exitT * (baseBx + 220);
+        bOpacity = Math.max(0, 0.88 * (1 - exitT * 1.12));
+        bPose = 'exit_frame';
+        poseKey = 'walk_away';
+        sampleF = localFrame;
+      }
+      if (bOpacity > 0.01) {
+        bystanders.push({
+          x: bx,
+          y: by,
+          scale: baseBystanderScale * depthScales[bi],
+          facing: bFacing,
+          opacity: bOpacity,
+          color: '#828998',
+          pose: bPose,
+          emotion: bEmotion,
+          geo: getPoseGeometry(poseKey, sampleF, 1.0),
+        });
+      }
+    }
+  }
 
   // Camera focal point: smoothly pan toward active speaker while strictly clamping
   // so heads, active objects, and bottom captions are NEVER cut off!
@@ -1504,7 +1635,7 @@ export function computeStageFrame(
   let prop: ComputedProp | null = null;
   const cleanProp = sanitizeProp(beat?.prop);
   if (cleanProp !== 'none' && !(scenicProp?.kind === 'phone_glow' && cleanProp === 'phone') && figures.length > 0) {
-    const pop = titleOvershootScale(isFirstBeat ? localFrame : Math.max(0, localFrame - 2), isFirstBeat);
+    const pop = titleOvershootScale(isFirstBeat ? localFrame : Math.max(0, localFrame - 2), isFirstBeat, false);
     const floatY = Math.sin(localFrame * 0.12) * 5;
     let px = width * 0.5;
     let py = isVertical ? 655 : (figures.length >= 2 ? 328 : 370);
@@ -1667,6 +1798,10 @@ export function computeStageFrame(
   const topicArcs: ComputedTopicArc[] = [];
   if (
     figures.length === 2 &&
+    bystanders.length === 0 &&
+    !beat?.warningAccent &&
+    !beat?.directToCamera &&
+    !beat?.onScreenText &&
     camera !== 'close_up_eyes' &&
     camera !== 'overhead' &&
     bubbles.length === 0 &&
@@ -1675,14 +1810,11 @@ export function computeStageFrame(
     !isKissPair &&
     !isPunchPair &&
     !hasDoorSlam &&
-    !hasOpenDoor
+    !hasOpenDoor &&
+    prop?.kind &&
+    prop.kind !== 'none'
   ) {
-    const primaryKind: BeatProp =
-      prop?.kind && prop.kind !== 'none'
-        ? prop.kind
-        : prevBeatForCam?.prop && prevBeatForCam.prop !== 'none'
-          ? sanitizeProp(prevBeatForCam.prop)
-          : 'lightbulb';
+    const primaryKind: BeatProp = prop.kind;
     if (primaryKind !== 'none' && primaryKind !== 'like' && primaryKind !== 'subscribe') {
       const speakerFp =
         (beat?.arrow
@@ -1755,7 +1887,11 @@ export function computeStageFrame(
     figures.length === 2 &&
     camera !== 'close_up_eyes' &&
     camera !== 'overhead' &&
-    bubbles.length > 0
+    bubbles.length > 0 &&
+    !beat?.warningAccent &&
+    !beat?.directToCamera &&
+    !beat?.onScreenText &&
+    bystanders.length === 0
   ) {
     const srcBubble = bubbles[0];
     const speakerFp = figures.find((f) => f.fig.who === srcBubble.who) ?? figures[0];
@@ -1818,6 +1954,11 @@ export function computeStageFrame(
     roomSetting,
     scenicProp,
     figures,
+    bystanders,
+    warningAccent: Boolean(beat?.warningAccent),
+    noBlink: Boolean(beat?.noBlink),
+    directToCamera: Boolean(beat?.directToCamera),
+    onScreenText: beat?.onScreenText?.trim() ? beat.onScreenText.trim() : null,
     arrow,
     prop: bubbles.length > 0 || camera === 'close_up_eyes' ? null : prop,
     bubble,
