@@ -1759,6 +1759,40 @@ def _get_gemini_api_key() -> str:
     return ""
 
 
+KOKORO_VOICE = os.environ.get("KOKORO_VOICE") or "am_onyx"
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+KOKORO_DIR = Path(os.environ.get("KOKORO_DIR") or Path.home() / ".cache" / "kokoro")
+_kokoro_model = None
+_kokoro_lock = threading.Lock()
+
+
+def _kokoro_file(name: str) -> str:
+    dest = KOKORO_DIR / name
+    if not dest.exists():
+        KOKORO_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(".part")
+        with requests.get(KOKORO_URL + name, stream=True, timeout=120) as r:
+            r.raise_for_status()
+            with open(tmp, "wb") as fh:
+                for chunk in r.iter_content(1 << 20):
+                    fh.write(chunk)
+        tmp.replace(dest)
+    return str(dest)
+
+
+def _kokoro_synth(text: str, speed: float, out_mp3: Path) -> None:
+    global _kokoro_model
+    with _kokoro_lock:
+        if _kokoro_model is None:
+            from kokoro_onnx import Kokoro
+            _kokoro_model = Kokoro(_kokoro_file("kokoro-v1.0.onnx"), _kokoro_file("voices-v1.0.bin"))
+        samples, sample_rate = _kokoro_model.create(text, voice=KOKORO_VOICE, speed=speed, lang="en-us")
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0", str(out_mp3)],
+        input=samples.astype("float32").tobytes(), check=True,
+    )
+
+
 async def _tts_to_mp3(
     text: str,
     voice: str,
@@ -1767,77 +1801,18 @@ async def _tts_to_mp3(
     pitch: str = "+0Hz",
     volume: str = "+0%",
 ) -> List[Dict[str, Any]]:
-    """Genereert MP3 via Google Gemini 3.8 Flash TTS met professionele stemidentiteit en validatie."""
+    """Genereert MP3 lokaal met Kokoro-82M (Engels, geen API-sleutel). voice/pitch/volume worden genegeerd."""
     clean_text = str(text or "").strip()
     if not clean_text:
-        raise RuntimeError("Lege tekst ontvangen voor Gemini TTS.")
-    
-    api_key = _get_gemini_api_key()
-    if not api_key:
-        raise RuntimeError(
-            "GEMINI_API_KEY ontbreekt op de server voor Gemini TTS. "
-            "Stel GEMINI_API_KEY in bij GitHub Secrets (Settings > Secrets and variables > Actions), "
-            "in je .env bestand of in Colab Secrets."
-        )
-
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TTS_MODEL}:generateContent?key={api_key}"
-    prompt = f"Voice style and direction: {GEMINI_TTS_STYLE}\n\nNarration text verbatim: {clean_text}"
-
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt}
-                ]
-            }
-        ],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"]
-        }
-    }
-    if GEMINI_TTS_VOICE_ID:
-        payload["generationConfig"]["speechConfig"] = {
-            "voiceConfig": {
-                "prebuiltVoiceConfig": {
-                    "voiceName": GEMINI_TTS_VOICE_ID
-                }
-            }
-        }
-
-    headers = {"Content-Type": "application/json"}
-    
-    def _post_sync():
-        return requests.post(url, headers=headers, json=payload, timeout=60)
-
-    loop = asyncio.get_running_loop()
-    resp = await loop.run_in_executor(None, _post_sync)
-    
-    if resp.status_code != 200:
-        raise RuntimeError(f"Gemini TTS API error (HTTP {resp.status_code}): {resp.text[:300]}")
-
-    data = resp.json()
-    candidates = data.get("candidates", [])
-    if not candidates:
-        raise RuntimeError("Gemini TTS leverde geen candidates op.")
-
-    parts = candidates[0].get("content", {}).get("parts", [])
-    audio_b64 = None
-    for part in parts:
-        inline = part.get("inlineData") or part.get("inline_data")
-        if inline and inline.get("data"):
-            audio_b64 = inline.get("data")
-            break
-
-    if not audio_b64:
-        raise RuntimeError("Gemini TTS leverde geen audio inline data op.")
-
-    audio_bytes = base64.b64decode(audio_b64)
-    if not audio_bytes or len(audio_bytes) < 100:
-        raise RuntimeError("Gemini TTS leverde lege of ongeldige audio bytes op.")
-
-    if out_mp3.exists():
-        out_mp3.unlink()
-    out_mp3.write_bytes(audio_bytes)
+        raise RuntimeError("Lege tekst ontvangen voor TTS.")
+    if str(voice).startswith("nl-"):
+        raise RuntimeError("Kokoro ondersteunt geen Nederlands.")
+    try:
+        speed = 1.0 + float(str(rate).replace("%", "")) / 100.0
+    except ValueError:
+        speed = 1.0
+    speed = min(2.0, max(0.5, speed))
+    await asyncio.get_running_loop().run_in_executor(None, _kokoro_synth, clean_text, speed, out_mp3)
     return []
 
 
