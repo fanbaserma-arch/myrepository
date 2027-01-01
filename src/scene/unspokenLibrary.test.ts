@@ -11,11 +11,21 @@ import {
 } from './unspokenLibrary';
 import { sanitizeBeats } from './timeline';
 
+function resolveSceneAssetPath(entryId: string, url: string): string | null {
+  const pubPath = path.resolve(process.cwd(), 'public', url.replace(/^\/+/, ''));
+  if (fs.existsSync(pubPath)) return pubPath;
+  const imgDir = path.resolve(process.cwd(), 'src', 'assets', 'images');
+  if (!fs.existsSync(imgDir)) return null;
+  const prefix = `unspoken_${entryId}_`;
+  const match = fs.readdirSync(imgDir).find((f) => f.startsWith(prefix) && f.endsWith('.jpg'));
+  return match ? path.join(imgDir, match) : null;
+}
+
 test('All 15 illustrated Unspoken Standard 9:16 assets exist on disk and are valid non-empty JPEGs', () => {
   assert.equal(UNSPOKEN_SCENE_LIBRARY.length, 15);
   for (const entry of UNSPOKEN_SCENE_LIBRARY) {
-    const absPath = path.resolve(process.cwd(), 'public', entry.url.replace(/^\/+/, ''));
-    assert.ok(fs.existsSync(absPath), `Missing asset: ${absPath}`);
+    const absPath = resolveSceneAssetPath(entry.id, entry.url);
+    assert.ok(absPath && fs.existsSync(absPath), `Missing asset for ${entry.id} (${entry.url})`);
     const stats = fs.statSync(absPath);
     assert.ok(stats.size > 100_000, `Asset ${entry.filename} unexpectedly small (${stats.size} bytes)`);
     const header = fs.readFileSync(absPath).subarray(0, 3);

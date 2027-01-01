@@ -12,7 +12,6 @@ import type { Beat, ContrastTone, RoomSetting } from '../src/scene/types.ts';
 
 export const UNSPOKEN_GEMINI_MODEL = 'gemini-helium';
 
-const ALLOWED_SCENE_IDS = UNSPOKEN_SCENE_LIBRARY.map((s) => s.id);
 const SCENE_ID_TO_ROOM: Record<string, RoomSetting> = {
   couch_happy: 'living_room_couch',
   couch_tense: 'living_room_couch',
@@ -274,11 +273,10 @@ export async function generateUnspokenVideoWithGemini(params: {
     let sceneId: string | undefined;
     if (style.visualMode !== 'motion_graphics') {
       const candidate = typeof rb.sceneImageId === 'string' ? rb.sceneImageId.trim() : '';
-      sceneId =
-        UNSPOKEN_SCENE_MAP[candidate] && candidate !== prevSceneId
-          ? candidate
-          : ALLOWED_SCENE_IDS.find((id) => id !== prevSceneId) ?? ALLOWED_SCENE_IDS[idx % ALLOWED_SCENE_IDS.length];
-      prevSceneId = sceneId;
+      if (UNSPOKEN_SCENE_MAP[candidate] && candidate !== prevSceneId) {
+        sceneId = candidate;
+        prevSceneId = candidate;
+      }
     }
 
     const rawHeadline = String(rb.headline ?? '').toUpperCase().replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ');
@@ -306,7 +304,6 @@ export async function generateUnspokenVideoWithGemini(params: {
       lighting: 'default',
       roomSetting: sceneId ? (SCENE_ID_TO_ROOM[sceneId] ?? 'living_room_couch') : 'living_room_couch',
       contrastTone,
-      ...(sceneId ? { sceneImageId: sceneId } : {}),
       stylePalette: style.palette,
       manualOverride: true,
     };

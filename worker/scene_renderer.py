@@ -20,6 +20,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from noir_backgrounds import (
     AMBER_GOLD_RGB,
     NOIR_ROOM_IDS,
+    draw_noir_accessory_motion_onto,
+    draw_noir_foreground_atmosphere_onto,
+    pick_dark_story_accessories,
     pick_noir_room_for_beat,
     render_noir_room_pil,
     should_desaturate_beat,
@@ -4522,6 +4525,12 @@ class FastStageRenderer:
         try:
             if fname and self._unspoken_asset_dir is not None:
                 local_path = self._unspoken_asset_dir / fname
+                if not local_path.is_file():
+                    sid = chosen.get("scene_id") or ""
+                    if sid:
+                        matches = sorted(self._unspoken_asset_dir.glob(f"unspoken_{sid}_*.jpg"))
+                        if matches:
+                            local_path = matches[0]
                 if local_path.is_file():
                     raw_img = Image.open(local_path).convert("RGB")
             elif url.startswith("data:image/") and "," in url:
@@ -4905,6 +4914,7 @@ class FastStageRenderer:
         use_noir_bg = room_setting not in legacy_dedicated
         is_desat_beat = False
         noir_room_id: Optional[str] = None
+        noir_accessories: Tuple[str, ...] = ()
         fx_plan: Optional[Dict[str, Any]] = None
         fx_state: Dict[str, float] = {
             "blackout_alpha": 0.0,
@@ -4929,6 +4939,13 @@ class FastStageRenderer:
                     beat_index=beat_idx,
                     total_beats=len(self.items),
                 )
+            )
+            noir_accessories = pick_dark_story_accessories(
+                noir_room_id,
+                say=str(beat.get("say") or ""),
+                prop=str(beat.get("prop") or "none"),
+                scenic_action=requested_scenic,
+                poses=[sanitize_pose(f.get("pose")) for f in figs],
             )
             fx_plan = plan_beat_cinematic_fx(
                 say=str(beat.get("say") or ""),
@@ -4993,8 +5010,11 @@ class FastStageRenderer:
                 )
                 motion_card = beat.get("motionCard")
                 is_full_card = isinstance(motion_card, dict) and motion_card.get("variant") == "full_card"
+                raw_scene_id = str(beat.get("sceneImageId") or "").strip()
+                raw_scene_url = str(beat.get("sceneImageUrl") or "").strip()
+                has_explicit_scene_image = (len(raw_scene_id) > 0 and raw_scene_id != "auto") or len(raw_scene_url) > 0
                 beat_progress = max(0.0, min(1.0, float(local_frame) / float(max(1, beat_dur_frames - 1)))) if beat_dur_frames > 1 else 0.0
-                ill_pil = None if is_full_card else self._load_illustrated_cover_pil(chosen_scene)
+                ill_pil = self._load_illustrated_cover_pil(chosen_scene) if (not is_full_card and has_explicit_scene_image) else None
                 if is_full_card or ill_pil is not None:
                     if is_full_card and isinstance(motion_card, dict):
                         card_pil = render_motion_card_pil(
@@ -5065,7 +5085,12 @@ class FastStageRenderer:
                         out_f *= max(0.0, 1.0 - min(1.0, blackout_a))
                     return np.clip(out_f, 0, 255).astype(np.uint8).tobytes()
             warm_rgb = DEVIL_PURPLE_RGB if is_devil_scene else AMBER_GOLD_RGB
-            cache_key = (noir_room_id, warm_rgb, is_desat_beat and fx_plan.get("transition") != "desat_drain")
+            cache_key = (
+                noir_room_id,
+                warm_rgb,
+                is_desat_beat and fx_plan.get("transition") != "desat_drain",
+                noir_accessories,
+            )
             cached_bg = self._noir_bg_cache.get(cache_key)
             if cached_bg is None:
                 if len(self._noir_bg_cache) > 16:
@@ -5077,10 +5102,24 @@ class FastStageRenderer:
                     self.floor_y,
                     warm_rgb=warm_rgb,
                     desaturated=(is_desat_beat and fx_plan.get("transition") != "desat_drain"),
+                    accessories=noir_accessories,
                 ).convert("RGB")
                 cached_bg = np.asarray(pil_bg, dtype=np.uint8).copy()
                 self._noir_bg_cache[cache_key] = cached_bg
             frame_u8 = cached_bg.copy()
+            if camera != "overhead":
+                draw_noir_accessory_motion_onto(
+                    frame_u8,
+                    noir_room_id,
+                    self.width,
+                    self.height,
+                    self.floor_y,
+                    local_frame,
+                    is_desat_beat and fx_plan.get("transition") != "desat_drain",
+                    is_devil_scene,
+                    noir_accessories,
+                    warm_rgb=warm_rgb,
+                )
         else:
             frame_u8 = self.bg_u8.copy()
             self._draw_room_setting_onto(frame_u8, room_setting, contrast_tone, accent_rgb=accent_rgb)
@@ -5420,6 +5459,21 @@ class FastStageRenderer:
                 pil_f.resize((self.width, self.height), Image.Resampling.BICUBIC, box=(cx0, cy0, cx0 + cw, cy0 + ch)),
                 dtype=np.uint8,
             ).copy()
+
+        # Layer 3 foreground depth (candle flicker, clock pendulum, teacup steam, dust motes)
+        if use_noir_bg and noir_room_id and camera != "overhead":
+            draw_noir_foreground_atmosphere_onto(
+                frame_u8,
+                noir_room_id,
+                self.width,
+                self.height,
+                self.floor_y,
+                local_frame,
+                is_desat_beat and fx_plan.get("transition") != "desat_drain",
+                is_devil_scene,
+                noir_accessories,
+                warm_rgb=DEVIL_PURPLE_RGB if is_devil_scene else AMBER_GOLD_RGB,
+            )
 
         # Draw headline in screen-space so dramatic zooms never clip it
         if not silent_mode:

@@ -2494,7 +2494,86 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertIsNotNone(m_peak, f"Could not parse max_volume from {vol_proc.stderr}")
             self.assertLessEqual(float(m_peak.group(1)), -1.0, f"Expected audio peak <= -1.0 dB, got {m_peak.group(1)} dB")
 
+    def test_dark_cinematic_accessories_parity_and_lighting(self):
+        import importlib.util
+        import noir_backgrounds
+
+        self.assertEqual(len(noir_backgrounds.DARK_ACCESSORY_IDS), 8)
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "living_room_couch", say="Every manipulation is just strategy for control"
+            ),
+            ("chess_pieces",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "bedroom_night", say="Wait three seconds and pause in silence"
+            ),
+            ("grandfather_clock",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "bedroom_night", say="Drop the mask and confront your own ego"
+            ),
+            ("oak_mirror",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "dining_room", say="Read the quiet truth and study the lesson"
+            ),
+            ("candle_books",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "dining_room", say="No document or written promise excuses crossed boundaries"
+            ),
+            ("antique_desk",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "courtyard_gate", say="Watch them walk out the door and leave"
+            ),
+            ("shadow_doorway",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "street_cafe", say="Share warm coffee with a friend who stayed beside you"
+            ),
+            ("teacup_table",),
+        )
+        self.assertEqual(
+            noir_backgrounds.pick_dark_story_accessories(
+                "living_room_couch", say="Scrolling the phone alone under the moon", poses=["scroll_phone"]
+            ),
+            ("night_window",),
+        )
+
+        capped = noir_backgrounds.pick_dark_story_accessories(
+            "bedroom_night",
+            say="Strategy and control, wait for the clock, look in the mirror, read the book, sign the contract",
+        )
+        self.assertEqual(len(capped), 2)
+
+        for room in noir_backgrounds.NOIR_ROOM_IDS:
+            fb = noir_backgrounds.pick_dark_story_accessories(room, say="abstract neutral line")
+            self.assertEqual(len(fb), 1)
+            self.assertIn(fb[0], noir_backgrounds.DARK_ACCESSORY_IDS)
+
+        if importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None:
+            import numpy as np
+
+            room_img = noir_backgrounds.render_noir_room_pil(
+                "dining_room", 1080, 1920, 1460.0, accessories=("antique_desk", "candle_books")
+            ).convert("RGB")
+            arr = np.asarray(room_img, dtype=np.uint8)
+            dark_fraction = float((arr.max(axis=2) < 28).mean())
+            self.assertGreater(dark_fraction, 0.70, f"Scene should remain predominantly black/dark, got {dark_fraction:.2f}")
+            # Confirm warm golden highlights exist around accessory pools
+            amber_pixels = int(((arr[..., 0] > 140) & (arr[..., 1] > 80) & (arr[..., 0] > arr[..., 2] + 40)).sum())
+            self.assertGreater(amber_pixels, 200)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 

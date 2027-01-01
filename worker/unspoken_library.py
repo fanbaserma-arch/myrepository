@@ -62,12 +62,14 @@ _STREET_PEACE_RE = re.compile(r"\b(calm|peace|self-?respect|boundary|boundaries|
 
 
 def find_unspoken_asset_dir() -> Optional[Path]:
-    """Locate public/assets/unspoken relative to worker/ or cwd."""
+    """Locate public/assets/unspoken or src/assets/images relative to worker/ or cwd."""
     here = Path(__file__).resolve().parent
     candidates = [
         here.parent / "public" / "assets" / "unspoken",
         here / "assets" / "unspoken",
         Path.cwd() / "public" / "assets" / "unspoken",
+        here.parent / "src" / "assets" / "images",
+        Path.cwd() / "src" / "assets" / "images",
     ]
     for c in candidates:
         if c.is_dir():

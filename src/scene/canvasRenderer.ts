@@ -16,8 +16,12 @@ import { evaluateSectionCardAnim, SectionCard, wrapSectionCardTitle } from './se
 import { findBeatAtFrame, SceneTimeline } from './timeline';
 import {
   AMBER_GOLD,
+  DarkAccessoryId,
+  drawNoirAccessoryMotion,
   drawNoirBackgroundCached,
+  drawNoirForegroundAtmosphere,
   getNoirRoomMeta,
+  pickDarkStoryAccessories,
   pickNoirRoomForBeat,
   shouldDesaturateBeat,
 } from './noirBackgrounds';
@@ -4440,6 +4444,17 @@ export function renderStageToCanvas(
     ? (fxPlan?.transition === 'desat_drain' ? fxState.desatProgress : 1)
     : 0;
   const noirMeta = activeNoirRoom ? getNoirRoomMeta(activeNoirRoom, width, height, floorY, isDevilScene ? DEVIL_PURPLE : AMBER_GOLD) : null;
+  const activeNoirAccessories: DarkAccessoryId[] = activeNoirRoom
+    ? pickDarkStoryAccessories({
+        roomId: activeNoirRoom,
+        say: activeBeat?.say || '',
+        prop: activeBeat?.prop,
+        scenicAction: activeBeat?.scenicAction,
+        poses: data.figures.map((f) => f.fig.pose),
+        contrastTone: data.contrastTone,
+        beatIndex: data.beatIndex,
+      })
+    : [];
   const kb = activeNoirRoom && fxPlan
     ? computeKenBurnsTransform(fxPlan.kenBurns, beatProgress01, width, height)
     : { zoom: 1, panX: 0, panY: 0 };
@@ -4637,6 +4652,19 @@ export function renderStageToCanvas(
       isDevilScene,
       activeDesatAmount > 0.5,
       isDevilScene ? DEVIL_PURPLE : AMBER_GOLD,
+      activeNoirAccessories,
+    );
+    drawNoirAccessoryMotion(
+      ctx,
+      activeNoirRoom,
+      width,
+      height,
+      floorY,
+      data.localFrame,
+      activeDesatAmount > 0.5,
+      isDevilScene,
+      activeNoirAccessories,
+      isDevilScene ? DEVIL_PURPLE : AMBER_GOLD,
     );
     ctx.restore();
   }
@@ -4696,12 +4724,12 @@ export function renderStageToCanvas(
     const figureColor = fp.isMain ? stageAccent : '#FFFFFF';
     // Grounded contact shadow & directional warm amber rim glow tying our stickman into the noir environment
     if (useNoirBackdrop && data.camera !== 'overhead') {
-      const shRx = 74 * fp.scale;
-      const shRy = 14 * fp.scale;
+      const shRx = 62 * fp.scale;
+      const shRy = 11 * fp.scale;
       ctx.save();
-      const shadowG = ctx.createRadialGradient(drawX, fp.y + 4, 4, drawX, fp.y + 4, shRx);
-      shadowG.addColorStop(0, 'rgba(0,0,0,0.78)');
-      shadowG.addColorStop(0.6, 'rgba(0,0,0,0.34)');
+      const shadowG = ctx.createRadialGradient(drawX, fp.y + 4, 2, drawX, fp.y + 4, shRx);
+      shadowG.addColorStop(0, 'rgba(0,0,0,0.48)');
+      shadowG.addColorStop(0.55, 'rgba(0,0,0,0.16)');
       shadowG.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = shadowG;
       ctx.beginPath();
@@ -5101,6 +5129,21 @@ export function renderStageToCanvas(
   }
 
   ctx.restore();
+
+  if (activeNoirRoom && data.camera !== 'overhead') {
+    drawNoirForegroundAtmosphere(
+      ctx,
+      activeNoirRoom,
+      width,
+      height,
+      floorY,
+      data.localFrame,
+      activeDesatAmount > 0.5,
+      isDevilScene,
+      activeNoirAccessories,
+      isDevilScene ? DEVIL_PURPLE : AMBER_GOLD,
+    );
+  }
 
   if (!opts?.silentMode && data.titleLines.length > 0) {
     if (useNoirBackdrop) {

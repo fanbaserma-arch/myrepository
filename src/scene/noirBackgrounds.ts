@@ -19,6 +19,27 @@ export const NOIR_ROOM_IDS: readonly NoirRoomId[] = [
   'street_cafe',
 ] as const;
 
+export type DarkAccessoryId =
+  | 'antique_desk'
+  | 'grandfather_clock'
+  | 'candle_books'
+  | 'oak_mirror'
+  | 'chess_pieces'
+  | 'shadow_doorway'
+  | 'teacup_table'
+  | 'night_window';
+
+export const DARK_ACCESSORY_IDS: readonly DarkAccessoryId[] = [
+  'antique_desk',
+  'grandfather_clock',
+  'candle_books',
+  'oak_mirror',
+  'chess_pieces',
+  'shadow_doorway',
+  'teacup_table',
+  'night_window',
+] as const;
+
 export const AMBER_CORE = '#FFF2B2';
 export const AMBER_GOLD = '#FFB53D';
 export const AMBER_WARM = '#F09A24';
@@ -48,6 +69,16 @@ const STREET_CAFE_RE = /\b(coffee|cup|stay|stayed|still\s+there|beside\s+you|sup
 
 export const DESATURATE_TURN_RE = /\b(losing|lose\s+the\s+people|walked\s+away|left\s+behind|no\s+one\s+left|end\s+up\s+alone|stop\s+noticing|forget\s+who\s+stayed|verliezen|kwijtraken|helemaal\s+alleen|niemand\s+over)\b/i;
 
+// Purposeful story-relevant accessory matchers (zero random decoration)
+const ACC_CHESS_RE = /\b(chess|strategy|control|manipulat(?:e|ion|ing)|upper\s+hand|power|mind\s*games?|outsmart|leverage|dominate|win\s+any|trap|schaken|strategie|controle|manipulatie|macht|spel)\b/i;
+const ACC_CLOCK_RE = /\b(clock|time|wait(?:ing)?|seconds?|pause|midnight|hour|patience|late|wasted|delay|timer|three\s+seconds|klok|tijd|wacht(?:en)?|seconden?|pauze|geduld|laat)\b/i;
+const ACC_MIRROR_RE = /\b(mirror|reflect(?:ion)?|ego|mask|self-?respect|image|pretend|insecurity|insecurities|who\s+you\s+are|authentic|appearance|spiegel|zelfrespect|masker|imago|onzeker)\b/i;
+const ACC_CANDLE_BOOKS_RE = /\b(book|truth|wisdom|lesson|study|memory|memories|quiet|overthink|journal|candle|read(?:ing)?|principle|boek|waarheid|wijsheid|les|stilte|piekeren|kaars|herinnering)\b/i;
+const ACC_DESK_RE = /\b(desk|document|contract|promise|explain|excuse|letter|note|rules?|boundar(?:y|ies)|agreement|write|writing|work|office|bureau|document|belofte|uitleggen|smoes|grens|afspraak|schrijven)\b/i;
+const ACC_DOOR_RE = /\b(door|gate|leave|leaving|walk\s+away|walk\s+out|enter|welcome|goodbye|exit|shut|boundary|deur|poort|weggaan|vertrekken|binnenkomen|afscheid|buitenzetten)\b/i;
+const ACC_TEACUP_RE = /\b(coffee|tea|cup|friend|listen(?:ing)?|beside\s+you|support|stay(?:ed)?|warmth|conversation|koffie|thee|kopje|vriend|luisteren|steun|blijven|gesprek)\b/i;
+const ACC_WINDOW_RE = /\b(window|moon|night|alone|sleep|bed|scroll(?:ing)?|phone|unfollow|couch|raam|maan|nacht|alleen|slapen|telefoon|bank)\b/i;
+
 const NOIR_DEFAULT_CYCLE: readonly NoirRoomId[] = [
   'living_room_couch',
   'bedroom_night',
@@ -66,6 +97,16 @@ export interface PickNoirRoomInput {
   beatIndex?: number;
   prevRoom?: NoirRoomId | null;
   totalBeats?: number;
+}
+
+export interface PickDarkAccessoriesInput {
+  roomId: NoirRoomId;
+  say?: string;
+  prop?: string;
+  scenicAction?: string;
+  poses?: string[];
+  contrastTone?: ContrastTone | string;
+  beatIndex?: number;
 }
 
 /**
@@ -174,6 +215,77 @@ export function pickNoirRoomForBeat(input: PickNoirRoomInput): NoirRoomId {
   return chosen;
 }
 
+const ROOM_DEFAULT_ACCESSORY: Record<NoirRoomId, DarkAccessoryId> = {
+  living_room_couch: 'night_window',
+  bedroom_night: 'candle_books',
+  courtyard_gate: 'shadow_doorway',
+  dining_room: 'candle_books',
+  cafe_patio: 'teacup_table',
+  night_alley: 'grandfather_clock',
+  street_cafe: 'teacup_table',
+};
+
+/**
+ * Selects 1–2 purposeful, narrative-relevant accessories so every object in the dark
+ * environment serves the specific story rather than acting as random decoration.
+ */
+export function pickDarkStoryAccessories(input: PickDarkAccessoriesInput): DarkAccessoryId[] {
+  const say = String(input.say || '');
+  const prop = String(input.prop || 'none');
+  const scenic = String(input.scenicAction || 'none');
+  const poses = input.poses || [];
+
+  const picked: DarkAccessoryId[] = [];
+  const add = (id: DarkAccessoryId) => {
+    if (!picked.includes(id) && picked.length < 2) {
+      picked.push(id);
+    }
+  };
+
+  if (ACC_CHESS_RE.test(say) || poses.includes('pull_strings') || scenic === 'puppet_strings' || prop === 'crown') {
+    add('chess_pieces');
+  }
+  if (
+    ACC_CLOCK_RE.test(say) ||
+    scenic === 'clock_giant' ||
+    prop === 'clock' ||
+    prop === 'hourglass' ||
+    poses.includes('check_watch')
+  ) {
+    add('grandfather_clock');
+  }
+  if (ACC_MIRROR_RE.test(say) || poses.includes('wear_mask') || prop === 'mask') {
+    add('oak_mirror');
+  }
+  if (ACC_CANDLE_BOOKS_RE.test(say) || prop === 'brain' || prop === 'lightbulb' || poses.includes('sit_think')) {
+    add('candle_books');
+  }
+  if (ACC_DESK_RE.test(say) || prop === 'key' || prop === 'shield') {
+    add('antique_desk');
+  }
+  if (
+    ACC_DOOR_RE.test(say) ||
+    poses.includes('door_slam') ||
+    poses.includes('open_door') ||
+    poses.includes('walk_away') ||
+    prop === 'door'
+  ) {
+    add('shadow_doorway');
+  }
+  if (ACC_TEACUP_RE.test(say) || scenic === 'table_group' || poses.includes('hug')) {
+    add('teacup_table');
+  }
+  if (ACC_WINDOW_RE.test(say) || prop === 'moon' || scenic === 'phone_glow' || poses.includes('scroll_phone')) {
+    add('night_window');
+  }
+
+  if (picked.length === 0) {
+    add(ROOM_DEFAULT_ACCESSORY[input.roomId]);
+  }
+
+  return picked;
+}
+
 export function shouldDesaturateBeat(
   say: string,
   contrastTone?: ContrastTone | string,
@@ -198,8 +310,8 @@ function isWarmColorAllowed(lighting: SceneLighting | string | undefined, isDevi
 }
 
 /**
- * Returns light source anchors for a given room so characters can receive grounded
- * contact shadows and subtle directional rim lighting matching the practical lamps.
+ * Returns selective light source anchors for grounded contact shadows & warm golden rim highlights
+ * matching the dark cinematic environment.
  */
 export function getNoirRoomMeta(
   roomId: NoirRoomId,
@@ -215,7 +327,7 @@ export function getNoirRoomMeta(
         id: roomId,
         dominantSide: 'left',
         lightAnchors: [
-          { x: width * 0.14, y: floorY - (isVert ? 460 : 340), radius: width * 0.22, intensity: 0.42, color: accentHex },
+          { x: width * 0.16, y: floorY - (isVert ? 380 : 280), radius: width * 0.19, intensity: 0.32, color: accentHex },
         ],
       };
     case 'bedroom_night':
@@ -223,8 +335,8 @@ export function getNoirRoomMeta(
         id: roomId,
         dominantSide: 'left',
         lightAnchors: [
-          { x: width * 0.10, y: floorY - (isVert ? 310 : 240), radius: width * 0.20, intensity: 0.40, color: accentHex },
-          { x: width * 0.78, y: floorY - (isVert ? 660 : 440), radius: width * 0.16, intensity: 0.22, color: accentHex },
+          { x: width * 0.15, y: floorY - (isVert ? 270 : 210), radius: width * 0.18, intensity: 0.30, color: accentHex },
+          { x: width * 0.84, y: floorY - (isVert ? 540 : 370), radius: width * 0.15, intensity: 0.18, color: accentHex },
         ],
       };
     case 'courtyard_gate':
@@ -232,8 +344,8 @@ export function getNoirRoomMeta(
         id: roomId,
         dominantSide: 'left',
         lightAnchors: [
-          { x: width * 0.18, y: floorY - (isVert ? 590 : 420), radius: width * 0.20, intensity: 0.38, color: accentHex },
-          { x: width * 0.50, y: floorY - (isVert ? 470 : 310), radius: width * 0.16, intensity: 0.30, color: accentHex },
+          { x: width * 0.18, y: floorY - (isVert ? 420 : 300), radius: width * 0.20, intensity: 0.30, color: accentHex },
+          { x: width * 0.50, y: floorY - (isVert ? 320 : 220), radius: width * 0.15, intensity: 0.20, color: accentHex },
         ],
       };
     case 'dining_room':
@@ -241,17 +353,16 @@ export function getNoirRoomMeta(
         id: roomId,
         dominantSide: 'right',
         lightAnchors: [
-          { x: width * 0.68, y: floorY - (isVert ? 640 : 430), radius: width * 0.22, intensity: 0.42, color: accentHex },
-          { x: width * 0.08, y: floorY - (isVert ? 420 : 280), radius: width * 0.16, intensity: 0.22, color: accentHex },
+          { x: width * 0.82, y: floorY - (isVert ? 380 : 270), radius: width * 0.19, intensity: 0.30, color: accentHex },
         ],
       };
     case 'cafe_patio':
       return {
         id: roomId,
-        dominantSide: 'center',
+        dominantSide: 'right',
         lightAnchors: [
-          { x: width * 0.50, y: floorY - (isVert ? 640 : 440), radius: width * 0.24, intensity: 0.34, color: accentHex },
-          { x: width * 0.12, y: floorY - (isVert ? 450 : 300), radius: width * 0.18, intensity: 0.34, color: accentHex },
+          { x: width * 0.83, y: floorY - (isVert ? 300 : 220), radius: width * 0.18, intensity: 0.28, color: accentHex },
+          { x: width * 0.18, y: floorY - (isVert ? 460 : 310), radius: width * 0.15, intensity: 0.18, color: accentHex },
         ],
       };
     case 'night_alley':
@@ -259,17 +370,15 @@ export function getNoirRoomMeta(
         id: roomId,
         dominantSide: 'right',
         lightAnchors: [
-          { x: width * 0.80, y: floorY - (isVert ? 600 : 410), radius: width * 0.22, intensity: 0.40, color: accentHex },
-          { x: width * 0.26, y: floorY - (isVert ? 430 : 290), radius: width * 0.16, intensity: 0.32, color: accentHex },
+          { x: width * 0.83, y: floorY - (isVert ? 440 : 310), radius: width * 0.19, intensity: 0.30, color: accentHex },
         ],
       };
     case 'street_cafe':
       return {
         id: roomId,
-        dominantSide: 'right',
+        dominantSide: 'left',
         lightAnchors: [
-          { x: width * 0.86, y: floorY - (isVert ? 640 : 440), radius: width * 0.22, intensity: 0.40, color: accentHex },
-          { x: width * 0.20, y: floorY - (isVert ? 450 : 300), radius: width * 0.15, intensity: 0.22, color: accentHex },
+          { x: width * 0.17, y: floorY - (isVert ? 270 : 200), radius: width * 0.18, intensity: 0.30, color: accentHex },
         ],
       };
   }
@@ -304,7 +413,7 @@ function line(
   y1: number,
   x2: number,
   y2: number,
-  stroke = 'rgba(255,255,255,0.46)',
+  stroke = 'rgba(255,255,255,0.28)',
   w = 2,
 ): void {
   ctx.strokeStyle = stroke;
@@ -325,11 +434,11 @@ function drawAmberGlow(
   desaturated: boolean,
 ): void {
   const cMid = desaturated ? '#C6C6D0' : warmColor;
-  const cOuter = desaturated ? '#54545E' : AMBER_DEEP;
+  const cOuter = desaturated ? '#4A4A54' : AMBER_DEEP;
   const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-  grad.addColorStop(0, rgba(desaturated ? '#EFEFF4' : AMBER_CORE, Math.min(1, alpha * 0.72)));
-  grad.addColorStop(0.28, rgba(cMid, alpha * 0.36));
-  grad.addColorStop(0.62, rgba(cOuter, alpha * 0.12));
+  grad.addColorStop(0, rgba(desaturated ? '#EFEFF4' : AMBER_CORE, Math.min(1, alpha * 0.68)));
+  grad.addColorStop(0.28, rgba(cMid, alpha * 0.34));
+  grad.addColorStop(0.62, rgba(cOuter, alpha * 0.11));
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.beginPath();
@@ -337,588 +446,35 @@ function drawAmberGlow(
   ctx.fill();
 }
 
-function drawBulb(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  warmColor: string,
-  desaturated: boolean,
-): void {
-  drawAmberGlow(ctx, x, y, r * 4.4, desaturated ? 0.12 : 0.28, warmColor, desaturated);
-  ctx.fillStyle = desaturated ? '#DEDEE6' : AMBER_CORE;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = desaturated ? 'rgba(255,255,255,0.65)' : rgba(warmColor, 0.72);
-  ctx.lineWidth = 1;
-  ctx.stroke();
-}
-
-function drawStringLights(
-  ctx: CanvasRenderingContext2D,
-  x1: number,
-  y1: number,
-  cx: number,
-  cy: number,
-  x2: number,
-  y2: number,
-  count: number,
-  bulbR: number,
-  warmColor: string,
-  desaturated: boolean,
-): void {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.quadraticCurveTo(cx, cy, x2, y2);
-  ctx.stroke();
-
-  for (let i = 1; i < count; i++) {
-    const t = i / count;
-    const inv = 1 - t;
-    const bx = inv * inv * x1 + 2 * inv * t * cx + t * t * x2;
-    const by = inv * inv * y1 + 2 * inv * t * cy + t * t * y2;
-    line(ctx, bx, by, bx, by + bulbR * 1.4, 'rgba(255,255,255,0.24)', 1);
-    drawBulb(ctx, bx, by + bulbR * 2.2, bulbR, warmColor, desaturated);
-  }
-  ctx.restore();
-}
-
-function drawCrescentMoon(
+function drawFloorPool(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  r: number,
-  desaturated: boolean,
-): void {
-  ctx.save();
-  drawAmberGlow(ctx, cx, cy, r * 2.8, desaturated ? 0.08 : 0.14, '#FFFFFF', true);
-  ctx.fillStyle = '#EAEAF0';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#03040A';
-  ctx.beginPath();
-  ctx.arc(cx + r * 0.42, cy - r * 0.18, r * 0.86, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawGlowingWindow(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
+  rx: number,
+  ry: number,
+  alpha: number,
   warmColor: string,
-  desaturated: boolean,
-  panesX = 2,
-  panesY = 3,
+  desat: boolean,
 ): void {
   ctx.save();
-  drawAmberGlow(ctx, x + w * 0.5, y + h * 0.5, Math.max(w, h) * 0.78, desaturated ? 0.08 : 0.22, warmColor, desaturated);
-  const grad = ctx.createLinearGradient(x, y, x, y + h);
-  if (desaturated) {
-    grad.addColorStop(0, 'rgba(130,130,140,0.65)');
-    grad.addColorStop(0.5, 'rgba(84,84,94,0.58)');
-    grad.addColorStop(1, 'rgba(48,48,56,0.55)');
-  } else {
-    grad.addColorStop(0, rgba(AMBER_CORE, 0.65));
-    grad.addColorStop(0.45, rgba(warmColor, 0.55));
-    grad.addColorStop(1, 'rgba(140,68,12,0.50)');
-  }
+  ctx.translate(cx, cy);
+  ctx.scale(1, ry / Math.max(1, rx));
+  const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  grad.addColorStop(0, rgba(desat ? '#D6D6DF' : warmColor, alpha));
+  grad.addColorStop(0.45, rgba(desat ? '#60606A' : AMBER_DEEP, alpha * 0.42));
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(x, y, w, h);
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-  ctx.lineWidth = 1.8;
-  ctx.strokeRect(x, y, w, h);
-
-  ctx.strokeStyle = '#120C06';
-  ctx.lineWidth = 1.8;
-  for (let i = 1; i < panesX; i++) {
-    const px = x + (w * i) / panesX;
-    ctx.beginPath();
-    ctx.moveTo(px, y);
-    ctx.lineTo(px, y + h);
-    ctx.stroke();
-  }
-  for (let j = 1; j < panesY; j++) {
-    const py = y + (h * j) / panesY;
-    ctx.beginPath();
-    ctx.moveTo(x, py);
-    ctx.lineTo(x + w, py);
-    ctx.stroke();
-  }
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
-function drawVintageStreetlamp(
+// ---------- Layer 1: Predominantly Black Atmospheric Background ----------
+
+function drawDarkBaseBackdrop(
   ctx: CanvasRenderingContext2D,
-  baseX: number,
-  baseY: number,
-  lampH: number,
-  dir: -1 | 1,
-  scale: number,
-  warmColor: string,
-  desaturated: boolean,
-): void {
-  ctx.save();
-  const topY = baseY - lampH;
-  const armX = baseX + dir * 48 * scale;
-  const headY = topY + 26 * scale;
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.30)';
-  ctx.lineWidth = Math.max(1.5, 3.4 * scale);
-  ctx.beginPath();
-  ctx.moveTo(baseX, baseY);
-  ctx.lineTo(baseX, topY + 30 * scale);
-  ctx.quadraticCurveTo(baseX, topY - 12 * scale, armX, topY + 6 * scale);
-  ctx.lineTo(armX, headY - 12 * scale);
-  ctx.stroke();
-
-  ctx.fillStyle = '#060608';
-  ctx.strokeStyle = 'rgba(255,255,255,0.26)';
-  ctx.lineWidth = Math.max(1.2, 1.8 * scale);
-  ctx.beginPath();
-  ctx.moveTo(baseX - 10 * scale, baseY);
-  ctx.lineTo(baseX - 5 * scale, baseY - 52 * scale);
-  ctx.lineTo(baseX + 5 * scale, baseY - 52 * scale);
-  ctx.lineTo(baseX + 10 * scale, baseY);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  drawAmberGlow(ctx, armX, headY + 12 * scale, 138 * scale, desaturated ? 0.12 : 0.36, warmColor, desaturated);
-
-  const coneGrad = ctx.createLinearGradient(armX, headY + 12 * scale, armX, baseY + 32 * scale);
-  coneGrad.addColorStop(0, desaturated ? 'rgba(210,210,220,0.06)' : rgba(warmColor, 0.09));
-  coneGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = coneGrad;
-  ctx.beginPath();
-  ctx.moveTo(armX - 16 * scale, headY + 10 * scale);
-  ctx.lineTo(armX + 16 * scale, headY + 10 * scale);
-  ctx.lineTo(armX + 130 * scale, baseY + 32 * scale);
-  ctx.lineTo(armX - 130 * scale, baseY + 32 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = desaturated ? '#D0D0DA' : AMBER_CORE;
-  ctx.strokeStyle = 'rgba(255,255,255,0.44)';
-  ctx.lineWidth = Math.max(1.2, 1.6 * scale);
-  ctx.beginPath();
-  ctx.moveTo(armX - 12 * scale, headY);
-  ctx.lineTo(armX + 12 * scale, headY);
-  ctx.lineTo(armX + 8 * scale, headY + 26 * scale);
-  ctx.lineTo(armX - 8 * scale, headY + 26 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#08080A';
-  ctx.beginPath();
-  ctx.moveTo(armX - 18 * scale, headY + 2 * scale);
-  ctx.lineTo(armX, headY - 14 * scale);
-  ctx.lineTo(armX + 18 * scale, headY + 2 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawWallLantern(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  scale: number,
-  warmColor: string,
-  desaturated: boolean,
-): void {
-  drawAmberGlow(ctx, x, y + 8 * scale, 108 * scale, desaturated ? 0.12 : 0.32, warmColor, desaturated);
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-  ctx.lineWidth = Math.max(1.2, 1.8 * scale);
-  ctx.fillStyle = desaturated ? '#D0D0DA' : AMBER_CORE;
-  ctx.beginPath();
-  ctx.moveTo(x - 14 * scale, y - 5 * scale);
-  ctx.lineTo(x + 14 * scale, y - 5 * scale);
-  ctx.lineTo(x + 10 * scale, y + 24 * scale);
-  ctx.lineTo(x - 10 * scale, y + 24 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#08080A';
-  ctx.beginPath();
-  ctx.moveTo(x - 20 * scale, y - 4 * scale);
-  ctx.lineTo(x, y - 22 * scale);
-  ctx.lineTo(x + 20 * scale, y - 4 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  line(ctx, x - 4 * scale, y - 4 * scale, x - 3 * scale, y + 22 * scale, '#120C06', 1.4 * scale);
-  line(ctx, x + 4 * scale, y - 4 * scale, x + 3 * scale, y + 22 * scale, '#120C06', 1.4 * scale);
-  ctx.restore();
-}
-
-function drawLeafVine(
-  ctx: CanvasRenderingContext2D,
-  startX: number,
-  startY: number,
-  len: number,
-  sway: number,
-  scale: number,
-  desaturated: boolean,
-  warmTint: string,
-): void {
-  ctx.save();
-  const steps = 10;
-  let px = startX;
-  let py = startY;
-  ctx.strokeStyle = 'rgba(255,255,255,0.20)';
-  ctx.lineWidth = 1.4 * scale;
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  const pts: Array<[number, number]> = [[px, py]];
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    px = startX + Math.sin(t * 2.8) * sway * scale + t * 14 * scale;
-    py = startY + t * len * scale;
-    ctx.lineTo(px, py);
-    pts.push([px, py]);
-  }
-  ctx.stroke();
-
-  for (let i = 1; i < pts.length; i++) {
-    const [lx, ly] = pts[i];
-    const side = i % 2 === 0 ? 1 : -1;
-    ctx.save();
-    ctx.translate(lx, ly);
-    ctx.rotate(side * 0.55);
-    ctx.fillStyle = desaturated ? '#18181D' : rgba(warmTint, 0.12);
-    ctx.strokeStyle = desaturated ? 'rgba(255,255,255,0.18)' : 'rgba(255,244,210,0.24)';
-    ctx.lineWidth = 1.0 * scale;
-    ctx.beginPath();
-    ctx.ellipse(side * 10 * scale, 0, 10 * scale, 5.2 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
-function drawTreeBranchCorner(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  dirX: -1 | 1,
-  scale: number,
-  desaturated: boolean,
-  warmColor: string,
-): void {
-  ctx.save();
-  const s = scale;
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 1.8 * s;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.quadraticCurveTo(x + dirX * 64 * s, y + 22 * s, x + dirX * 128 * s, y + 12 * s);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x + dirX * 46 * s, y + 14 * s);
-  ctx.quadraticCurveTo(x + dirX * 82 * s, y + 46 * s, x + dirX * 116 * s, y + 58 * s);
-  ctx.stroke();
-
-  const leaves: Array<[number, number, number]> = [
-    [34, 12, 0.4], [62, 18, -0.3], [88, 16, 0.2], [118, 14, -0.4],
-    [72, 38, 0.6], [98, 50, -0.2], [116, 58, 0.3],
-  ];
-  for (const [lx, ly, rot] of leaves) {
-    ctx.save();
-    ctx.translate(x + dirX * lx * s, y + ly * s);
-    ctx.rotate(dirX * rot);
-    ctx.fillStyle = desaturated ? '#121216' : rgba(warmColor, 0.08);
-    ctx.strokeStyle = desaturated ? 'rgba(255,255,255,0.16)' : rgba(AMBER_CORE, 0.20);
-    ctx.lineWidth = 1.0 * s;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 10 * s, 4.5 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
-function drawPerspectiveTiles(
-  ctx: CanvasRenderingContext2D,
-  vx: number,
-  vy: number,
-  yTop: number,
-  yBot: number,
-  width: number,
-  cols: number,
-  rows: number,
-  lineAlpha: number,
-  warmReflect?: { x: number; y: number; r: number; color: string; desaturated: boolean },
-): void {
-  ctx.save();
-  if (warmReflect) {
-    drawAmberGlow(
-      ctx,
-      warmReflect.x,
-      warmReflect.y,
-      warmReflect.r * 0.52,
-      warmReflect.desaturated ? 0.06 : 0.14,
-      warmReflect.color,
-      warmReflect.desaturated,
-    );
-  }
-  ctx.strokeStyle = `rgba(255,255,255,${Math.min(lineAlpha, 0.08).toFixed(3)})`;
-  ctx.lineWidth = 1.2;
-
-  for (let r = 0; r <= rows; r++) {
-    const t = Math.pow(r / rows, 1.85);
-    const y = yTop + (yBot - yTop) * t;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
-  }
-
-  for (let c = -cols; c <= cols; c++) {
-    const bx = vx + c * (width / (cols * 0.72));
-    const tx = vx + (bx - vx) * Math.max(0.05, (yTop - vy) / Math.max(1, yBot - vy));
-    ctx.beginPath();
-    ctx.moveTo(tx, yTop);
-    ctx.lineTo(bx, yBot);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// ---------- Individual Architectural Noir Rooms ----------
-
-function drawLivingRoomCouch(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  floorY: number,
-  warmColor: string,
-  desat: boolean,
-): void {
-  const isV = h > w;
-  const s = isV ? w / 1080 : h / 1080;
-  const cornerX = w * (isV ? 0.30 : 0.32);
-  const wallTopY = floorY - (isV ? 780 : 530) * s;
-  const ceilLeftY = wallTopY - 160 * s;
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-  line(ctx, cornerX, wallTopY, cornerX, floorY - 24 * s, 'rgba(255,255,255,0.14)', 1.4 * s);
-  line(ctx, 0, ceilLeftY, cornerX, wallTopY, 'rgba(255,255,255,0.12)', 1.4 * s);
-  line(ctx, cornerX, wallTopY, w, wallTopY, 'rgba(255,255,255,0.12)', 1.4 * s);
-  line(ctx, 0, floorY + 48 * s, cornerX, floorY - 24 * s, 'rgba(255,255,255,0.16)', 1.5 * s);
-  line(ctx, cornerX, floorY - 24 * s, w, floorY - 24 * s, 'rgba(255,255,255,0.15)', 1.4 * s);
-
-  const shX = w * 0.015;
-  const shY = floorY - (isV ? 770 : 530) * s;
-  const shW = 168 * s;
-  const shH = 360 * s;
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 1.4 * s;
-  ctx.beginPath();
-  ctx.moveTo(shX, shY);
-  ctx.lineTo(shX + shW, shY + 44 * s);
-  ctx.lineTo(shX + shW, shY + shH + 28 * s);
-  ctx.lineTo(shX, shY + shH);
-  ctx.closePath();
-  ctx.stroke();
-  for (let r = 1; r <= 3; r++) {
-    const ry = shY + (shH * r) / 3.6;
-    line(ctx, shX, ry, shX + shW, ry + 40 * s, 'rgba(255,255,255,0.12)', 1.2 * s);
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-  ctx.strokeRect(w * 0.62, floorY - (isV ? 720 : 490) * s, w * 0.28, 160 * s);
-
-  const lampX = w * (isV ? 0.14 : 0.17);
-  const lampBaseY = floorY - 20 * s;
-  const shadeTopY = floorY - (isV ? 490 : 375) * s;
-  drawAmberGlow(ctx, lampX, shadeTopY + 34 * s, (isV ? 165 : 145) * s, desat ? 0.14 : 0.36, warmColor, desat);
-  line(ctx, lampX, lampBaseY, lampX, shadeTopY + 52 * s, 'rgba(255,255,255,0.28)', 3.2 * s);
-  const sGrad = ctx.createLinearGradient(lampX, shadeTopY, lampX, shadeTopY + 66 * s);
-  if (desat) {
-    sGrad.addColorStop(0, '#DCDCE4');
-    sGrad.addColorStop(1, '#787882');
-  } else {
-    sGrad.addColorStop(0, '#FFF6CC');
-    sGrad.addColorStop(0.55, warmColor);
-    sGrad.addColorStop(1, '#C46810');
-  }
-  ctx.fillStyle = sGrad;
-  ctx.strokeStyle = 'rgba(255,255,255,0.44)';
-  ctx.lineWidth = 1.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(lampX - 34 * s, shadeTopY);
-  ctx.lineTo(lampX + 34 * s, shadeTopY);
-  ctx.lineTo(lampX + 54 * s, shadeTopY + 66 * s);
-  ctx.lineTo(lampX - 54 * s, shadeTopY + 66 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Low subtle couch backdrop without harsh white slicing contours across standing figures
-  const cx = w * (isV ? 0.08 : 0.25);
-  const cw = w * (isV ? 0.84 : 0.54);
-  const seatTop = floorY - 78 * s;
-  const backTop = floorY - 210 * s;
-  ctx.fillStyle = '#050507';
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 1.5 * s;
-  ctx.beginPath();
-  ctx.roundRect(cx + 22 * s, backTop, cw - 44 * s, 154 * s, 18 * s);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#060609';
-  ctx.beginPath();
-  ctx.roundRect(cx, seatTop, cw, 84 * s, 14 * s);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.stroke();
-}
-
-function drawBedroomNight(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  floorY: number,
-  warmColor: string,
-  desat: boolean,
-): void {
-  const isV = h > w;
-  const s = isV ? w / 1080 : h / 1080;
-  const cornerX = w * (isV ? 0.34 : 0.36);
-  const wallTopY = floorY - (isV ? 780 : 520) * s;
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-
-  line(ctx, cornerX, wallTopY, cornerX, floorY - 22 * s, 'rgba(255,255,255,0.12)', 1.2 * s);
-  line(ctx, 0, wallTopY - 140 * s, cornerX, wallTopY, 'rgba(255,255,255,0.12)', 1.2 * s);
-  line(ctx, cornerX, wallTopY, w, wallTopY - 60 * s, 'rgba(255,255,255,0.12)', 1.2 * s);
-  line(ctx, 0, floorY + 58 * s, cornerX, floorY - 22 * s, 'rgba(255,255,255,0.14)', 1.2 * s);
-  line(ctx, cornerX, floorY - 22 * s, w, floorY - 22 * s, 'rgba(255,255,255,0.14)', 1.2 * s);
-
-  // String lights anchored cleanly below the top centered headline zone
-  const slY = floorY - (isV ? 775 : 485) * s;
-  drawStringLights(ctx, 0, slY - 36 * s, cornerX * 0.55, slY + 42 * s, cornerX + 18 * s, slY + 12 * s, 6, 4.6 * s, warmColor, desat);
-  drawStringLights(ctx, cornerX + 18 * s, slY + 12 * s, w * 0.55, slY + 62 * s, w * 0.72, slY + 10 * s, 5, 4.2 * s, warmColor, desat);
-
-  const winX = w * (isV ? 0.58 : 0.63);
-  const winY = floorY - (isV ? 760 : 480) * s;
-  const winW = w * (isV ? 0.32 : 0.24);
-  const winH = (isV ? 360 : 265) * s;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(winX, winY, winW, winH);
-  ctx.clip();
-  const skyG = ctx.createLinearGradient(winX, winY, winX, winY + winH);
-  skyG.addColorStop(0, '#020308');
-  skyG.addColorStop(0.65, '#070A16');
-  skyG.addColorStop(1, '#101424');
-  ctx.fillStyle = skyG;
-  ctx.fillRect(winX, winY, winW, winH);
-
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
-  const starSeeds = [0.12, 0.24, 0.39, 0.55, 0.71, 0.85];
-  for (let i = 0; i < starSeeds.length; i++) {
-    ctx.beginPath();
-    ctx.arc(winX + winW * starSeeds[i], winY + winH * (0.10 + ((i * 0.11) % 0.32)), 1.4 * s, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  drawCrescentMoon(ctx, winX + winW * 0.74, winY + winH * 0.22, 20 * s, desat);
-
-  const buildings = [
-    [0.02, 0.42, 0.18],
-    [0.18, 0.32, 0.16],
-    [0.34, 0.46, 0.20],
-    [0.52, 0.26, 0.18],
-    [0.68, 0.38, 0.17],
-    [0.83, 0.30, 0.18],
-  ];
-  for (let bi = 0; bi < buildings.length; bi++) {
-    const [bxF, bhF, bwF] = buildings[bi];
-    const bx = winX + winW * bxF;
-    const bw = winW * bwF;
-    const bh = winH * bhF;
-    const by = winY + winH - bh;
-    ctx.fillStyle = '#07080F';
-    ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx, by, bw, bh);
-    const rowsW = Math.max(2, Math.floor(bh / (24 * s)));
-    for (let r = 0; r < rowsW; r++) {
-      for (let c = 0; c < 3; c++) {
-        if ((bi * 7 + r * 3 + c * 5) % 4 === 0) {
-          ctx.fillStyle = desat ? 'rgba(190,190,200,0.38)' : rgba(AMBER_GOLD, 0.55);
-          ctx.fillRect(bx + (8 + c * 16) * s, by + (10 + r * 22) * s, 7 * s, 9 * s);
-        }
-      }
-    }
-  }
-  ctx.restore();
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.26)';
-  ctx.lineWidth = 1.8 * s;
-  ctx.strokeRect(winX, winY, winW, winH);
-  line(ctx, winX + winW * 0.5, winY, winX + winW * 0.5, winY + winH, 'rgba(255,255,255,0.18)', 1.4 * s);
-  line(ctx, winX, winY + winH * 0.52, winX + winW, winY + winH * 0.52, 'rgba(255,255,255,0.18)', 1.4 * s);
-
-  const fsX = w * 0.04;
-  const fsY = floorY - (isV ? 640 : 420) * s;
-  line(ctx, fsX, fsY, fsX + 170 * s, fsY + 34 * s, 'rgba(255,255,255,0.22)', 2 * s);
-  drawLeafVine(ctx, fsX + 136 * s, fsY - 18 * s, 180 * s, 15, s, desat, warmColor);
-
-  // Bed subtle low silhouette (no busy crosshatch lines slicing legs)
-  const bX = w * (isV ? 0.16 : 0.25);
-  const bW = w * (isV ? 0.68 : 0.50);
-  const bTop = floorY - 96 * s;
-  ctx.fillStyle = '#060609';
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 1.5 * s;
-  ctx.beginPath();
-  ctx.roundRect(bX, bTop, bW, 110 * s, 12 * s);
-  ctx.fill();
-  ctx.stroke();
-
-  const nsX = w * 0.02;
-  const nsY = floorY - 110 * s;
-  ctx.fillStyle = '#050508';
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.fillRect(nsX, nsY, 122 * s, 136 * s);
-  ctx.strokeRect(nsX, nsY, 122 * s, 136 * s);
-  const tlX = nsX + 60 * s;
-  const tlY = nsY - 88 * s;
-  drawAmberGlow(ctx, tlX, tlY + 42 * s, 138 * s, desat ? 0.12 : 0.36, warmColor, desat);
-  ctx.fillStyle = desat ? '#BEBEC8' : AMBER_GOLD;
-  ctx.strokeStyle = 'rgba(255,255,255,0.44)';
-  ctx.lineWidth = 1.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(tlX - 30 * s, tlY);
-  ctx.lineTo(tlX + 30 * s, tlY);
-  ctx.lineTo(tlX + 44 * s, tlY + 84 * s);
-  ctx.lineTo(tlX - 44 * s, tlY + 84 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
-function drawCourtyardGate(
-  ctx: CanvasRenderingContext2D,
+  roomId: NoirRoomId,
   w: number,
   h: number,
   floorY: number,
@@ -928,58 +484,61 @@ function drawCourtyardGate(
   const isV = h > w;
   const s = isV ? w / 1080 : h / 1080;
 
+  // Pitch black canvas base
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, w, h);
 
-  drawPerspectiveTiles(
+  // Subtle charcoal atmospheric depth in middle/lower horizon (top title zone stays pitch dark)
+  const atmos = ctx.createRadialGradient(
+    w * 0.5,
+    floorY - (isV ? 250 : 170) * s,
+    40 * s,
+    w * 0.5,
+    floorY - (isV ? 180 : 120) * s,
+    w * (isV ? 0.85 : 0.62),
+  );
+  atmos.addColorStop(0, desat ? 'rgba(28, 28, 34, 0.42)' : 'rgba(20, 15, 10, 0.48)');
+  atmos.addColorStop(0.55, 'rgba(8, 8, 12, 0.24)');
+  atmos.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = atmos;
+  ctx.fillRect(0, 0, w, h);
+
+  // Faint floor shadow grounding strip (zero busy grid lines)
+  const floorShadow = ctx.createLinearGradient(0, floorY - 40 * s, 0, floorY + 130 * s);
+  floorShadow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  floorShadow.addColorStop(0.32, desat ? 'rgba(255,255,255,0.045)' : rgba(warmColor, 0.055));
+  floorShadow.addColorStop(0.6, 'rgba(6, 6, 9, 0.65)');
+  floorShadow.addColorStop(1, 'rgba(0, 0, 0, 0.96)');
+  ctx.fillStyle = floorShadow;
+  ctx.fillRect(0, floorY - 40 * s, w, 170 * s);
+
+  // Subtle central stage floor spotlight pool so yellow/white characters stand out cleanly
+  drawFloorPool(
     ctx,
-    w * 0.52,
-    floorY - (isV ? 420 : 280) * s,
-    floorY - 60 * s,
-    h,
-    w,
-    5,
-    8,
-    0.07,
-    { x: w * 0.34, y: floorY + 20 * s, r: 260 * s, color: warmColor, desaturated: desat },
+    w * 0.5,
+    floorY + 10 * s,
+    w * (isV ? 0.40 : 0.30),
+    (isV ? 68 : 54) * s,
+    desat ? 0.14 : 0.20,
+    warmColor,
+    desat,
   );
 
-  const dHouses = [
-    { x: w * 0.54, y: floorY - 380 * s, hw: 180 * s, hh: 300 * s },
-    { x: w * 0.72, y: floorY - 430 * s, hw: 240 * s, hh: 350 * s },
-  ];
-  for (const dh of dHouses) {
-    ctx.fillStyle = '#050507';
-    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-    ctx.lineWidth = 1.4 * s;
-    ctx.fillRect(dh.x, dh.y, dh.hw, dh.hh);
-    ctx.strokeRect(dh.x, dh.y, dh.hw, dh.hh);
-    drawGlowingWindow(ctx, dh.x + 32 * s, dh.y + 62 * s, 48 * s, 56 * s, warmColor, desat, 2, 2);
+  // Restrained distant depth cue per environment (blurred bokeh/slit fading into black)
+  if (roomId === 'night_alley' || roomId === 'courtyard_gate') {
+    const slitX = roomId === 'night_alley' ? w * 0.78 : w * 0.22;
+    drawAmberGlow(ctx, slitX, floorY - (isV ? 420 : 280) * s, 145 * s, desat ? 0.06 : 0.14, warmColor, desat);
+  } else if (roomId === 'cafe_patio' || roomId === 'street_cafe') {
+    drawAmberGlow(ctx, w * 0.20, floorY - (isV ? 480 : 310) * s, 56 * s, desat ? 0.05 : 0.12, warmColor, desat);
+    drawAmberGlow(ctx, w * 0.80, floorY - (isV ? 520 : 340) * s, 44 * s, desat ? 0.04 : 0.10, warmColor, desat);
   }
-
-  drawVintageStreetlamp(ctx, w * 0.48, floorY - 40 * s, 380 * s, 1, 0.72 * s, warmColor, desat);
-
-  const facW = w * 0.25;
-  ctx.fillStyle = '#040406';
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 1.5 * s;
-  ctx.fillRect(0, 0, facW, floorY + 20 * s);
-  ctx.strokeRect(-2, -2, facW + 2, floorY + 22 * s);
-  drawGlowingWindow(ctx, -12 * s, floorY - 680 * s, facW * 0.56, 260 * s, warmColor, desat, 2, 3);
-  drawWallLantern(ctx, facW * 0.74, floorY - 610 * s, 1.0 * s, warmColor, desat);
-
-  for (let i = 0; i < 6; i++) {
-    const bx = facW + 28 * s + i * 20 * s;
-    line(ctx, bx, floorY - 8 * s, bx, floorY - 455 * s, 'rgba(255,255,255,0.18)', 1.4 * s);
-    const rx = w * 0.90 - i * 22 * s;
-    line(ctx, rx, floorY - 8 * s, rx, floorY - 455 * s, 'rgba(255,255,255,0.18)', 1.4 * s);
-  }
-
-  drawTreeBranchCorner(ctx, w, floorY - (isV ? 780 : 520) * s, -1, 1.15 * s, desat, warmColor);
 }
 
-function drawDiningRoom(
+// ---------- Layer 2: Purposeful Story-Relevant Accessories ----------
+
+function drawAntiqueDesk(
   ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
   w: number,
   h: number,
   floorY: number,
@@ -988,72 +547,114 @@ function drawDiningRoom(
 ): void {
   const isV = h > w;
   const s = isV ? w / 1080 : h / 1080;
-  const cornerX = w * 0.34;
-  const wallTopY = floorY - (isV ? 780 : 520) * s;
+  const dir = side === 'left' ? 1 : -1;
+  const edgeX = side === 'left' ? -8 * s : w + 8 * s;
+  const innerX = side === 'left' ? w * (isV ? 0.26 : 0.22) : w * (isV ? 0.74 : 0.78);
+  const deskY = floorY - 122 * s;
+  const topW = Math.abs(innerX - edgeX);
+  const leftX = Math.min(edgeX, innerX);
 
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  // Selective warm banker's lamp glow over parchment
+  const lampX = innerX - dir * 68 * s;
+  const lampTopY = deskY - 98 * s;
+  drawAmberGlow(ctx, lampX, lampTopY + 34 * s, 128 * s, desat ? 0.10 : 0.30, warmColor, desat);
 
-  line(ctx, cornerX, wallTopY, cornerX, floorY - 24 * s, 'rgba(255,255,255,0.13)', 1.4 * s);
-  line(ctx, 0, wallTopY - 160 * s, cornerX, wallTopY, 'rgba(255,255,255,0.12)', 1.4 * s);
-  line(ctx, cornerX, wallTopY, w, wallTopY, 'rgba(255,255,255,0.12)', 1.4 * s);
-  line(ctx, 0, floorY + 64 * s, cornerX, floorY - 24 * s, 'rgba(255,255,255,0.15)', 1.4 * s);
-  line(ctx, cornerX, floorY - 24 * s, w, floorY - 24 * s, 'rgba(255,255,255,0.15)', 1.4 * s);
+  // Dark antique desk silhouette disappearing into outer shadow
+  const deskGrad = ctx.createLinearGradient(innerX, deskY, edgeX, deskY);
+  deskGrad.addColorStop(0, '#0C0B10');
+  deskGrad.addColorStop(1, '#020203');
+  ctx.fillStyle = deskGrad;
+  ctx.fillRect(leftX, deskY, topW, 134 * s);
 
-  const dX = w * 0.04;
-  const dY = floorY - 540 * s;
-  const dW = 185 * s;
-  drawAmberGlow(ctx, dX + dW * 0.4, dY + 240 * s, 145 * s, desat ? 0.08 : 0.18, warmColor, desat);
-  ctx.strokeStyle = 'rgba(255,255,255,0.20)';
-  ctx.lineWidth = 1.6 * s;
-  ctx.strokeRect(dX, dY, dW, 540 * s);
+  // Selective golden rim highlight on top & inner leg edge facing light
+  const rimCol = desat ? 'rgba(220,220,230,0.30)' : rgba(AMBER_GOLD, 0.42);
+  line(ctx, leftX, deskY, leftX + topW, deskY, rimCol, 2 * s);
+  line(ctx, innerX - dir * 16 * s, deskY + 12 * s, innerX - dir * 16 * s, floorY + 12 * s, 'rgba(255,255,255,0.16)', 4 * s);
 
-  drawLeafVine(ctx, cornerX + 120 * s, floorY - 620 * s, 175 * s, 15, s, desat, warmColor);
-
-  const pX = w * (isV ? 0.68 : 0.60);
-  const pBulbY = floorY - (isV ? 660 : 450) * s;
-  line(ctx, pX, pBulbY - 110 * s, pX, pBulbY - 36 * s, 'rgba(255,255,255,0.28)', 1.5 * s);
-  const coneG = ctx.createLinearGradient(pX, pBulbY + 8 * s, pX, floorY - 30 * s);
-  coneG.addColorStop(0, desat ? 'rgba(210,210,220,0.06)' : rgba(AMBER_GOLD, 0.09));
-  coneG.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = coneG;
+  // Parchment document & pen resting cleanly in lamp light
+  const docX = lampX - dir * 32 * s;
+  ctx.fillStyle = desat ? 'rgba(180,180,190,0.22)' : 'rgba(255,240,200,0.24)';
+  ctx.strokeStyle = desat ? 'rgba(230,230,240,0.32)' : rgba(AMBER_CORE, 0.45);
+  ctx.lineWidth = 1.1 * s;
   ctx.beginPath();
-  ctx.moveTo(pX - 44 * s, pBulbY + 8 * s);
-  ctx.lineTo(pX + 44 * s, pBulbY + 8 * s);
-  ctx.lineTo(pX + 200 * s, floorY - 30 * s);
-  ctx.lineTo(pX - 190 * s, floorY - 30 * s);
+  ctx.moveTo(docX - 26 * s, deskY - 2 * s);
+  ctx.lineTo(docX + 28 * s, deskY - 2 * s);
+  ctx.lineTo(docX + 36 * s, deskY - 11 * s);
+  ctx.lineTo(docX - 18 * s, deskY - 11 * s);
   ctx.closePath();
   ctx.fill();
-  drawAmberGlow(ctx, pX, pBulbY + 12 * s, 138 * s, desat ? 0.12 : 0.36, warmColor, desat);
+  ctx.stroke();
 
-  ctx.fillStyle = '#060608';
-  ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+  // Slender brass banker's lamp stem & hood
+  line(ctx, lampX, deskY, lampX, lampTopY + 26 * s, 'rgba(255,255,255,0.26)', 2.4 * s);
+  ctx.fillStyle = desat ? '#B8B8C2' : '#D98E2B';
+  ctx.strokeStyle = desat ? 'rgba(255,255,255,0.38)' : rgba(AMBER_CORE, 0.55);
+  ctx.lineWidth = 1.4 * s;
+  ctx.beginPath();
+  ctx.ellipse(lampX, lampTopY + 18 * s, 26 * s, 11 * s, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawGrandfatherClock(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  const isV = h > w;
+  const s = isV ? w / 1080 : h / 1080;
+  const cx = side === 'left' ? w * (isV ? 0.13 : 0.11) : w * (isV ? 0.87 : 0.89);
+  const clockH = (isV ? 470 : 350) * s;
+  const clockW = 92 * s;
+  const topY = floorY - clockH;
+
+  ctx.save();
+  // Selective warm halo around clock face
+  const dialY = topY + 62 * s;
+  drawAmberGlow(ctx, cx, dialY, 108 * s, desat ? 0.10 : 0.28, warmColor, desat);
+
+  // Dark carved oak silhouette body
+  ctx.fillStyle = '#060609';
+  ctx.strokeStyle = desat ? 'rgba(220,220,230,0.24)' : rgba(warmColor, 0.34);
+  ctx.lineWidth = 1.6 * s;
+  ctx.beginPath();
+  ctx.roundRect(cx - clockW * 0.5, topY + 18 * s, clockW, clockH - 12 * s, [24 * s, 24 * s, 4 * s, 4 * s]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glass pendulum window recess
+  ctx.fillStyle = '#020204';
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1.1 * s;
+  ctx.fillRect(cx - 22 * s, dialY + 52 * s, 44 * s, clockH - 160 * s);
+  ctx.strokeRect(cx - 22 * s, dialY + 52 * s, 44 * s, clockH - 160 * s);
+
+  // Luminous subtle clock dial
+  ctx.fillStyle = '#0D0C10';
+  ctx.strokeStyle = desat ? 'rgba(235,235,245,0.52)' : rgba(AMBER_CORE, 0.68);
   ctx.lineWidth = 1.8 * s;
   ctx.beginPath();
-  ctx.arc(pX, pBulbY + 6 * s, 46 * s, Math.PI, 0);
-  ctx.closePath();
+  ctx.arc(cx, dialY, 31 * s, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  const tX = w * 0.56;
-  const tY = floorY - 130 * s;
-  const tW = w * 0.42;
-  ctx.fillStyle = '#060608';
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 1.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(tX, tY + 18 * s);
-  ctx.lineTo(tX + tW, tY);
-  ctx.lineTo(tX + tW + 18 * s, tY + 72 * s);
-  ctx.lineTo(tX - 14 * s, tY + 84 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  line(ctx, tX + 18 * s, tY + 84 * s, tX + 18 * s, floorY + 64 * s, 'rgba(255,255,255,0.18)', 4 * s);
+  // Clock hands (11:55 dramatic stillness)
+  const handCol = desat ? '#E5E5EE' : AMBER_CORE;
+  line(ctx, cx, dialY, cx - 10 * s, dialY - 14 * s, handCol, 2 * s);
+  line(ctx, cx, dialY, cx + 16 * s, dialY - 6 * s, handCol, 1.6 * s);
+  ctx.restore();
 }
 
-function drawCafePatio(
+function drawCandleAndBooks(
   ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
   w: number,
   h: number,
   floorY: number,
@@ -1062,164 +663,348 @@ function drawCafePatio(
 ): void {
   const isV = h > w;
   const s = isV ? w / 1080 : h / 1080;
+  const cx = side === 'left' ? w * (isV ? 0.14 : 0.12) : w * (isV ? 0.86 : 0.88);
+  const standTopY = floorY - 118 * s;
 
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-
-  drawCrescentMoon(ctx, w * 0.87, floorY - (isV ? 780 : 520) * s, 24 * s, desat);
-  const bW = w * 0.24;
-  ctx.fillStyle = '#050507';
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 1.5 * s;
-  ctx.fillRect(0, floorY - 720 * s, bW, 720 * s);
-  ctx.strokeRect(-2, floorY - 720 * s, bW + 2, 720 * s);
-  drawGlowingWindow(ctx, 18 * s, floorY - 450 * s, bW * 0.72, 220 * s, warmColor, desat, 2, 2);
-
-  const slY = floorY - (isV ? 710 : 480) * s;
-  drawStringLights(ctx, bW, slY, w * 0.56, slY + 72 * s, w + 10, slY + 18 * s, 7, 4.8 * s, warmColor, desat);
-  drawStringLights(ctx, bW * 0.6, slY + 92 * s, w * 0.50, slY + 150 * s, w * 0.94, slY + 88 * s, 6, 4.2 * s, warmColor, desat);
-
-  drawPerspectiveTiles(ctx, w * 0.5, floorY - 220 * s, floorY - 20 * s, h, w, 5, 6, 0.06, {
-    x: w * 0.5,
-    y: floorY + 80 * s,
-    r: 240 * s,
-    color: warmColor,
-    desaturated: desat,
-  });
-
-  drawTreeBranchCorner(ctx, 0, floorY - (isV ? 780 : 530) * s, 1, 1.1 * s, desat, warmColor);
-}
-
-function drawNightAlley(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  floorY: number,
-  warmColor: string,
-  desat: boolean,
-): void {
-  const isV = h > w;
-  const s = isV ? w / 1080 : h / 1080;
-  const vx = w * 0.56;
-  const vy = floorY - (isV ? 390 : 250) * s;
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-
-  drawPerspectiveTiles(ctx, vx, vy, vy + 70 * s, h, w, 6, 10, 0.08, {
-    x: vx + 120 * s,
-    y: floorY - 40 * s,
-    r: 260 * s,
-    color: warmColor,
-    desaturated: desat,
-  });
-
-  ctx.fillStyle = '#040406';
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 1.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(0, floorY - 760 * s);
-  ctx.lineTo(vx - 110 * s, vy - 180 * s);
-  ctx.lineTo(vx - 110 * s, vy + 70 * s);
-  ctx.lineTo(0, floorY + 120 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  drawGlowingWindow(ctx, w * 0.06, floorY - 600 * s, 136 * s, 175 * s, warmColor, desat, 2, 3);
-  drawGlowingWindow(ctx, w * 0.25, floorY - 460 * s, 90 * s, 122 * s, warmColor, desat, 2, 2);
-
-  ctx.fillStyle = '#040406';
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.beginPath();
-  ctx.moveTo(w, floorY - 780 * s);
-  ctx.lineTo(vx + 110 * s, vy - 200 * s);
-  ctx.lineTo(vx + 110 * s, vy + 70 * s);
-  ctx.lineTo(w, floorY + 140 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  drawVintageStreetlamp(ctx, w * 0.42, vy + 100 * s, 250 * s, 1, 0.54 * s, warmColor, desat);
-  drawVintageStreetlamp(ctx, w * 0.90, floorY + 40 * s, 580 * s, -1, 0.96 * s, warmColor, desat);
-
-  drawTreeBranchCorner(ctx, 0, floorY - (isV ? 780 : 530) * s, 1, 1.15 * s, desat, warmColor);
-}
-
-function drawStreetCafe(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  floorY: number,
-  warmColor: string,
-  desat: boolean,
-): void {
-  const isV = h > w;
-  const s = isV ? w / 1080 : h / 1080;
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-
-  drawPerspectiveTiles(ctx, w * 0.5, floorY - 180 * s, floorY - 24 * s, h, w, 5, 7, 0.07, {
-    x: w * 0.72,
-    y: floorY + 60 * s,
-    r: 250 * s,
-    color: warmColor,
-    desaturated: desat,
-  });
-
-  const shopW = w * 0.56;
-  ctx.fillStyle = '#050507';
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 1.6 * s;
-  ctx.fillRect(0, floorY - 760 * s, shopW, 760 * s);
-  ctx.strokeRect(-2, floorY - 760 * s, shopW + 2, 760 * s);
-  drawAmberGlow(ctx, shopW * 0.42, floorY - 340 * s, 155 * s, desat ? 0.08 : 0.20, warmColor, desat);
+  ctx.save();
+  // Dark narrow bedside/pedestal table
+  ctx.fillStyle = '#060609';
   ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.strokeRect(48 * s, floorY - 470 * s, shopW - 110 * s, 300 * s);
+  ctx.lineWidth = 1.3 * s;
+  ctx.fillRect(cx - 52 * s, standTopY, 104 * s, 124 * s);
+  ctx.strokeRect(cx - 52 * s, standTopY, 104 * s, 124 * s);
 
-  const awY = floorY - 590 * s;
-  const awBot = floorY - 480 * s;
-  ctx.fillStyle = '#09090D';
-  ctx.strokeStyle = 'rgba(255,255,255,0.26)';
-  ctx.lineWidth = 1.8 * s;
+  // Stacked antique books with warm rim highlight
+  const books = [
+    { bw: 76 * s, bh: 15 * s, offX: -2 * s, y: standTopY - 15 * s },
+    { bw: 66 * s, bh: 14 * s, offX: 3 * s, y: standTopY - 29 * s },
+    { bw: 56 * s, bh: 13 * s, offX: -1 * s, y: standTopY - 42 * s },
+  ];
+  for (const b of books) {
+    ctx.fillStyle = '#0B0A0F';
+    ctx.strokeStyle = desat ? 'rgba(220,220,230,0.28)' : rgba(warmColor, 0.36);
+    ctx.lineWidth = 1.2 * s;
+    ctx.fillRect(cx - b.bw * 0.5 + b.offX, b.y, b.bw, b.bh);
+    ctx.strokeRect(cx - b.bw * 0.5 + b.offX, b.y, b.bw, b.bh);
+  }
+
+  // Brass holder + tallow candle
+  const candleBaseY = standTopY - 42 * s;
+  const flameY = candleBaseY - 44 * s;
+  drawAmberGlow(ctx, cx, flameY, 118 * s, desat ? 0.12 : 0.34, warmColor, desat);
+
+  ctx.fillStyle = '#18161C';
+  ctx.strokeStyle = desat ? 'rgba(230,230,240,0.40)' : rgba(AMBER_GOLD, 0.55);
+  ctx.lineWidth = 1.3 * s;
+  ctx.fillRect(cx - 7 * s, candleBaseY - 34 * s, 14 * s, 34 * s);
+  ctx.strokeRect(cx - 7 * s, candleBaseY - 34 * s, 14 * s, 34 * s);
+
+  // Subtle static base flame (live breathing pulse added in foreground atmosphere pass)
+  ctx.fillStyle = desat ? '#EAEAF2' : AMBER_CORE;
   ctx.beginPath();
-  ctx.moveTo(0, awY);
-  ctx.lineTo(shopW + 64 * s, awY - 24 * s);
-  ctx.lineTo(shopW + 108 * s, awBot);
-  ctx.lineTo(0, awBot + 20 * s);
+  ctx.ellipse(cx, flameY + 2 * s, 4.2 * s, 7.5 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawOakMirror(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  const isV = h > w;
+  const s = isV ? w / 1080 : h / 1080;
+  const cx = side === 'left' ? w * (isV ? 0.13 : 0.11) : w * (isV ? 0.87 : 0.89);
+  const mh = (isV ? 390 : 295) * s;
+  const mw = 104 * s;
+  const topY = floorY - mh - 14 * s;
+
+  ctx.save();
+  drawAmberGlow(ctx, cx, topY + mh * 0.38, 125 * s, desat ? 0.08 : 0.22, warmColor, desat);
+
+  // Standing frame legs
+  line(ctx, cx - mw * 0.42, topY + mh - 20 * s, cx - mw * 0.52, floorY + 8 * s, 'rgba(255,255,255,0.20)', 3 * s);
+  line(ctx, cx + mw * 0.42, topY + mh - 20 * s, cx + mw * 0.52, floorY + 8 * s, 'rgba(255,255,255,0.20)', 3 * s);
+
+  // Dark arched oak mirror frame
+  ctx.fillStyle = '#040509';
+  ctx.strokeStyle = desat ? 'rgba(225,225,235,0.34)' : rgba(warmColor, 0.45);
+  ctx.lineWidth = 2.4 * s;
+  ctx.beginPath();
+  ctx.roundRect(cx - mw * 0.5, topY, mw, mh - 16 * s, [mw * 0.5, mw * 0.5, 6 * s, 6 * s]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Faint diagonal specular glass gleam
+  const gleam = ctx.createLinearGradient(cx - mw * 0.3, topY + 40 * s, cx + mw * 0.3, topY + mh * 0.72);
+  gleam.addColorStop(0, 'rgba(0,0,0,0)');
+  gleam.addColorStop(0.5, desat ? 'rgba(255,255,255,0.08)' : rgba(AMBER_CORE, 0.11));
+  gleam.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gleam;
+  ctx.beginPath();
+  ctx.roundRect(cx - mw * 0.4, topY + 12 * s, mw * 0.8, mh - 40 * s, [mw * 0.4, mw * 0.4, 4 * s, 4 * s]);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawChessPieces(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  const isV = h > w;
+  const s = isV ? w / 1080 : h / 1080;
+  const cx = side === 'left' ? w * (isV ? 0.14 : 0.12) : w * (isV ? 0.86 : 0.88);
+  const boardY = floorY - 102 * s;
+
+  ctx.save();
+  drawAmberGlow(ctx, cx, boardY - 40 * s, 136 * s, desat ? 0.12 : 0.34, warmColor, desat);
+
+  // Dark pedestal / chess table slab emerging from darkness
+  ctx.fillStyle = '#09090D';
+  ctx.strokeStyle = desat ? 'rgba(220,220,230,0.24)' : rgba(warmColor, 0.30);
+  ctx.lineWidth = 1.5 * s;
+  ctx.fillRect(cx - 13 * s, boardY + 10 * s, 26 * s, 100 * s);
+  ctx.strokeRect(cx - 13 * s, boardY + 10 * s, 26 * s, 100 * s);
+  ctx.beginPath();
+  ctx.moveTo(cx - 78 * s, boardY + 10 * s);
+  ctx.lineTo(cx + 78 * s, boardY + 10 * s);
+  ctx.lineTo(cx + 62 * s, boardY - 6 * s);
+  ctx.lineTo(cx - 62 * s, boardY - 6 * s);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  for (let i = 1; i <= 6; i++) {
-    const f = i / 7;
-    line(
-      ctx,
-      f * (shopW + 64 * s),
-      awY - f * 24 * s,
-      f * (shopW + 108 * s),
-      awBot + (1 - f) * 20 * s,
-      'rgba(255,255,255,0.16)',
-      1.4 * s,
-    );
-  }
 
-  // Subtle bistro table tucked cleanly to the left under awning (never slicing central figures)
-  const tbX = w * 0.14;
-  const tbY = floorY - 116 * s;
-  line(ctx, tbX, tbY, tbX, floorY + 22 * s, 'rgba(255,255,255,0.24)', 5 * s);
-  ctx.fillStyle = '#060608';
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  const drawPiece = (px: number, ph: number, isKing: boolean) => {
+    const base = boardY - 4 * s;
+    ctx.fillStyle = '#121018';
+    ctx.strokeStyle = desat ? 'rgba(235,235,245,0.58)' : rgba(AMBER_GOLD, 0.78);
+    ctx.lineWidth = 1.8 * s;
+    ctx.beginPath();
+    ctx.moveTo(px - 11.5 * s, base);
+    ctx.lineTo(px + 11.5 * s, base);
+    ctx.lineTo(px + 5.5 * s, base - ph * 0.72);
+    ctx.lineTo(px - 5.5 * s, base - ph * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(px, base - ph * 0.80, (isKing ? 9 : 6.8) * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (isKing) {
+      line(ctx, px, base - ph - 5 * s, px, base - ph + 9 * s, desat ? '#EAEAF2' : AMBER_CORE, 2.0 * s);
+      line(ctx, px - 5.5 * s, base - ph + 1 * s, px + 5.5 * s, base - ph + 1 * s, desat ? '#EAEAF2' : AMBER_CORE, 2.0 * s);
+    }
+  };
+
+  drawPiece(cx - 26 * s, 60 * s, true);
+  drawPiece(cx + 12 * s, 44 * s, false);
+  drawPiece(cx + 40 * s, 34 * s, false);
+  ctx.restore();
+}
+
+function drawShadowDoorway(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  const isV = h > w;
+  const s = isV ? w / 1080 : h / 1080;
+  const dir = side === 'left' ? 1 : -1;
+  const frameOuterX = side === 'left' ? w * 0.04 : w * 0.96;
+  const doorW = (isV ? 156 : 138) * s;
+  const doorH = (isV ? 470 : 350) * s;
+  const topY = floorY - doorH;
+  const x0 = Math.min(frameOuterX, frameOuterX + dir * doorW);
+
+  ctx.save();
+  // Warm golden doorway light spill diagonally onto dark floor
+  const spill = ctx.createLinearGradient(x0 + doorW * 0.5, topY + doorH * 0.4, x0 + doorW * 0.5 + dir * 210 * s, floorY + 75 * s);
+  spill.addColorStop(0, desat ? 'rgba(220,220,232,0.22)' : rgba(warmColor, 0.28));
+  spill.addColorStop(0.65, desat ? 'rgba(130,130,145,0.08)' : rgba(AMBER_DEEP, 0.12));
+  spill.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = spill;
+  ctx.beginPath();
+  ctx.moveTo(frameOuterX + dir * doorW * 0.65, topY);
+  ctx.lineTo(frameOuterX + dir * doorW, topY);
+  ctx.lineTo(frameOuterX + dir * (doorW + 170 * s), floorY + 75 * s);
+  ctx.lineTo(frameOuterX + dir * 28 * s, floorY + 28 * s);
+  ctx.closePath();
+  ctx.fill();
+
+  // Door frame silhouette
+  ctx.strokeStyle = desat ? 'rgba(220,220,230,0.34)' : rgba(AMBER_GOLD, 0.46);
+  ctx.lineWidth = 2 * s;
+  ctx.strokeRect(x0, topY, doorW, doorH);
+
+  // Half-open dark door panel inside frame
+  ctx.fillStyle = '#050508';
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1.4 * s;
+  ctx.beginPath();
+  ctx.moveTo(frameOuterX, topY);
+  ctx.lineTo(frameOuterX + dir * doorW * 0.65, topY + 22 * s);
+  ctx.lineTo(frameOuterX + dir * doorW * 0.65, floorY - 12 * s);
+  ctx.lineTo(frameOuterX, floorY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTeacupTable(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  const isV = h > w;
+  const s = isV ? w / 1080 : h / 1080;
+  const cx = side === 'left' ? w * (isV ? 0.15 : 0.13) : w * (isV ? 0.85 : 0.87);
+  const tbY = floorY - 108 * s;
+
+  ctx.save();
+  drawAmberGlow(ctx, cx, tbY - 22 * s, 118 * s, desat ? 0.10 : 0.28, warmColor, desat);
+
+  // Slender dark bistro table
+  line(ctx, cx, tbY + 6 * s, cx, floorY + 8 * s, 'rgba(255,255,255,0.20)', 4 * s);
+  line(ctx, cx - 32 * s, floorY + 8 * s, cx + 32 * s, floorY + 8 * s, 'rgba(255,255,255,0.18)', 3 * s);
+  ctx.fillStyle = '#07070A';
+  ctx.strokeStyle = desat ? 'rgba(220,220,230,0.32)' : rgba(warmColor, 0.42);
   ctx.lineWidth = 1.6 * s;
   ctx.beginPath();
-  ctx.ellipse(tbX, tbY, 84 * s, 18 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, tbY, 64 * s, 13 * s, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  drawVintageStreetlamp(ctx, w * 0.88, floorY + 12 * s, 680 * s, -1, 0.96 * s, warmColor, desat);
+  // Warm porcelain teacup silhouette
+  ctx.fillStyle = '#121016';
+  ctx.strokeStyle = desat ? 'rgba(240,240,248,0.52)' : rgba(AMBER_CORE, 0.68);
+  ctx.lineWidth = 1.5 * s;
+  ctx.beginPath();
+  ctx.roundRect(cx - 12 * s, tbY - 22 * s, 24 * s, 20 * s, [2 * s, 2 * s, 8 * s, 8 * s]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx + 13 * s, tbY - 12 * s, 6 * s, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.stroke();
+  ctx.restore();
 }
 
-// ---------- Cached Offscreen Layer Renderer ----------
+function drawNightWindow(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  const isV = h > w;
+  const s = isV ? w / 1080 : h / 1080;
+  const winW = (isV ? 132 : 122) * s;
+  const winH = (isV ? 290 : 220) * s;
+  const winX = side === 'left' ? w * 0.05 : w * 0.95 - winW;
+  // Positioned cleanly below centered top title zone
+  const winY = floorY - (isV ? 600 : 410) * s;
+
+  ctx.save();
+  drawAmberGlow(ctx, winX + winW * 0.5, winY + winH * 0.45, 135 * s, desat ? 0.07 : 0.16, warmColor, desat);
+
+  // Subtle recessed dark window glass with crescent moon
+  ctx.fillStyle = '#03050C';
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1.6 * s;
+  ctx.fillRect(winX, winY, winW, winH);
+  ctx.strokeRect(winX, winY, winW, winH);
+
+  // Faint crescent moon in corner of pane
+  const mx = winX + winW * 0.68;
+  const my = winY + winH * 0.24;
+  ctx.fillStyle = 'rgba(235, 238, 248, 0.72)';
+  ctx.beginPath();
+  ctx.arc(mx, my, 12 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#03050C';
+  ctx.beginPath();
+  ctx.arc(mx + 5 * s, my - 2 * s, 10.5 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Window mullions
+  line(ctx, winX + winW * 0.5, winY, winX + winW * 0.5, winY + winH, 'rgba(255,255,255,0.16)', 1.2 * s);
+  line(ctx, winX, winY + winH * 0.52, winX + winW, winY + winH * 0.52, 'rgba(255,255,255,0.16)', 1.2 * s);
+
+  // Soft oblique light beam spilling downward from window onto dark stage
+  const beam = ctx.createLinearGradient(winX + winW * 0.5, winY + winH, winX + winW * 0.5 + (side === 'left' ? 170 : -170) * s, floorY + 20 * s);
+  beam.addColorStop(0, desat ? 'rgba(210,215,230,0.09)' : rgba(warmColor, 0.11));
+  beam.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(winX, winY + winH);
+  ctx.lineTo(winX + winW, winY + winH);
+  ctx.lineTo(winX + winW + (side === 'left' ? 190 : -40) * s, floorY + 20 * s);
+  ctx.lineTo(winX + (side === 'left' ? 30 : -190) * s, floorY + 20 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAccessoryById(
+  ctx: CanvasRenderingContext2D,
+  id: DarkAccessoryId,
+  side: 'left' | 'right',
+  w: number,
+  h: number,
+  floorY: number,
+  warmColor: string,
+  desat: boolean,
+): void {
+  switch (id) {
+    case 'antique_desk':
+      drawAntiqueDesk(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'grandfather_clock':
+      drawGrandfatherClock(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'candle_books':
+      drawCandleAndBooks(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'oak_mirror':
+      drawOakMirror(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'chess_pieces':
+      drawChessPieces(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'shadow_doorway':
+      drawShadowDoorway(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'teacup_table':
+      drawTeacupTable(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+    case 'night_window':
+      drawNightWindow(ctx, side, w, h, floorY, warmColor, desat);
+      break;
+  }
+}
+
+// ---------- Cached Offscreen Dark Environment Renderer ----------
 
 const noirCache = new Map<string, HTMLCanvasElement>();
 
@@ -1233,45 +1018,150 @@ export function drawNoirBackgroundCached(
   isDevil: boolean,
   desaturated: boolean,
   accentHex = AMBER_GOLD,
+  accessories?: DarkAccessoryId[],
 ): void {
   const warmAllowed = isWarmColorAllowed(lighting, isDevil);
   const effColor = warmAllowed ? accentHex : '#A855F7';
   const effDesat = desaturated || !warmAllowed;
-  const key = `${roomId}|${width}x${height}|${floorY}|${effColor}|${effDesat ? 1 : 0}`;
+  const resolvedAccessories = accessories && accessories.length > 0
+    ? accessories.slice(0, 2)
+    : [ROOM_DEFAULT_ACCESSORY[roomId]];
+  const meta = getNoirRoomMeta(roomId, width, height, floorY, effColor);
+  const primarySide: 'left' | 'right' = meta.dominantSide === 'right' ? 'right' : 'left';
+  const secondarySide: 'left' | 'right' = primarySide === 'left' ? 'right' : 'left';
 
+  const key = `${roomId}|${resolvedAccessories.join(',')}|${width}x${height}|${floorY}|${effColor}|${effDesat ? 1 : 0}`;
   let cached = noirCache.get(key);
   if (!cached) {
-    if (noirCache.size > 24) {
+    if (noirCache.size > 32) {
       noirCache.clear();
     }
     cached = document.createElement('canvas');
     cached.width = width;
     cached.height = height;
     const cctx = cached.getContext('2d')!;
-    switch (roomId) {
-      case 'living_room_couch':
-        drawLivingRoomCouch(cctx, width, height, floorY, effColor, effDesat);
-        break;
-      case 'bedroom_night':
-        drawBedroomNight(cctx, width, height, floorY, effColor, effDesat);
-        break;
-      case 'courtyard_gate':
-        drawCourtyardGate(cctx, width, height, floorY, effColor, effDesat);
-        break;
-      case 'dining_room':
-        drawDiningRoom(cctx, width, height, floorY, effColor, effDesat);
-        break;
-      case 'cafe_patio':
-        drawCafePatio(cctx, width, height, floorY, effColor, effDesat);
-        break;
-      case 'night_alley':
-        drawNightAlley(cctx, width, height, floorY, effColor, effDesat);
-        break;
-      case 'street_cafe':
-        drawStreetCafe(cctx, width, height, floorY, effColor, effDesat);
-        break;
+    drawDarkBaseBackdrop(cctx, roomId, width, height, floorY, effColor, effDesat);
+    if (resolvedAccessories[0]) {
+      drawAccessoryById(cctx, resolvedAccessories[0], primarySide, width, height, floorY, effColor, effDesat);
+    }
+    if (resolvedAccessories[1]) {
+      drawAccessoryById(cctx, resolvedAccessories[1], secondarySide, width, height, floorY, effColor, effDesat);
     }
     noirCache.set(key, cached);
   }
   ctx.drawImage(cached, 0, 0);
+}
+
+// ---------- World-Locked Accessory Motion (runs inside background transform) ----------
+
+export function drawNoirAccessoryMotion(
+  ctx: CanvasRenderingContext2D,
+  roomId: NoirRoomId,
+  width: number,
+  height: number,
+  floorY: number,
+  localFrame: number,
+  desaturated: boolean,
+  isDevil: boolean,
+  accessories: DarkAccessoryId[],
+  accentHex = AMBER_GOLD,
+): void {
+  const isV = height > width;
+  const s = isV ? width / 1080 : height / 1080;
+  const effColor = isDevil ? '#A855F7' : accentHex;
+  const meta = getNoirRoomMeta(roomId, width, height, floorY, effColor);
+  const primarySide: 'left' | 'right' = meta.dominantSide === 'right' ? 'right' : 'left';
+  const secondarySide: 'left' | 'right' = primarySide === 'left' ? 'right' : 'left';
+  const resolved = accessories.length > 0 ? accessories.slice(0, 2) : [ROOM_DEFAULT_ACCESSORY[roomId]];
+
+  ctx.save();
+  resolved.forEach((acc, idx) => {
+    const side = idx === 0 ? primarySide : secondarySide;
+    if (acc === 'candle_books') {
+      const cx = side === 'left' ? width * (isV ? 0.14 : 0.12) : width * (isV ? 0.86 : 0.88);
+      const flameY = floorY - 118 * s - 42 * s - 44 * s;
+      const flicker = 0.85 + Math.sin(localFrame * 0.24) * 0.15 + Math.cos(localFrame * 0.39) * 0.06;
+      const swayX = Math.sin(localFrame * 0.17) * 1.4 * s;
+      drawAmberGlow(
+        ctx,
+        cx + swayX,
+        flameY,
+        62 * s * flicker,
+        desaturated ? 0.06 : 0.18 * flicker,
+        effColor,
+        desaturated,
+      );
+    } else if (acc === 'grandfather_clock') {
+      const cx = side === 'left' ? width * (isV ? 0.13 : 0.11) : width * (isV ? 0.87 : 0.89);
+      const clockH = (isV ? 470 : 350) * s;
+      const pivotY = floorY - clockH + 114 * s;
+      const swing = Math.sin(localFrame * 0.085) * 9 * s;
+      const bobY = pivotY + Math.min(125 * s, clockH * 0.34);
+      line(ctx, cx, pivotY, cx + swing, bobY, desaturated ? 'rgba(220,220,230,0.28)' : rgba(AMBER_GOLD, 0.40), 1.4 * s);
+      ctx.fillStyle = desaturated ? '#CFCFD9' : AMBER_GOLD;
+      ctx.beginPath();
+      ctx.arc(cx + swing, bobY, 6.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (acc === 'teacup_table') {
+      const cx = side === 'left' ? width * (isV ? 0.15 : 0.13) : width * (isV ? 0.85 : 0.87);
+      const cupTopY = floorY - 130 * s;
+      for (let wIdx = 0; wIdx < 2; wIdx++) {
+        const phase = ((localFrame * 0.016 + wIdx * 0.5) % 1);
+        const wy = cupTopY - phase * 42 * s;
+        const wx = cx + Math.sin(phase * 5.0 + wIdx * 2.1) * 5 * s;
+        const wa = Math.sin(phase * Math.PI) * 0.22;
+        ctx.fillStyle = desaturated ? `rgba(220,220,230,${wa.toFixed(3)})` : rgba(AMBER_CORE, wa);
+        ctx.beginPath();
+        ctx.arc(wx, wy, (3.2 + phase * 3.0) * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  });
+  ctx.restore();
+}
+
+// ---------- Layer 3: Screen-Space Dust Motes & Foreground Depth Shadow ----------
+
+export function drawNoirForegroundAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  _roomId: NoirRoomId,
+  width: number,
+  height: number,
+  floorY: number,
+  localFrame: number,
+  desaturated: boolean,
+  isDevil: boolean,
+  _accessories: DarkAccessoryId[],
+  accentHex = AMBER_GOLD,
+): void {
+  const isV = height > width;
+  const s = isV ? width / 1080 : height / 1080;
+  const moteHex = isDevil ? '#D8B4FE' : (accentHex === AMBER_GOLD ? AMBER_CORE : accentHex);
+
+  ctx.save();
+
+  // 1. Slow drifting golden dust motes catching light in the foreground depth plane
+  const moteCount = 12;
+  for (let i = 0; i < moteCount; i++) {
+    const seedX = ((i * 197 + 43) % 100) / 100;
+    const baseY = floorY - (80 + ((i * 131 + 29) % (isV ? 640 : 410))) * s;
+    const mx = width * (0.12 + seedX * 0.76) + Math.sin(localFrame * 0.022 + i * 1.3) * 14 * s;
+    const my = baseY - ((localFrame * (0.28 + (i % 3) * 0.12) + i * 19) % (120 * s));
+    const pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(localFrame * 0.05 + i * 2.1));
+    const ma = (desaturated ? 0.14 : 0.24) * pulse;
+    const mr = (1.3 + (i % 3) * 0.55) * s;
+    ctx.fillStyle = desaturated ? `rgba(235,235,245,${ma.toFixed(3)})` : rgba(moteHex, ma);
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Soft dark foreground corner framing shadow (cinematic lens depth without obscuring center faces)
+  const fgBot = ctx.createLinearGradient(0, floorY + 75 * s, 0, height);
+  fgBot.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  fgBot.addColorStop(1, 'rgba(0, 0, 0, 0.72)');
+  ctx.fillStyle = fgBot;
+  ctx.fillRect(0, floorY + 75 * s, width, height - (floorY + 75 * s));
+
+  ctx.restore();
 }
