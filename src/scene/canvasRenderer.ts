@@ -14,6 +14,7 @@ import {
 import { computeNegationCrossPlan, evaluateNegationCrossState, NegationCrossVisualState } from './negationCue';
 import { evaluateSectionCardAnim, SectionCard, wrapSectionCardTitle } from './sectionCard';
 import { findBeatAtFrame, SceneTimeline } from './timeline';
+import { resolveFigureColor } from './pronounRoles';
 import {
   AMBER_GOLD,
   DarkAccessoryId,
@@ -4783,7 +4784,7 @@ export function renderStageToCanvas(
   for (const fp of data.figures) {
     const drawX = fp.x + fp.slideOffset;
     const isDevilFigure = fp.isMain && (isDevilScene || fp.accessory === 'devil');
-    const figureColor = fp.isMain ? stageAccent : '#FFFFFF';
+    const figureColor = resolveFigureColor(fp.fig.who, stageAccent);
     // Grounded contact shadow & directional warm amber rim glow tying our stickman into the noir environment
     if (useNoirBackdrop && data.camera !== 'overhead') {
       const shRx = 62 * fp.scale;

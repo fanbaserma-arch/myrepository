@@ -9,6 +9,7 @@ import type {
   PoseName,
   VideoFormat,
 } from './types';
+import { analyzePronounRoles } from './pronounRoles';
 
 export interface ParsedStructuredBeat {
   index: number;
@@ -395,6 +396,12 @@ export function splitStructuredScriptToBeats(
     const isTwoWrong = TWO_WRONG_RE.test(action) || TWO_WRONG_RE.test(vo);
     const isCta = blk.directToCamera || Boolean(blk.onScreenText) || CTA_RE.test(labelUp);
 
+    const voRoles = analyzePronounRoles(vo);
+    const groupTone: BeatBystanderGroup['tone'] | undefined = voRoles.hasWe
+      ? 'yellow'
+      : voRoles.hasThey
+        ? 'white'
+        : undefined;
     const baseGroup: BeatBystanderGroup | undefined =
       blk.hasGroup && !blk.directToCamera
         ? {
@@ -408,6 +415,7 @@ export function splitStructuredScriptToBeats(
                   : 'listen',
             side: 'left',
             excludeTarget: true,
+            ...(groupTone ? { tone: groupTone } : {}),
           }
         : undefined;
 

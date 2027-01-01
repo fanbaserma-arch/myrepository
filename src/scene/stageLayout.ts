@@ -20,6 +20,7 @@ import {
   SLIDE_IN_FRAMES,
   stripOuterQuotes,
 } from './timeline';
+import { resolveBystanderColor } from './pronounRoles';
 import {
   ALLOWED_SCENIC_ACTIONS,
   BarrierState,
@@ -215,7 +216,7 @@ export function detectDialogueInfo(
   beat: {
     say?: string;
     figures?: BeatFigure[];
-    speechBubbles?: { who: 'a' | 'b'; text: string; style?: string }[];
+    speechBubbles?: { who: FigureWho; text: string; style?: string }[];
     bystanderGroup?: BeatBystanderGroup;
   } | null,
 ): DialogueInfo | null {
@@ -328,7 +329,8 @@ export function detectDialogueInfo(
   }
 
   const skipOtherThought =
-    Boolean(beat.bystanderGroup) ||
+    (Boolean(beat.bystanderGroup) && (beat.bystanderGroup?.tone ?? 'gray') === 'gray') ||
+    !hasB ||
     /^\s*(?:now\s+)?they\s+think\b.*\bwith\s+you\b/i.test(rawSay);
   const mOtherThought = skipOtherThought ? null : OTHER_PERSON_THOUGHT_RE.exec(rawSay);
   if (mOtherThought) {
@@ -752,7 +754,7 @@ export function computeStageFrame(
   const isManual = Boolean(beat?.manualOverride);
   const dlg = detectDialogueInfo(beat);
   let rawFigures = isManual ? (beat?.figures ?? []) : ensureInteractivePartner(beat?.figures ?? []);
-  if (!isManual && dlg?.who === 'b' && !rawFigures.some((f) => f.who === 'b') && rawFigures.length > 0) {
+  if (!isManual && dlg?.who === 'b' && !rawFigures.some((f) => f.who === 'b') && !rawFigures.some((f) => f.who === 'c') && rawFigures.length > 0 && !beat?.bystanderGroup) {
     rawFigures = [
       { ...rawFigures[0], at: 'left' },
       {
@@ -931,15 +933,20 @@ export function computeStageFrame(
   const cameraShakeY =
     impactMag > 0.08 ? Math.cos(localFrame * 2.9) * impactMag * (isVertical ? 6 : 7) : 0;
 
+  const isTriple = rawFigures.length === 3;
   const figures: ComputedFigure[] = rawFigures.map((fig, idx) => {
-    let fx = getSlotX(fig.at, width, isVertical);
+    let fx = isTriple
+      ? width * (idx === 0 ? (isVertical ? 0.19 : 0.21) : idx === 1 ? 0.5 : (isVertical ? 0.81 : 0.79))
+      : getSlotX(fig.at, width, isVertical);
     if (sameAt) {
       fx += idx === 0 ? (isVertical ? -155 : -195) : (isVertical ? 155 : 195);
     }
     const isLeftSide = isPair
       ? (sameAt ? idx === 0 : fig.at === 'left' || (fig.at === 'center' && idx === 0))
-      : false;
-    const isRightSide = isPair && !isLeftSide;
+      : isTriple
+        ? idx === 0
+        : false;
+    const isRightSide = isTriple ? idx === 2 : (isPair && !isLeftSide);
 
     let fy = isVertical ? 1310 : 825;
 
@@ -1013,10 +1020,18 @@ export function computeStageFrame(
     } else if (beat?.directToCamera && rawFigures.length === 1) {
       fx = width * 0.5;
     } else if (beat?.bystanderGroup) {
-      if (fig.who === 'a') {
-        fx = width * (isVertical ? 0.21 : 0.22);
+      if (isTriple) {
+        fx = width * (idx === 0 ? (isVertical ? 0.19 : 0.21) : idx === 1 ? 0.5 : (isVertical ? 0.81 : 0.79));
+      } else if (isPair) {
+        if (fig.who === 'a' || fig.at === 'left') {
+          fx = width * (isVertical ? 0.21 : 0.22);
+        } else {
+          fx = width * (isVertical ? 0.81 : 0.82);
+        }
       } else {
-        fx = width * (isVertical ? 0.81 : 0.82);
+        // Solo foreground figure paired with a white ('they') or yellow ('we') group sits on the opposite side
+        const grpSide = beat.bystanderGroup.side;
+        fx = width * (grpSide === 'right' ? (isVertical ? 0.22 : 0.23) : grpSide === 'left' ? (isVertical ? 0.78 : 0.77) : 0.5);
       }
     } else if (isTableGroupScene && fig.who === 'a') {
       fx = isVertical ? width * 0.24 : width * 0.28;
@@ -1115,8 +1130,8 @@ export function computeStageFrame(
       fx = prevSlotX + (fx - prevSlotX) * carryT;
     }
 
-    const speakingWhoSet = new Set<'a' | 'b'>();
-    const thinkingWhoSet = new Set<'a' | 'b'>();
+    const speakingWhoSet = new Set<FigureWho>();
+    const thinkingWhoSet = new Set<FigureWho>();
     if (!isManual && dlg) {
       if (dlg.kind === 'thought') thinkingWhoSet.add(dlg.who);
       else speakingWhoSet.add(dlg.who);
@@ -1169,7 +1184,8 @@ export function computeStageFrame(
       }
     }
     const overheadMult = camera === 'overhead' ? 0.96 : 1;
-    const scale = baseScale * sizeMult * overheadMult * confScale;
+    const tripleMult = isTriple ? (isVertical ? 0.82 : 0.92) : 1;
+    const scale = baseScale * sizeMult * overheadMult * tripleMult * confScale;
     const facing: 1 | -1 =
       (hasDoorSlam || hasOpenDoor) && fig.pose !== 'door_slam' && fig.pose !== 'open_door'
         ? -1
@@ -1279,28 +1295,55 @@ export function computeStageFrame(
     };
   });
 
-  // Compute 2-3 muted cool slate-gray bystander stick figures when beat specifies bystanderGroup
+  // Compute pronoun/context groups: gray neutral bystanders, white for 'they', yellow for 'we',
+  // plus optional opposingGroup when both 'we' (yellow) and 'they' (white) appear together.
   const bystanders: ComputedBystander[] = [];
-  if (beat?.bystanderGroup && camera !== 'close_up_eyes' && camera !== 'overhead') {
-    const bgSpec = beat.bystanderGroup;
+  const pushGroup = (bgSpec: BeatBystanderGroup, hasOpposing: boolean) => {
     const count = Math.min(3, Math.max(2, bgSpec.count || 3));
-    const slots = count === 2 ? [0.43, 0.54] : [0.40, 0.49, 0.58];
-    const depthScales = count === 2 ? [0.86, 0.81] : [0.86, 0.80, 0.84];
+    const groupColor = resolveBystanderColor(bgSpec.tone);
+    const hasTwoFg = rawFigures.length >= 2;
+    const isRightSoloGroup = bgSpec.side === 'right' && !hasTwoFg;
+    const isLeftSoloGroup = bgSpec.side === 'left' && !hasTwoFg;
+    const isCenterSoloGroup = bgSpec.side === 'center';
+    const slots = hasOpposing
+      ? bgSpec.side === 'right'
+        ? (count === 2 ? [0.68, 0.81] : [0.64, 0.75, 0.86])
+        : (count === 2 ? [0.19, 0.32] : [0.14, 0.25, 0.36])
+      : isCenterSoloGroup
+        ? (count === 2 ? [0.40, 0.60] : [0.34, 0.50, 0.66])
+        : isRightSoloGroup
+          ? (count === 2 ? [0.60, 0.75] : [0.56, 0.69, 0.82])
+          : isLeftSoloGroup
+            ? (count === 2 ? [0.25, 0.40] : [0.18, 0.31, 0.44])
+            : (count === 2 ? [0.43, 0.54] : [0.40, 0.49, 0.58]);
+    const depthScales = isCenterSoloGroup
+      ? (count === 2 ? [0.96, 0.96] : [0.92, 0.98, 0.92])
+      : hasOpposing
+        ? (count === 2 ? [0.88, 0.84] : [0.84, 0.90, 0.84])
+        : (count === 2 ? [0.86, 0.81] : [0.86, 0.80, 0.84]);
     const baseBystanderScale = isVertical ? 1.60 : 1.30;
     const bystanderFloorY = isVertical ? 1296 : 815;
+    const defaultFacing: 1 | -1 = hasOpposing
+      ? (bgSpec.side === 'left' ? 1 : -1)
+      : isCenterSoloGroup
+        ? 1
+        : isLeftSoloGroup
+          ? 1
+          : -1;
+    const baseOpacity = bgSpec.tone === 'white' || bgSpec.tone === 'yellow' ? 0.96 : 0.88;
     for (let bi = 0; bi < count; bi++) {
       const baseBx = width * slots[bi];
       const by = bystanderFloorY - (bi === 1 ? (isVertical ? 14 : 10) : 0);
       let bx = baseBx;
-      let bOpacity = 0.88;
+      let bOpacity = baseOpacity;
       let bPose: ComputedBystander['pose'] = bgSpec.state;
-      let bFacing: 1 | -1 = -1;
+      let bFacing: 1 | -1 = defaultFacing;
       let bEmotion: BeatEmotion = bgSpec.state === 'listen' ? 'curious' : 'tense';
       let poseKey: 'listen' | 'turn_away' | 'walk_away' = 'listen';
       let sampleF = 18;
       if (bgSpec.state === 'turn_away') {
         const turnT = easeOutCubic(Math.min(1, localFrame / 20));
-        bx = baseBx - turnT * (isVertical ? 22 + bi * 5 : 26 + bi * 5);
+        bx = baseBx + (defaultFacing > 0 ? -1 : 1) * turnT * (isVertical ? 22 + bi * 5 : 26 + bi * 5);
         bPose = 'turn_away';
         poseKey = 'turn_away';
         bEmotion = 'tense';
@@ -1314,8 +1357,9 @@ export function computeStageFrame(
       } else if (bgSpec.state === 'exit_frame') {
         const exitDur = Math.max(24, Math.min(34, beatDurationFrames * 0.65));
         const exitT = easeInOutCubic(Math.min(1, Math.max(0, localFrame - bi * 3) / exitDur));
-        bx = baseBx - exitT * (baseBx + 220);
-        bOpacity = Math.max(0, 0.88 * (1 - exitT * 1.12));
+        const exitDir = bgSpec.side === 'right' ? 1 : -1;
+        bx = baseBx + exitDir * exitT * (exitDir < 0 ? baseBx + 220 : width - baseBx + 220);
+        bOpacity = Math.max(0, baseOpacity * (1 - exitT * 1.12));
         bPose = 'exit_frame';
         poseKey = 'walk_away';
         sampleF = localFrame;
@@ -1327,13 +1371,19 @@ export function computeStageFrame(
           scale: baseBystanderScale * depthScales[bi],
           facing: bFacing,
           opacity: bOpacity,
-          color: '#828998',
+          color: groupColor,
           pose: bPose,
           emotion: bEmotion,
           geo: getPoseGeometry(poseKey, sampleF, 1.0),
         });
       }
     }
+  };
+  if (beat?.bystanderGroup && camera !== 'close_up_eyes' && camera !== 'overhead') {
+    pushGroup(beat.bystanderGroup, Boolean(beat.opposingGroup));
+  }
+  if (beat?.opposingGroup && camera !== 'close_up_eyes' && camera !== 'overhead') {
+    pushGroup(beat.opposingGroup, Boolean(beat.bystanderGroup));
   }
 
   // Camera focal point: smoothly pan toward active speaker while strictly clamping

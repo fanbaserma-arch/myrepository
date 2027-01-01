@@ -2080,10 +2080,12 @@ def _align_beat_choreography_to_sentence(
 
     figs = [dict(f) for f in (item.get("figures") or [])]
     if not figs:
+        if isinstance(item.get("bystanderGroup"), dict):
+            return item
         figs = [{"who": "a", "pose": "explain", "at": "center"}]
 
     dlg = detect_dialogue_info(item)
-    if dlg and dlg.get("who") == "b" and not any(f.get("who") == "b" for f in figs):
+    if dlg and dlg.get("who") == "b" and not any(f.get("who") in ("b", "c") for f in figs) and not isinstance(item.get("bystanderGroup"), dict):
         figs[0]["at"] = "left"
         figs.append({
             "who": "b",
@@ -2263,8 +2265,9 @@ def sanitize_beats(
             title = " ".join([w for w in title_words if w][:5])
 
         raw_figs = b.get("figures") if isinstance(b.get("figures"), list) else []
+        has_group_obj = isinstance(b.get("bystanderGroup"), dict)
         figs: List[Dict[str, Any]] = []
-        for idx, f in enumerate(raw_figs[:2]):
+        for idx, f in enumerate(raw_figs[:3]):
             if not isinstance(f, dict):
                 continue
             pose = str(f.get("pose") or "idle")
@@ -2275,8 +2278,9 @@ def sanitize_beats(
             at = str(f.get("at") or "center")
             if at not in ("left", "center", "right"):
                 at = "center"
-            who = "b" if f.get("who") == "b" else ("b" if idx == 1 else "a")
-            fig_obj: Dict[str, Any] = {"who": who, "pose": pose, "at": at}
+            raw_who = f.get("who")
+            who = raw_who if raw_who in ("a", "b", "c") else ("b" if idx == 1 else ("c" if idx == 2 else "a"))
+            fig_obj: Dict[str, Any] = {"who": who, "pose": pose, "at": at, "isMain": who == "a"}
             emo = f.get("emotion")
             if isinstance(emo, str) and emo in ALLOWED_EMOTIONS:
                 fig_obj["emotion"] = emo
@@ -2293,12 +2297,14 @@ def sanitize_beats(
             if gen in ("neutral", "girl", "boy"):
                 fig_obj["gender"] = gen
             figs.append(fig_obj)
-        if not figs:
-            figs = [{"who": "a", "pose": "idle", "at": "center"}]
+        if not figs and not has_group_obj:
+            figs = [{"who": "a", "pose": "idle", "at": "center", "isMain": True}]
         is_manual = b.get("manualOverride") is True
         is_love_or_girl = script_has_girl or bool(_ROMANTIC_GIRL_RE.search(say))
         if not is_manual:
             for fobj in figs:
+                if fobj.get("who") == "c":
+                    continue
                 if fobj.get("who") == "b" and default_secondary_gender in ("boy", "girl"):
                     fobj["gender"] = default_secondary_gender
                 elif is_love_or_girl and (not fobj.get("gender") or fobj.get("gender") == "neutral"):
@@ -2315,7 +2321,7 @@ def sanitize_beats(
         if isinstance(camera, str) and camera in ALLOWED_CAMERAS and camera != "normal":
             item["camera"] = camera
         cam_focus = b.get("cameraFocus")
-        if cam_focus in ("a", "b", "center"):
+        if cam_focus in ("a", "b", "c", "center"):
             item["cameraFocus"] = cam_focus
         barrier = b.get("barrier")
         if isinstance(barrier, str) and barrier in ALLOWED_BARRIERS and barrier != "none":
@@ -2342,7 +2348,7 @@ def sanitize_beats(
                 if isinstance(sb, dict) and str(sb.get("text") or "").strip():
                     style = sb.get("style") if sb.get("style") in ("normal", "shout", "question", "check", "thought") else "normal"
                     bubbles.append({
-                        "who": "b" if sb.get("who") == "b" else "a",
+                        "who": sb.get("who") if sb.get("who") in ("a", "b", "c") else "a",
                         "text": str(sb.get("text")).strip()[:MAX_SPEECH_BUBBLE_CHARS],
                         "style": str(style),
                     })
@@ -2351,7 +2357,7 @@ def sanitize_beats(
             elif is_manual:
                 item["speechBubbles"] = []
         arrow = b.get("arrow")
-        if isinstance(arrow, dict) and arrow.get("from") in ("a", "b") and arrow.get("to") in ("a", "b"):
+        if isinstance(arrow, dict) and arrow.get("from") in ("a", "b", "c") and arrow.get("to") in ("a", "b", "c"):
             item["arrow"] = {"from": arrow["from"], "to": arrow["to"]}
         sc = b.get("sectionCard")
         if isinstance(sc, dict) and str(sc.get("title") or "").strip():
@@ -2380,16 +2386,30 @@ def sanitize_beats(
                 item["stylePalette"] = safe_pal
         if b.get("loopEnding") is True:
             item["loopEnding"] = True
-        bg = b.get("bystanderGroup")
-        if isinstance(bg, dict) and bg.get("state") in ("listen", "turn_away", "exit_frame", "glance_target"):
-            cnt_raw = bg.get("count")
+        def _sanitize_group_obj(raw_g: Any) -> Optional[Dict[str, Any]]:
+            if not isinstance(raw_g, dict) or raw_g.get("state") not in ("listen", "turn_away", "exit_frame", "glance_target"):
+                return None
+            cnt_raw = raw_g.get("count")
             cnt = max(2, min(3, int(cnt_raw))) if isinstance(cnt_raw, (int, float)) else 3
-            item["bystanderGroup"] = {
+            raw_side = raw_g.get("side")
+            g_side = raw_side if raw_side in ("left", "right", "center") else "left"
+            g_out: Dict[str, Any] = {
                 "count": cnt,
-                "state": str(bg.get("state")),
-                "side": "right" if bg.get("side") == "right" else "left",
-                "excludeTarget": bool(bg.get("excludeTarget", True)),
+                "state": str(raw_g.get("state")),
+                "side": g_side,
+                "excludeTarget": bool(raw_g.get("excludeTarget", True)),
             }
+            raw_tone = raw_g.get("tone")
+            if raw_tone in ("gray", "white", "yellow"):
+                g_out["tone"] = str(raw_tone)
+            return g_out
+
+        clean_bg = _sanitize_group_obj(b.get("bystanderGroup"))
+        if clean_bg is not None:
+            item["bystanderGroup"] = clean_bg
+        clean_og = _sanitize_group_obj(b.get("opposingGroup"))
+        if clean_og is not None:
+            item["opposingGroup"] = clean_og
         if b.get("targetReaction") == "flinch":
             item["targetReaction"] = "flinch"
         if b.get("warningAccent") is True:

@@ -2749,6 +2749,67 @@ class TestStructuredBeatDirectives(unittest.TestCase):
             raw_bytes = renderer.render_frame_rgb_bytes(item["start_frame"] + 12)
             self.assertEqual(len(raw_bytes), 1080 * 1920 * 3)
 
+    def test_pronoun_roles_and_group_tones_parity(self) -> None:
+        raw = [
+            {
+                "say": "I stay calm while you point at him.",
+                "figures": [
+                    {"who": "a", "pose": "explain", "at": "left", "emotion": "confident", "isMain": True},
+                    {"who": "b", "pose": "point", "at": "center", "emotion": "tense", "isMain": False},
+                    {"who": "c", "pose": "listen", "at": "right", "emotion": "neutral", "isMain": False, "gender": "boy"},
+                ],
+                "speechBubbles": [{"who": "c", "text": "Wait.", "style": "normal"}],
+                "arrow": {"from": "a", "to": "c"},
+            },
+            {
+                "say": "We stay quiet while they panic.",
+                "figures": [],
+                "bystanderGroup": {"count": 3, "state": "listen", "side": "left", "tone": "yellow"},
+                "opposingGroup": {"count": 3, "state": "listen", "side": "right", "tone": "white"},
+            },
+            {
+                "say": "Wij blijven sterk.",
+                "figures": [],
+                "bystanderGroup": {"count": 3, "state": "listen", "side": "center", "tone": "yellow"},
+            },
+            {
+                "say": "They talk behind your back.",
+                "figures": [{"who": "b", "pose": "listen", "at": "left", "emotion": "confident", "isMain": False}],
+                "bystanderGroup": {"count": 3, "state": "listen", "side": "right", "tone": "white"},
+            },
+        ]
+        cleaned = worker.sanitize_beats(raw)
+        self.assertEqual(len(cleaned[0]["figures"]), 3)
+        self.assertEqual([f["who"] for f in cleaned[0]["figures"]], ["a", "b", "c"])
+        self.assertFalse(cleaned[0]["figures"][2]["isMain"])
+        self.assertEqual(cleaned[0]["figures"][2]["gender"], "boy")
+        self.assertEqual(cleaned[0]["speechBubbles"][0]["who"], "c")
+        self.assertEqual(cleaned[0]["arrow"], {"from": "a", "to": "c"})
+
+        self.assertEqual(cleaned[1]["figures"], [])
+        self.assertEqual(cleaned[1]["bystanderGroup"]["tone"], "yellow")
+        self.assertEqual(cleaned[1]["bystanderGroup"]["side"], "left")
+        self.assertEqual(cleaned[1]["opposingGroup"]["tone"], "white")
+        self.assertEqual(cleaned[1]["opposingGroup"]["side"], "right")
+
+        self.assertEqual(cleaned[2]["figures"], [])
+        self.assertEqual(cleaned[2]["bystanderGroup"]["side"], "center")
+        self.assertEqual(cleaned[2]["bystanderGroup"]["tone"], "yellow")
+
+        self.assertEqual(cleaned[3]["figures"][0]["who"], "b")
+        self.assertEqual(cleaned[3]["bystanderGroup"]["tone"], "white")
+
+        try:
+            import numpy as _np  # noqa: F401
+            from PIL import Image as _Img  # noqa: F401
+        except ImportError:
+            return
+        durs = [2.0, 2.0, 2.0, 2.0]
+        renderer = scene_renderer.FastStageRenderer(fmt="9:16", beats=cleaned, beat_durations=durs)
+        for item in renderer.items:
+            raw_bytes = renderer.render_frame_rgb_bytes(item["start_frame"] + 16)
+            self.assertEqual(len(raw_bytes), 1080 * 1920 * 3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

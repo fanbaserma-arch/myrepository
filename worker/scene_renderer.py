@@ -4839,14 +4839,19 @@ class FastStageRenderer:
         shake_x = math.sin(local_frame * 2.6) * impact_mag * (10.0 if self.is_vertical else 12.0) if impact_mag > 0.08 else 0.0
         shake_y = math.cos(local_frame * 2.9) * impact_mag * (6.0 if self.is_vertical else 7.0) if impact_mag > 0.08 else 0.0
 
+        is_triple = len(figs) == 3
         fig_positions: List[Dict[str, Any]] = []
         for idx, fig in enumerate(figs):
             pose = sanitize_pose(fig.get("pose"))
-            fx = _get_slot_x(str(fig.get("at") or "center"), self.width, self.is_vertical)
+            if is_triple:
+                t_slot = (0.19 if self.is_vertical else 0.21) if idx == 0 else (0.5 if idx == 1 else (0.81 if self.is_vertical else 0.79))
+                fx = self.width * t_slot
+            else:
+                fx = _get_slot_x(str(fig.get("at") or "center"), self.width, self.is_vertical)
             if same_at:
                 fx += (-155.0 if self.is_vertical else -195.0) if idx == 0 else (155.0 if self.is_vertical else 195.0)
-            is_left_side = is_pair and ((idx == 0) if same_at else (fig.get("at") == "left" or (fig.get("at") == "center" and idx == 0)))
-            is_right_side = is_pair and not is_left_side
+            is_left_side = (idx == 0) if is_triple else (is_pair and ((idx == 0) if same_at else (fig.get("at") == "left" or (fig.get("at") == "center" and idx == 0))))
+            is_right_side = (idx == 2) if is_triple else (is_pair and not is_left_side)
             fy = 1310.0 if self.is_vertical else 825.0
 
             if is_hug_pair:
@@ -4907,10 +4912,17 @@ class FastStageRenderer:
             elif beat.get("directToCamera") is True and len(figs) == 1:
                 fx = self.width * 0.5
             elif isinstance(beat.get("bystanderGroup"), dict):
-                if fig.get("who") != "b":
-                    fx = self.width * (0.21 if self.is_vertical else 0.22)
+                if is_triple:
+                    t_slot = (0.19 if self.is_vertical else 0.21) if idx == 0 else (0.5 if idx == 1 else (0.81 if self.is_vertical else 0.79))
+                    fx = self.width * t_slot
+                elif is_pair:
+                    if fig.get("who") == "a" or fig.get("at") == "left":
+                        fx = self.width * (0.21 if self.is_vertical else 0.22)
+                    else:
+                        fx = self.width * (0.81 if self.is_vertical else 0.82)
                 else:
-                    fx = self.width * (0.81 if self.is_vertical else 0.82)
+                    g_side = beat["bystanderGroup"].get("side")
+                    fx = self.width * ((0.22 if self.is_vertical else 0.23) if g_side == "right" else ((0.78 if self.is_vertical else 0.77) if g_side == "left" else 0.5))
             elif is_table_group_scene and fig.get("who") != "b":
                 fx = self.width * (0.24 if self.is_vertical else 0.28)
             elif has_litter_trash and len(figs) == 1:
@@ -4960,6 +4972,8 @@ class FastStageRenderer:
                     fig_mult *= 1.05
             if camera == "overhead":
                 fig_mult *= 0.96
+            if is_triple:
+                fig_mult *= (0.82 if self.is_vertical else 0.92)
             sc = base_sc * fig_mult
             if (has_door_slam or has_open_door) and pose not in ("door_slam", "open_door"):
                 facing = -1
@@ -5354,27 +5368,48 @@ class FastStageRenderer:
         action_energy = 1.0 if self.is_vertical else 1.18
         # Still-photo Ken Burns mode for Unspoken_Standard noir: lock crisp hero keyframe 18 (zero limb flailing/slide-in)
         pose_sample_frame = 18 if use_noir_bg else local_frame
-        # Render 2-3 muted cool slate-gray bystanders behind main characters when bystanderGroup is active
-        bg_spec = beat.get("bystanderGroup")
-        if isinstance(bg_spec, dict) and camera not in ("close_up_eyes", "overhead"):
-            b_count = max(2, min(3, int(bg_spec.get("count") or 3)))
-            b_state = str(bg_spec.get("state") or "listen")
-            b_slots = (0.43, 0.54) if b_count == 2 else (0.40, 0.49, 0.58)
-            b_depths = (0.86, 0.81) if b_count == 2 else (0.86, 0.80, 0.84)
+        # Render pronoun/context groups: gray bystanders, white for 'they', yellow for 'we', plus opposingGroup
+        def _render_group_spec(g_spec: Dict[str, Any], has_opposing: bool) -> None:
+            b_count = max(2, min(3, int(g_spec.get("count") or 3)))
+            b_state = str(g_spec.get("state") or "listen")
+            g_side = str(g_spec.get("side") or "left")
+            g_tone = str(g_spec.get("tone") or "gray")
+            group_rgb = (255, 255, 255) if g_tone == "white" else ((244, 227, 74) if g_tone == "yellow" else (130, 137, 152))
+            has_two_fg = len(figs) >= 2
+            is_right_solo = g_side == "right" and not has_two_fg
+            is_left_solo = g_side == "left" and not has_two_fg
+            is_center_solo = g_side == "center"
+            if has_opposing:
+                b_slots = ((0.68, 0.81) if b_count == 2 else (0.64, 0.75, 0.86)) if g_side == "right" else ((0.19, 0.32) if b_count == 2 else (0.14, 0.25, 0.36))
+                b_depths = (0.88, 0.84) if b_count == 2 else (0.84, 0.90, 0.84)
+            elif is_center_solo:
+                b_slots = (0.40, 0.60) if b_count == 2 else (0.34, 0.50, 0.66)
+                b_depths = (0.96, 0.96) if b_count == 2 else (0.92, 0.98, 0.92)
+            elif is_right_solo:
+                b_slots = (0.60, 0.75) if b_count == 2 else (0.56, 0.69, 0.82)
+                b_depths = (0.86, 0.81) if b_count == 2 else (0.86, 0.80, 0.84)
+            elif is_left_solo:
+                b_slots = (0.25, 0.40) if b_count == 2 else (0.18, 0.31, 0.44)
+                b_depths = (0.86, 0.81) if b_count == 2 else (0.86, 0.80, 0.84)
+            else:
+                b_slots = (0.43, 0.54) if b_count == 2 else (0.40, 0.49, 0.58)
+                b_depths = (0.86, 0.81) if b_count == 2 else (0.86, 0.80, 0.84)
+            default_facing = (1 if g_side == "left" else -1) if has_opposing else (1 if (is_center_solo or is_left_solo) else -1)
+            base_op = 0.96 if g_tone in ("white", "yellow") else 0.88
             base_b_scale = 1.60 if self.is_vertical else 1.30
             b_floor_y = 1296.0 if self.is_vertical else 815.0
             for bi in range(b_count):
                 base_bx = self.width * b_slots[bi]
                 by = b_floor_y - ((14.0 if self.is_vertical else 10.0) if bi == 1 else 0.0)
                 bx = base_bx
-                b_op = 0.88
+                b_op = base_op
                 b_pose = "listen"
-                b_facing = -1
+                b_facing = default_facing
                 b_emo = "curious"
                 b_sample_f = 18
                 if b_state == "turn_away":
                     turn_t = _ease_out_cubic(min(1.0, local_frame / 20.0))
-                    bx = base_bx - turn_t * ((22.0 if self.is_vertical else 26.0) + bi * 5.0)
+                    bx = base_bx + (-1.0 if default_facing > 0 else 1.0) * turn_t * ((22.0 if self.is_vertical else 26.0) + bi * 5.0)
                     b_pose = "turn_away"
                     b_emo = "tense"
                 elif b_state == "glance_target":
@@ -5386,8 +5421,10 @@ class FastStageRenderer:
                 elif b_state == "exit_frame":
                     exit_dur = max(24.0, min(34.0, beat_dur_frames * 0.65))
                     exit_t = _ease_in_out_cubic(min(1.0, max(0.0, local_frame - bi * 3.0) / exit_dur))
-                    bx = base_bx - exit_t * (base_bx + 220.0)
-                    b_op = max(0.0, 0.88 * (1.0 - exit_t * 1.12))
+                    exit_dir = 1.0 if g_side == "right" else -1.0
+                    travel = (base_bx + 220.0) if exit_dir < 0 else (self.width - base_bx + 220.0)
+                    bx = base_bx + exit_dir * exit_t * travel
+                    b_op = max(0.0, base_op * (1.0 - exit_t * 1.12))
                     b_pose = "walk_away"
                     b_sample_f = local_frame
                 if b_op > 0.01:
@@ -5403,13 +5440,21 @@ class FastStageRenderer:
                         camera=camera,
                         geo_override=get_pose_geometry(b_pose, b_sample_f, 1.0),
                         accent_rgb=accent_rgb,
-                        color_override_rgb=(130, 137, 152),
+                        color_override_rgb=group_rgb,
                     )
                     self._alpha_paste_np(frame_u8, b_sprite, int(round(bx)) - bax, int(round(by)) - bay)
 
+        bg_spec = beat.get("bystanderGroup")
+        og_spec = beat.get("opposingGroup")
+        if isinstance(bg_spec, dict) and camera not in ("close_up_eyes", "overhead"):
+            _render_group_spec(bg_spec, isinstance(og_spec, dict))
+        if isinstance(og_spec, dict) and camera not in ("close_up_eyes", "overhead"):
+            _render_group_spec(og_spec, isinstance(bg_spec, dict))
+
         for fp in fig_positions:
             fig = fp["fig"]
-            who_id = "b" if fig.get("who") == "b" else "a"
+            raw_who_id = fig.get("who")
+            who_id = raw_who_id if raw_who_id in ("a", "b", "c") else "a"
             fp_by_who[who_id] = fp
             pose = sanitize_pose(fig.get("pose"))
             raw_geo = get_pose_geometry(pose, pose_sample_frame, action_energy)
@@ -5489,6 +5534,7 @@ class FastStageRenderer:
                 camera=camera,
                 geo_override=geo,
                 accent_rgb=accent_rgb,
+                color_override_rgb=((126, 168, 230) if who_id == "c" else None),
             )
             left = int(round(fp["x"] + slide_off + flinch_x_off)) - ax
             top = int(round(fp["y"])) - ay

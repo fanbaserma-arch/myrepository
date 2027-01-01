@@ -2,6 +2,7 @@ import { defaultEmotionForPose, sanitizeEmotion, sanitizePose } from './poses';
 import { sanitizeMotionCard, sanitizeStylePalette } from './hyperMotion';
 import { SECTION_CARD_DURATION_SEC, splitScriptWithSections } from './sectionCard';
 import { isStructuredBeatScript, splitStructuredScriptToBeats } from './structuredScript';
+import { analyzePronounRoles } from './pronounRoles';
 import {
   ALLOWED_CAMERAS,
   ALLOWED_FIGURE_FX,
@@ -12,11 +13,13 @@ import {
   BarrierState,
   Beat,
   BeatArrow,
+  BeatBystanderGroup,
   BeatCamera,
   BeatEmotion,
   BeatFigure,
   BeatProp,
   BeatSpeechBubble,
+  BystanderGroupTone,
   CharacterAccessory,
   ContrastTone,
   FigureAt,
@@ -1717,23 +1720,277 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       ];
     }
 
+    // Canonical pronoun-to-character & group color mapping:
+    // I/ik -> yellow ('a'), you/jij -> white ('b'), he/she/hij/zij(sg) -> 3rd person ('c'),
+    // they/hen/hun/zij(pl) -> white group, we/wij/ons -> yellow group.
+    const sayTrimmedForRoles = say.trim();
+    const isQuotedOtherVoice =
+      speechCue?.who === 'b' ||
+      /^["“'‘].+["”'’][.?!]*$/.test(sayTrimmedForRoles) &&
+        /\b(?:their|they|someone|he|she|hij|zij|iemand)\b/i.test(idx > 0 ? (clauses[idx - 1] ?? '') : '');
+    const sayForRoles =
+      speechCue?.who === 'b'
+        ? say.replace(/["“][^"”]*["”]|'[^']*'/g, ' ')
+        : say;
+    const pronounRoles = analyzePronounRoles(
+      isQuotedOtherVoice && /^["“'‘]/.test(sayTrimmedForRoles) ? '' : sayForRoles,
+    );
+    let opposingGroup: BeatBystanderGroup | undefined;
+    const isReputationLockedBeat =
+      narrativeCtx.isBehindBackStory &&
+      (isBehindBackTell || isBehindBackDoubt || isGoingThroughLotQuote || isToldYouQuote || isFriendsExit || isFriendsGone || isCheckQuestion || isAskLead || isSomeoneDefendedQuote || isPhoneReplyContext || isSendMessage);
+    const hasLockedBubbleSpeaker = Boolean(overrideBubble?.some((sb) => sb.who === 'a'));
+    const beatIsDarkPre =
+      scriptIsDarkPsychology || isDarkPsychologyText(say) || isDevilScare || isDevilThreat || isDevilTaunt;
+    const isTwoPersonPhysicalAction =
+      adjustedUseTwo &&
+      (poseA === 'hug' ||
+        poseA === 'kiss' ||
+        poseA === 'punch' ||
+        poseA === 'walk_and_punch' ||
+        poseA === 'argue' ||
+        poseA === 'door_slam' ||
+        poseA === 'open_door' ||
+        poseA === 'whisper');
+    const isStrongSelfActionPose =
+      poseA === 'door_slam' ||
+      poseA === 'open_door' ||
+      poseA === 'climb_stairs' ||
+      poseA === 'sit_think' ||
+      poseA === 'litter_trash' ||
+      poseA === 'scroll_phone' ||
+      poseA === 'pull_strings' ||
+      poseA === 'wear_mask' ||
+      poseA === 'brag_tall' ||
+      poseA === 'sit_throne' ||
+      poseA === 'punch' ||
+      poseA === 'walk_and_punch' ||
+      poseA === 'hug' ||
+      poseA === 'kiss' ||
+      poseA === 'argue' ||
+      poseA === 'shout';
+
+    if (beatIsDarkPre || (isReputationLockedBeat && hasLockedBubbleSpeaker)) {
+      if (bystanderGroup && !bystanderGroup.tone) {
+        if (pronounRoles.hasWe) bystanderGroup = { ...bystanderGroup, tone: 'yellow' };
+        else if (pronounRoles.hasThey) bystanderGroup = { ...bystanderGroup, tone: 'white' };
+      }
+    } else if (isTwoPersonPhysicalAction) {
+      // Preserve both interacting characters for physical/door scenes (hug, kiss, punch, argue, door_slam, whisper)
+      const hasI = pronounRoles.hasI;
+      const hasYou = pronounRoles.hasYou;
+      const hasThird = pronounRoles.hasThirdPerson;
+      if (bystanderGroup && !bystanderGroup.tone) {
+        if (pronounRoles.hasWe) bystanderGroup = { ...bystanderGroup, tone: 'yellow' };
+        else if (pronounRoles.hasThey) bystanderGroup = { ...bystanderGroup, tone: 'white' };
+      }
+      if (hasThird && !hasI && !hasYou && !hasLockedBubbleSpeaker && !isReputationLockedBeat && figures.length >= 2) {
+        const actor = figures[0];
+        const partner = figures[1];
+        figures = [
+          {
+            ...actor,
+            who: 'c',
+            isMain: false,
+            gender: pronounRoles.thirdPersonGender !== 'neutral' ? pronounRoles.thirdPersonGender : actor.gender,
+          },
+          partner,
+        ];
+      }
+    } else if (!isReputationLockedBeat) {
+      const hasI = pronounRoles.hasI;
+      const hasYou = pronounRoles.hasYou;
+      const hasThird = pronounRoles.hasThirdPerson;
+      const hasThey = pronounRoles.hasThey;
+      const hasWe = pronounRoles.hasWe;
+      const thirdGender: FigureGender = pronounRoles.thirdPersonGender;
+      const baseGroupPose: BeatBystanderGroup['state'] =
+        /\b(?:walk(?:s|ing)?\s+away|leave(?:s|ing)?|exit(?:s|ing)?|lopen?\s+weg|vertrekk)\b/i.test(say)
+          ? 'exit_frame'
+          : /\b(?:turn(?:s|ing)?\s+away|ignore(?:s|ing)?|draai(?:t|en)?\s+.*weg|neger)\b/i.test(say)
+            ? 'turn_away'
+            : /\b(?:glance(?:s|ing)?|stare(?:s|ing)?|look(?:s|ing)?\s+at|kijk(?:t|en)?\s+naar)\b/i.test(say)
+              ? 'glance_target'
+              : 'listen';
+
+      // Group colors from pronouns ('we' -> yellow group, 'they' -> white group)
+      if (hasWe && hasThey) {
+        bystanderGroup = { count: 3, state: baseGroupPose, side: 'left', tone: 'yellow', excludeTarget: true };
+        opposingGroup = { count: 3, state: 'listen', side: 'right', tone: 'white', excludeTarget: true };
+      } else if (hasWe) {
+        const groupSide: BeatBystanderGroup['side'] = hasYou || hasThird ? 'left' : 'center';
+        bystanderGroup = {
+          ...(bystanderGroup ?? { count: 3, state: baseGroupPose, excludeTarget: true }),
+          side: groupSide,
+          tone: 'yellow',
+        };
+      } else if (hasThey) {
+        const hasSingleNonGroup = hasI || hasYou || hasThird;
+        const groupSide: BeatBystanderGroup['side'] =
+          hasSingleNonGroup ? 'right' : 'center';
+        bystanderGroup = {
+          ...(bystanderGroup ?? { count: 3, state: baseGroupPose, excludeTarget: true }),
+          side: bystanderGroup ? bystanderGroup.side : groupSide,
+          tone: 'white',
+        };
+      }
+
+      const prevA = figures.find((f) => f.who === 'a');
+      const prevB = figures.find((f) => f.who === 'b');
+
+      // Build explicit pronoun-accurate foreground figures
+      const makeC = (atSlot: FigureAt, isSoloActor = false): BeatFigure => {
+        const cPose: PoseName = isSoloActor && isStrongSelfActionPose
+          ? poseA
+          : OTHER_PERSON_RETREAT_RE.test(say)
+            ? /\b(?:walk|loopt?)\s*away|\bloopt?\s+weg\b|\bweglop/i.test(say)
+              ? 'walk_away'
+              : 'step_back'
+            : OTHER_PERSON_TALKING_RE.test(say)
+              ? 'talk'
+              : OTHER_PERSON_WARM_RE.test(say)
+                ? 'smile'
+                : /\b(?:think|wonder|assum|believ|decid|denk|dacht|twijfel)/i.test(say)
+                  ? 'think'
+                  : isSoloActor
+                    ? (poseA !== 'listen' && poseA !== 'idle' ? poseA : (poseB ?? 'listen'))
+                    : (poseB ?? 'listen');
+        const cEmo: BeatEmotion = isSoloActor && isStrongSelfActionPose
+          ? emotionA
+          : cPose === 'smile'
+            ? 'happy'
+            : cPose === 'walk_away' || cPose === 'step_back'
+              ? 'tense'
+              : cPose === 'think'
+                ? 'curious'
+                : emotionA === 'angry'
+                  ? 'tense'
+                  : 'neutral';
+        const cFx: FigureFx | undefined =
+          speechCue?.who === 'b' && speechCue.kind !== 'thought' && !bystanderGroup
+            ? 'sound_waves'
+            : isSoloActor && isStrongSelfActionPose
+              ? fxA
+              : undefined;
+        return {
+          who: 'c',
+          pose: cPose,
+          at: atSlot,
+          emotion: cEmo,
+          isMain: false,
+          gender: thirdGender !== 'neutral' ? thirdGender : 'neutral',
+          ...(isSoloActor && scaleA ? { scale: scaleA } : {}),
+          ...(cFx ? { fx: cFx } : {}),
+        };
+      };
+
+      const makeA = (atSlot: FigureAt): BeatFigure => ({
+        ...(prevA ?? {
+          who: 'a' as const,
+          pose: poseA,
+          emotion: emotionA,
+          isMain: true,
+          gender: options?.defaultPrimaryGender ?? 'boy',
+        }),
+        who: 'a',
+        at: atSlot,
+        isMain: true,
+      });
+
+      const makeB = (atSlot: FigureAt, inheritSelfAction = false): BeatFigure => {
+        const base = prevB ?? {
+          who: 'b' as const,
+          pose: poseB ?? 'listen',
+          emotion: 'neutral' as BeatEmotion,
+          isMain: false,
+          gender: options?.defaultSecondaryGender ?? 'neutral',
+        };
+        const shouldInherit =
+          inheritSelfAction &&
+          poseA === 'scroll_phone' &&
+          (base.pose === 'listen' || base.pose === 'idle' || base.pose === 'step_back');
+        return {
+          ...base,
+          who: 'b',
+          at: atSlot,
+          isMain: false,
+          ...(shouldInherit ? { pose: poseA, emotion: emotionA, ...(fxA ? { fx: fxA } : {}) } : {}),
+        };
+      };
+
+      if (hasI && hasYou && hasThird) {
+        figures = [makeA('left'), makeB('center', true), makeC('right')];
+      } else if (hasI && hasThird) {
+        figures = [makeA('left'), makeC('right')];
+      } else if (hasYou && hasThird) {
+        const bRetreatConflict = OTHER_PERSON_RETREAT_RE.test(say) && !/\b(?:you|jij|je)\s+(?:walk|step|pull|turn|loop|draai|trek)/i.test(say);
+        const bFig = makeB('left', true);
+        if (bRetreatConflict && (bFig.pose === 'walk_away' || bFig.pose === 'step_back' || bFig.pose === 'turn_away')) {
+          bFig.pose = /\b(?:talk|speak|praat|praten|zeg)/i.test(say) ? 'talk' : 'listen';
+          bFig.emotion = 'neutral';
+        }
+        figures = [bFig, makeC('right')];
+      } else if (hasThird && !hasI && !hasYou) {
+        const cSide: FigureAt = bystanderGroup ? (bystanderGroup.side === 'left' ? 'right' : 'left') : 'center';
+        figures = [makeC(cSide, true)];
+      } else if (hasWe && hasThey && !hasI && !hasYou && !hasThird) {
+        figures = [];
+      } else if ((hasWe || hasThey) && !hasI && !hasYou && !hasThird) {
+        figures = [];
+      } else if (hasYou && !hasI && !hasThird && !hasWe && !hasThey && !adjustedUseTwo && !bystanderGroup) {
+        // Pure solo "you/jij" line -> white character ('b') solo
+        figures = [makeB('center', true)];
+        figures[0].pose = poseA;
+        figures[0].emotion = emotionA;
+        if (fxA) figures[0].fx = fxA;
+        if (scaleA) figures[0].scale = scaleA;
+      } else if (hasI && !hasYou && !hasThird && (hasThey || hasWe)) {
+        // "I watched them" -> yellow ('a') on opposite side of group
+        figures = [makeA(bystanderGroup?.side === 'left' ? 'right' : 'left')];
+      } else if (hasYou && !hasI && !hasThird && (hasThey || hasWe)) {
+        // "They think you are confident" / "We watched you" -> white ('b') paired with group on opposite side
+        const bIsThinking =
+          (speechCue?.who === 'b' && speechCue.kind === 'thought') ||
+          /\b(?:decid|think|wonder|assum|believ|denk|dacht|twijfel)/i.test(say);
+        const bPose: PoseName = bIsThinking
+          ? 'think'
+          : poseA === 'scroll_phone'
+            ? 'scroll_phone'
+            : 'listen';
+        figures = [makeB(bystanderGroup?.side === 'left' ? 'right' : 'left', true)];
+        figures[0].pose = bPose;
+        figures[0].emotion = bIsThinking ? 'curious' : 'confident';
+        if (bIsThinking) delete figures[0].fx;
+      }
+    } else if (pronounRoles.hasThey && bystanderGroup && !bystanderGroup.tone) {
+      // On "Now they think something's wrong with you" -> mark 'they' group white while keeping "tell everyone" gray
+      bystanderGroup = { ...bystanderGroup, tone: 'white' };
+    }
+
     // Speech bubbles strictly match the character who is speaking, shouting, asking, or landing the closing result
     let speechBubbles: BeatSpeechBubble[] | undefined;
     if (overrideBubble) {
       speechBubbles = overrideBubble;
     } else if (!suppressBubbles && !scenicAction && camera !== 'close_up_eyes') {
       if (speechCue && speechCue.text) {
-        const bubbleWho: 'a' | 'b' = speechCue.who === 'b' && adjustedUseTwo ? 'b' : 'a';
+        const bubbleWho: FigureWho =
+          speechCue.who === 'b' && figures.some((f) => f.who === 'b')
+            ? 'b'
+            : pronounRoles.hasThirdPerson && speechCue.who === 'b' && figures.some((f) => f.who === 'c')
+              ? 'c'
+              : figures.some((f) => f.who === 'a')
+                ? 'a'
+                : (figures[0]?.who ?? (bystanderGroup?.tone === 'white' ? 'b' : 'a'));
         speechBubbles = [{ who: bubbleWho, text: speechCue.text.slice(0, MAX_SPEECH_BUBBLE_CHARS), style: speechCue.kind === 'thought' ? 'thought' : 'normal' }];
-      } else if ((poseA === 'argue' || (poseA === 'shout' && adjustedUseTwo)) && adjustedUseTwo) {
+      } else if ((poseA === 'argue' || (poseA === 'shout' && adjustedUseTwo)) && adjustedUseTwo && figures.some((f) => f.who === 'a') && figures.some((f) => f.who === 'b')) {
         speechBubbles = [
           { who: 'a', text: isNl ? 'NEE!' : 'NO!', style: 'shout' },
           { who: 'b', text: isNl ? 'HOUD OP!' : 'STOP!', style: 'shout' },
         ];
-      } else if (isLast && (poseA === 'celebrate' || poseA === 'uncross' || poseA === 'smile' || poseA === 'clap')) {
+      } else if (isLast && (poseA === 'celebrate' || poseA === 'uncross' || poseA === 'smile' || poseA === 'clap') && figures.some((f) => f.who === 'a')) {
         speechBubbles = [{ who: 'a', text: '✓', style: 'check' }];
-      } else if (say.trim().endsWith('?') && prop === 'none' && !hasScenicScene && !narrativeCtx.isBehindBackStory) {
-        speechBubbles = [{ who: 'a', text: '?', style: 'question' }];
+      } else if (say.trim().endsWith('?') && prop === 'none' && !hasScenicScene && !narrativeCtx.isBehindBackStory && figures.length > 0) {
+        speechBubbles = [{ who: figures[0].who, text: '?', style: 'question' }];
       }
     }
     if (speechBubbles) {
@@ -1759,10 +2016,13 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const isDirectional =
       poseA === 'point' || poseA === 'lean_in' || poseA === 'step_back' || poseB === 'walk_away' || poseA === 'hands_up';
     if (!suppressArrow && !prevHadArrow && prop === 'none' && (isDirectional || idx % 2 === 0 || isLast)) {
-      if (adjustedUseTwo) {
-        arrow = poseA === 'step_back' ? { from: 'b', to: 'a' } : { from: 'a', to: 'b' };
-      } else {
-        arrow = { from: 'a', to: 'a' };
+      if (figures.length >= 2) {
+        const firstWho = figures[0].who;
+        const secondWho = figures[1].who;
+        arrow = poseA === 'step_back' ? { from: secondWho, to: firstWho } : { from: firstWho, to: secondWho };
+      } else if (figures.length === 1) {
+        const onlyWho = figures[0].who;
+        arrow = { from: onlyWho, to: onlyWho };
       }
     }
 
@@ -1851,6 +2111,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       ...(speechBubbles ? { speechBubbles } : {}),
       ...(scenicAction ? { scenicAction } : {}),
       ...(bystanderGroup ? { bystanderGroup } : {}),
+      ...(opposingGroup ? { opposingGroup } : {}),
       ...(targetReaction ? { targetReaction } : {}),
       ...(warningAccent ? { warningAccent } : {}),
       ...(pauseBefore ? { pauseBefore } : {}),
@@ -2011,7 +2272,7 @@ export function alignBeatChoreographyToSentence(
   if (!say) return beat;
 
   const figs: BeatFigure[] = (beat.figures ?? []).map((f) => ({ ...f, isMain: f.who === 'a' }));
-  if (figs.length === 0) {
+  if (figs.length === 0 && !beat.bystanderGroup) {
     figs.push({
       who: 'a',
       pose: 'explain',
@@ -2023,8 +2284,8 @@ export function alignBeatChoreographyToSentence(
   }
 
   const dlg = detectBeatSpeechOrThought({ ...beat, figures: figs });
-  if (dlg?.who === 'b' && !figs.some((f) => f.who === 'b')) {
-    figs[0] = { ...figs[0], at: 'left' };
+  if (dlg?.who === 'b' && !figs.some((f) => f.who === 'b') && !figs.some((f) => f.who === 'c') && !beat.bystanderGroup) {
+    if (figs.length > 0) figs[0] = { ...figs[0], at: 'left' };
     figs.push({
       who: 'b',
       pose: dlg.kind === 'thought' ? 'think' : 'talk',
@@ -2038,6 +2299,7 @@ export function alignBeatChoreographyToSentence(
   const romanticHere = isRomanticContext || GIRL_KEYWORD_RE.test(say) || DATING_APPROACH_RE.test(say);
   if (romanticHere) {
     for (const f of figs) {
+      if (f.who === 'c') continue;
       if (options?.defaultSecondaryGender) {
         if (!f.gender || f.gender === 'neutral') {
           f.gender = f.who === 'b' ? options.defaultSecondaryGender : (options?.defaultPrimaryGender ?? 'boy');
@@ -2174,14 +2436,18 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
   const scriptHasGirl = GIRL_KEYWORD_RE.test(combinedSay) || DATING_APPROACH_RE.test(combinedSay);
   return beats.map((b) => {
     const isLoveOrGirl = scriptHasGirl || GIRL_KEYWORD_RE.test(String(b?.say ?? '')) || DATING_APPROACH_RE.test(String(b?.say ?? ''));
-    const rawFigs = Array.isArray(b.figures) && b.figures.length > 0
-      ? b.figures.slice(0, 2)
-      : [{ who: 'a' as FigureWho, pose: 'idle' as const, at: 'center' as FigureAt }];
+    const hasGroup = Boolean(b.bystanderGroup && typeof b.bystanderGroup === 'object');
+    const rawFigs = Array.isArray(b.figures)
+      ? b.figures.slice(0, 3)
+      : hasGroup
+        ? []
+        : [{ who: 'a' as FigureWho, pose: 'idle' as const, at: 'center' as FigureAt }];
 
     const figures: BeatFigure[] = rawFigs.map((f, idx) => {
       const cleanPose = sanitizePose(f.pose);
       const cleanEmotion = sanitizeEmotion(f.emotion) ?? defaultEmotionForPose(cleanPose);
-      const figWho: FigureWho = f.who === 'b' ? 'b' : f.who === 'a' ? 'a' : idx === 1 ? 'b' : 'a';
+      const figWho: FigureWho =
+        f.who === 'c' ? 'c' : f.who === 'b' ? 'b' : f.who === 'a' ? 'a' : idx === 1 ? 'b' : idx === 2 ? 'c' : 'a';
       const figOut: BeatFigure = {
         who: figWho,
         pose: cleanPose,
@@ -2194,7 +2460,7 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
       }
       if (options?.defaultSecondaryGender && !b.manualOverride && figWho === 'b') {
         figOut.gender = options.defaultSecondaryGender;
-      } else if (!b.manualOverride && isLoveOrGirl && (!figOut.gender || figOut.gender === 'neutral')) {
+      } else if (!b.manualOverride && isLoveOrGirl && figWho !== 'c' && (!figOut.gender || figOut.gender === 'neutral')) {
         figOut.gender = figWho === 'b' ? 'girl' : 'boy';
       }
       if (options?.defaultPrimaryGender && !b.manualOverride && figWho === 'a') {
@@ -2233,7 +2499,7 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
     if (cleanCam !== 'normal') {
       out.camera = cleanCam;
     }
-    if (b.cameraFocus === 'a' || b.cameraFocus === 'b' || b.cameraFocus === 'center') {
+    if (b.cameraFocus === 'a' || b.cameraFocus === 'b' || b.cameraFocus === 'c' || b.cameraFocus === 'center') {
       out.cameraFocus = b.cameraFocus;
     }
     if (
@@ -2284,7 +2550,7 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
               ? sb.style
               : 'normal';
           return {
-            who: sb.who === 'b' ? 'b' : 'a',
+            who: sb.who === 'c' ? 'c' : sb.who === 'b' ? 'b' : 'a',
             text: sb.text.trim().slice(0, MAX_SPEECH_BUBBLE_CHARS),
             style,
           };
@@ -2297,7 +2563,11 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
       }
     }
 
-    if (b.arrow && (b.arrow.from === 'a' || b.arrow.from === 'b') && (b.arrow.to === 'a' || b.arrow.to === 'b')) {
+    if (
+      b.arrow &&
+      (b.arrow.from === 'a' || b.arrow.from === 'b' || b.arrow.from === 'c') &&
+      (b.arrow.to === 'a' || b.arrow.to === 'b' || b.arrow.to === 'c')
+    ) {
       out.arrow = { from: b.arrow.from, to: b.arrow.to };
     }
     if (b.sectionCard && typeof b.sectionCard === 'object' && typeof b.sectionCard.title === 'string' && b.sectionCard.title.trim()) {
@@ -2335,18 +2605,32 @@ export function sanitizeBeats(beats: Beat[], options?: SplitScriptOptions): Beat
         out.stylePalette = safePal;
       }
     }
-    if (b.bystanderGroup && typeof b.bystanderGroup === 'object') {
-      const bg = b.bystanderGroup;
+    const sanitizeGroup = (raw: unknown): BeatBystanderGroup | undefined => {
+      if (!raw || typeof raw !== 'object') return undefined;
+      const bg = raw as Partial<BeatBystanderGroup>;
       const st =
         bg.state === 'turn_away' || bg.state === 'exit_frame' || bg.state === 'glance_target'
           ? bg.state
           : 'listen';
-      out.bystanderGroup = {
+      const tone: BystanderGroupTone | undefined =
+        bg.tone === 'white' || bg.tone === 'yellow' || bg.tone === 'gray' ? bg.tone : undefined;
+      const side: BeatBystanderGroup['side'] =
+        bg.side === 'right' || bg.side === 'center' ? bg.side : 'left';
+      return {
         count: Math.max(2, Math.min(3, Math.round(Number(bg.count) || 3))),
         state: st,
-        side: bg.side === 'right' ? 'right' : 'left',
+        side,
         excludeTarget: bg.excludeTarget !== false,
+        ...(tone ? { tone } : {}),
       };
+    };
+    const cleanGroup = sanitizeGroup(b.bystanderGroup);
+    if (cleanGroup) {
+      out.bystanderGroup = cleanGroup;
+    }
+    const cleanOppGroup = sanitizeGroup(b.opposingGroup);
+    if (cleanOppGroup) {
+      out.opposingGroup = cleanOppGroup;
     }
     if (b.targetReaction === 'flinch' || b.targetReaction === 'none') {
       out.targetReaction = b.targetReaction;

@@ -308,9 +308,11 @@ test('Other-person speech & thoughts attribute to b with thought cloud on think 
   assert.ok(thoughtBeat);
   const tlThought = buildSceneTimeline([thoughtBeat], 'normaal');
   const stageThought = computeStageFrame('9:16', tlThought, 6);
-  assert.equal(stageThought.figures.length, 2);
+  assert.equal(stageThought.figures.length, 1);
+  assert.equal(stageThought.bystanders.length, 3);
+  assert.ok(stageThought.bystanders.every((bg) => bg.color === '#FFFFFF'), 'Expected white group for "they"');
   const bThought = stageThought.figures.find((f) => f.fig.who === 'b');
-  assert.ok(bThought, 'Expected b to be spawned on stage for someone thought');
+  assert.ok(bThought, 'Expected b (white you) to be spawned on stage');
   assert.equal(bThought.isTalking, false, 'Thinking figure must not open mouth as talking');
   assert.notEqual(bThought.fig.fx, 'sound_waves');
   assert.equal(stageThought.bubbles[0]?.who, 'b');
@@ -539,11 +541,12 @@ test('manualOverride preserves user edits across sanitizeBeats, alignBeatChoreog
   assert.deepEqual(stageDlg.bubbles, []);
 });
 
-test('Automatic Person B detection assigns actions/thoughts to b and never misparses "steps back" as stairs', () => {
+test('Automatic role detection assigns he/she to c, you to b, they to white group, and never misparses "steps back" as stairs', () => {
   const pullsAway = splitScriptToBeats('She pulls away and looks uneasy.')[0];
-  const bPull = pullsAway?.figures.find((f) => f.who === 'b');
-  assert.ok(bPull, 'Expected figure b for "She pulls away"');
-  assert.ok(['step_back', 'walk_away', 'turn_away'].includes(bPull.pose), `Unexpected b pose: ${bPull.pose}`);
+  const cPull = pullsAway?.figures.find((f) => f.who === 'c');
+  assert.ok(cPull, 'Expected third-person figure c for "She pulls away"');
+  assert.equal(cPull.gender, 'girl');
+  assert.ok(['step_back', 'walk_away', 'turn_away'].includes(cPull.pose), `Unexpected c pose: ${cPull.pose}`);
 
   const stepsBack = splitScriptToBeats('The other person feels pressured and steps back.')[0];
   assert.notEqual(stepsBack?.prop, 'stairs', '"steps back" must never trigger stairs prop');
@@ -556,28 +559,26 @@ test('Automatic Person B detection assigns actions/thoughts to b and never mispa
   assert.ok(listener?.figures.some((f) => f.who === 'b'), 'Expected figure b for "Your listener"');
 
   const warmsUp = splitScriptToBeats('She warms up and starts smiling.')[0];
-  const bWarm = warmsUp?.figures.find((f) => f.who === 'b');
-  assert.ok(bWarm, 'Expected figure b for "She warms up"');
-  assert.ok(!['step_back', 'walk_away', 'turn_away', 'arms_crossed'].includes(bWarm.pose), `Unexpected retreat pose ${bWarm.pose}`);
+  const cWarm = warmsUp?.figures.find((f) => f.who === 'c');
+  assert.ok(cWarm, 'Expected third-person figure c for "She warms up"');
+  assert.ok(!['step_back', 'walk_away', 'turn_away', 'arms_crossed'].includes(cWarm.pose), `Unexpected retreat pose ${cWarm.pose}`);
 
   const theyThink = splitScriptToBeats('They think you are confident.')[0];
-  const aThink = theyThink?.figures.find((f) => f.who === 'a');
+  assert.equal(theyThink?.bystanderGroup?.tone, 'white', 'Expected white group for "They"');
   const bThink = theyThink?.figures.find((f) => f.who === 'b');
-  assert.ok(bThink, 'Expected figure b for "They think"');
+  assert.ok(bThink, 'Expected white figure b for "you"');
   assert.equal(bThink.pose, 'think');
-  assert.notEqual(aThink?.pose, 'think', 'Person A must not steal think pose when B is thinking');
 
   const talking = splitScriptToBeats("And once they're talking, don't waste it.")[0];
-  const aTalk = talking?.figures.find((f) => f.who === 'a');
-  const bTalk = talking?.figures.find((f) => f.who === 'b');
-  assert.ok(bTalk, 'Expected figure b for "they\'re talking"');
-  assert.equal(bTalk.pose, 'talk');
-  assert.equal(aTalk?.pose, 'listen');
+  assert.equal(talking?.bystanderGroup?.tone, 'white', 'Expected white group for "they\'re"');
+  assert.equal(talking?.figures.length, 0, 'Pure "they" beat should show white group cleanly');
 
   const nlWalk = splitScriptToBeats('Zij loopt weg omdat je te veel praat.')[0];
+  const cNl = nlWalk?.figures.find((f) => f.who === 'c');
   const bNl = nlWalk?.figures.find((f) => f.who === 'b');
-  assert.ok(bNl, 'Expected figure b for "Zij loopt weg"');
-  assert.equal(bNl.pose, 'walk_away');
+  assert.ok(cNl, 'Expected third-person figure c for "Zij loopt weg"');
+  assert.ok(bNl, 'Expected white figure b for "je"');
+  assert.equal(cNl.pose, 'walk_away');
 });
 
 test('Character 2 boy gender persists across romantic scripts, sanitizeBeats, and repairBeatsForQualityGate', () => {
@@ -589,7 +590,11 @@ test('Character 2 boy gender persists across romantic scripts, sanitizeBeats, an
   const repaired = repairBeatsForQualityGate(sanitized, script, opts);
   for (const b of repaired) {
     for (const f of b.figures) {
-      assert.equal(f.gender, 'boy', `Expected boy to persist on beat "${b.say}" for ${f.who}, got ${f.gender}`);
+      if (f.who === 'c' && /\b(?:she|zij|haar)\b/i.test(b.say)) {
+        assert.equal(f.gender, 'girl', `Expected literal "She" third-person c to be girl on "${b.say}"`);
+      } else {
+        assert.equal(f.gender, 'boy', `Expected boy to persist on beat "${b.say}" for ${f.who}, got ${f.gender}`);
+      }
     }
   }
 });

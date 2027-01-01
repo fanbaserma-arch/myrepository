@@ -191,7 +191,7 @@ export const ALLOWED_ROOM_SETTINGS = [
 export type RoomSetting = (typeof ALLOWED_ROOM_SETTINGS)[number];
 export type StoryStage = 'problem' | 'reaction' | 'turning_point' | 'new_behaviour' | 'result';
 export type HandShape = 'neutral' | 'fist' | 'open' | 'point';
-export type FigureWho = 'a' | 'b';
+export type FigureWho = 'a' | 'b' | 'c';
 export type FigureAt = 'left' | 'center' | 'right';
 export type VideoFormat = '9:16' | '16:9';
 export type VideoTempo = 'rustig' | 'normaal' | 'snel';
@@ -248,12 +248,14 @@ export interface SectionCard {
 }
 
 export type BystanderGroupState = 'listen' | 'turn_away' | 'exit_frame' | 'glance_target';
+export type BystanderGroupTone = 'gray' | 'white' | 'yellow';
 
 export interface BeatBystanderGroup {
   count: number;
   state: BystanderGroupState;
-  side: 'left' | 'right';
+  side: 'left' | 'right' | 'center';
   excludeTarget?: boolean;
+  tone?: BystanderGroupTone;
 }
 
 export interface Beat {
@@ -277,8 +279,10 @@ export interface Beat {
   roomSetting?: RoomSetting;
   /** Exaggerated situational backdrop/props making the action clear without sound */
   scenicAction?: ScenicAction;
-  /** Muted gray friend-group silhouettes for social exclusion / behind-the-back beats */
+  /** Group silhouettes (gray neutral bystanders, white for 'they', yellow for 'we') */
   bystanderGroup?: BeatBystanderGroup;
+  /** Optional opposing group when both 'we' (yellow group) and 'they' (white group) appear together */
+  opposingGroup?: BeatBystanderGroup;
   /** Subtle micro-reaction on target figure ('b') such as brief flinch on receiving a text */
   targetReaction?: 'none' | 'flinch';
   /** Subtle red/amber warning highlight for closing self-check question */

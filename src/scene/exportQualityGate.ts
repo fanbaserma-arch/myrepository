@@ -219,13 +219,13 @@ function checkSpeakerCharacterMatch(beats: Beat[]): QualityGateCheckItem {
     const figs = Array.isArray(beat.figures) ? beat.figures : [];
     const expectedSpeaker = inferIntendedSpeaker(beat);
 
-    // Character color invariant: protagonist 'a' MUST always be marked isMain=true, others false
+    // Character color invariant: protagonist 'a' MUST always be marked isMain=true, others ('b', 'c') false
     for (const fig of figs) {
       if (fig.who === 'a' && fig.isMain !== true) {
         issues.push(`Shot ${idx + 1}: hoofdpersoon ('a') is niet als geel (#F4E34A) gemarkeerd.`);
       }
-      if (fig.who === 'b' && fig.isMain === true) {
-        issues.push(`Shot ${idx + 1}: bijpersoon ('b') is onterecht geel gemarkeerd (moet wit zijn).`);
+      if ((fig.who === 'b' || fig.who === 'c') && fig.isMain === true) {
+        issues.push(`Shot ${idx + 1}: bijpersoon ('${fig.who}') is onterecht geel gemarkeerd.`);
       }
     }
 
@@ -300,9 +300,17 @@ function checkFramePerLineActions(beats: Beat[]): {
     const intendedSpeaker = inferIntendedSpeaker(beat);
     const headline = String(beat.title ?? '').trim();
     const issues: string[] = [];
-    const figPoses = figs.map((f) => `${f.who}:${f.pose}`).join(', ') || 'geen';
+    const hasGroupCharacters = Boolean(beat.bystanderGroup) || Boolean(beat.opposingGroup);
+    const groupParts: string[] = [];
+    if (beat.bystanderGroup) {
+      groupParts.push(`groep:${beat.bystanderGroup.tone ?? 'gray'}`);
+    }
+    if (beat.opposingGroup) {
+      groupParts.push(`groep:${beat.opposingGroup.tone ?? 'gray'}`);
+    }
+    const figPoses = [...figs.map((f) => `${f.who}:${f.pose}`), ...groupParts].join(', ') || 'geen';
 
-    if (figs.length === 0) {
+    if (figs.length === 0 && !hasGroupCharacters) {
       issues.push('Geen personage in beeld.');
     }
 
@@ -514,15 +522,17 @@ export function repairBeatsForQualityGate(
           : {}),
     }));
 
-    if (figs.length === 0) {
+    if (figs.length === 0 && !beat.bystanderGroup) {
       figs = [{ who: 'a', at: 'center', pose: 'explain', emotion: 'confident', isMain: true, ...(inferredPrimaryGender ? { gender: inferredPrimaryGender } : {}) }];
     }
 
     // Ensure mentioned other people or dialogue speaker 'b' appear on screen
+    const hasThird = figs.some((f) => f.who === 'c');
     const needsPartner =
       (hasOtherPeopleMention(line) || intendedSpeaker === 'b') &&
       beat.scenicAction !== 'table_group' &&
       !beat.bystanderGroup &&
+      !hasThird &&
       figs.length < 2;
     if (needsPartner) {
       const hasA = figs.some((f) => f.who === 'a');

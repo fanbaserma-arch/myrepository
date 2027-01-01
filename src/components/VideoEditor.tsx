@@ -2320,7 +2320,8 @@ export default function VideoEditor({
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                       {b.figures.map((fig, figIdx) => {
                         const resolvedEmotion = sanitizeEmotion(fig.emotion) ?? defaultEmotionForPose(fig.pose);
-                        const isA = fig.who !== 'b';
+                        const isA = fig.who === 'a';
+                        const isC = fig.who === 'c';
                         return (
                           <div
                             key={figIdx}
@@ -2328,10 +2329,14 @@ export default function VideoEditor({
                           >
                             <div className="flex items-center gap-2">
                               <span
-                                className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${isA ? 'bg-amber-400' : 'bg-white border border-slate-400'}`}
+                                className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${isA ? 'bg-amber-400' : isC ? 'bg-sky-400' : 'bg-white border border-slate-400'}`}
                               />
                               <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                                {isA ? 'Poppetje A (Geel · Hoofdpersoon)' : 'Poppetje B (Wit · Ander / Meisje)'}
+                                {isA
+                                  ? 'Poppetje A (Geel · I / Ik)'
+                                  : isC
+                                    ? 'Poppetje C (Blauw · He / She)'
+                                    : 'Poppetje B (Wit · You / Jij)'}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
