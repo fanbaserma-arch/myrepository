@@ -218,6 +218,9 @@ NEUTRAL_LEFT_ARM = (-22.0, -196.0, -34.0, -152.0, -30.0, -108.0)
 NEUTRAL_RIGHT_ARM = (22.0, -196.0, 34.0, -152.0, 30.0, -108.0)
 
 
+import story_motion
+
+
 def _clamp01(t: float) -> float:
     return 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
 
@@ -1553,6 +1556,7 @@ def build_timeline_ranges(
     beats: List[Dict[str, Any]],
     beat_durations: List[float],
 ) -> List[Dict[str, Any]]:
+    story_motion.annotate(beats)
     cum_sec = 0.0
     prev_end = 0
     items: List[Dict[str, Any]] = []
@@ -5187,7 +5191,7 @@ class FastStageRenderer:
                             out_f *= np.clip(1.0 - edge_t * (vig_extra * 1.15) - vig_extra * 0.08, 0.16, 1.0)
                         bloom_a = float(fx_state.get("bloom_alpha", 0.0))
                         if bloom_a > 0.008:
-                            amber_vec = np.array([255.0, 200.0, 96.0], dtype=np.float32)
+                            amber_vec = np.array([236.0, 238.0, 248.0], dtype=np.float32)
                             out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
                     blackout_a = float(fx_state.get("blackout_alpha", 0.0))
                     if blackout_a > 0.005:
@@ -5522,10 +5526,17 @@ class FastStageRenderer:
             final_op = slide_op * (1.0 + (target_op - 1.0) * focus_dim_t)
             flinch_blink = bool(has_flinch and 10 <= local_frame <= 18)
             flinch_x_off = flinch_env * (14.0 if self.is_vertical else 16.0)
+            fig_x, fig_scale = fp["x"], fp["scale"]
+            figure_rgb = (126, 168, 230) if who_id == "c" else None
+            if beat.get("motion") and camera not in ("close_up_eyes", "overhead"):
+                span = max(1, beat_item["end_frame"] - beat_item["start_frame"])
+                fig_x, fig_scale, is_grey = story_motion.place(beat["motion"], who_id, local_frame / span, fig_x, fig_scale, self.width)
+                if is_grey:
+                    figure_rgb = (120, 120, 128)
             sprite, ax, ay = _render_figure_sprite(
                 fig=fig_for_sprite,
                 partner_bias_x=fp["bias"],
-                scale=fp["scale"],
+                scale=fig_scale,
                 local_frame=pose_sample_frame,
                 slide_opacity=final_op,
                 is_talking=is_talking,
@@ -5534,9 +5545,9 @@ class FastStageRenderer:
                 camera=camera,
                 geo_override=geo,
                 accent_rgb=accent_rgb,
-                color_override_rgb=((126, 168, 230) if who_id == "c" else None),
+                color_override_rgb=figure_rgb,
             )
-            left = int(round(fp["x"] + slide_off + flinch_x_off)) - ax
+            left = int(round(fig_x + slide_off + flinch_x_off)) - ax
             top = int(round(fp["y"])) - ay
             self._alpha_paste_np(frame_u8, sprite, left, top)
 
@@ -5726,7 +5737,7 @@ class FastStageRenderer:
             out_f *= np.clip(1.0 - edge_t * (vig_extra * 0.90) - vig_extra * 0.04, 0.66, 1.0)
         bloom_a = float(fx_state.get("bloom_alpha", 0.0))
         if bloom_a > 0.008:
-            amber_vec = np.array([255.0, 200.0, 96.0], dtype=np.float32)
+            amber_vec = np.array([236.0, 238.0, 248.0], dtype=np.float32)
             out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
         if beat.get("warningAccent") is True:
             edge_t = np.clip(1.0 - (self.vig_fp.astype(np.float32) / 256.0), 0.0, 1.0)

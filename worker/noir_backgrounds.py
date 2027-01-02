@@ -34,9 +34,9 @@ DARK_ACCESSORY_IDS = (
     "night_window",
 )
 
-AMBER_CORE_RGB = (255, 242, 178)
-AMBER_GOLD_RGB = (255, 181, 61)
-AMBER_DEEP_RGB = (110, 50, 8)
+AMBER_CORE_RGB = (240, 242, 250)
+AMBER_GOLD_RGB = (188, 192, 206)
+AMBER_DEEP_RGB = (30, 32, 40)
 
 _LIVING_ROOM_RE = re.compile(
     r"\b(scroll|scrolling|couch|sofa|living\s*room|phone|notification|instagram|facebook|tiktok|"
