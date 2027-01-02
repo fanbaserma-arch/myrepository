@@ -39,9 +39,28 @@ def studio_stayed():
     return {r[vid]: float(r[col].strip(" %").replace(",", ".")) / 100 for r in rows if (r.get(col) or "").strip()}
 
 
+def app_stayed():
+    """'Bleef kijken' zoals je die in de app hebt geïmporteerd of ingevuld (Supabase)."""
+    if not (ap.SUPABASE_URL and ap.SUPABASE_SERVICE_KEY):
+        return {}
+    r = requests.get(f"{ap.SUPABASE_URL}/rest/v1/youtube_analytics_snapshots"
+                     "?select=video_id,title,studio_viewed_pct&studio_viewed_pct=not.is.null",
+                     headers=ap._sb_headers(), timeout=30)
+    r.raise_for_status()
+    out = {}
+    for row in r.json():
+        share = float(row["studio_viewed_pct"]) / 100
+        out[row["video_id"]] = share
+        if row.get("title"):
+            out[row["title"].strip().lower()] = share
+    return out
+
+
 def stayed_share(v, exact):
     if v.get("video_id") in exact:
         return exact[v["video_id"]], "Studio"
+    if str(v.get("title", "")).strip().lower() in exact:
+        return exact[str(v["title"]).strip().lower()], "Studio"
     if v.get("engaged_views") is not None and v.get("views"):
         return min(1.0, v["engaged_views"] / v["views"]), "schatting"
     return None, "onbekend"
@@ -52,7 +71,7 @@ def percentile(value, values):
 
 
 def score(videos):
-    exact = studio_stayed()
+    exact = {**app_stayed(), **studio_stayed()}
     for v in videos:
         v["stayed"], v["stayed_source"] = stayed_share(v, exact)
     fields = {"views": lambda v: v.get("views"), "hold": hold_at_3s, "apv": lambda v: v.get("avg_view_percentage")}
