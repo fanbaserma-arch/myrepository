@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -488,6 +489,30 @@ def _fetch_recent_video_titles(user_id: str) -> List[str]:
     return [str(row.get("title") or "") for row in (r.json() or [])]
 
 
+def _fetch_recent_scripts(user_id: str) -> List[str]:
+    r = requests.get(
+        f"{SUPABASE_URL}/rest/v1/explainer_videos?select=script&user_id=eq.{user_id}&order=created_at.desc&limit=60",
+        headers=_sb_headers(), timeout=30,
+    )
+    r.raise_for_status()
+    return [str(x.get("script") or "") for x in r.json() if x.get("script")]
+
+
+def _best_hooks(yt_metrics: List[Dict[str, Any]]) -> List[str]:
+    """Eerste zinnen van de video's die volgens channel_brain het best vasthielden."""
+    if len(yt_metrics or []) < 4:
+        return []
+    try:
+        import channel_brain
+
+        ranked = channel_brain.score([dict(v) for v in yt_metrics])
+        lines = channel_brain.first_lines()
+        return [lines.get(v.get("title")) or v.get("title") or "" for v in ranked[: min(5, len(ranked) // 2)]]
+    except Exception as exc:
+        print(f"[Autopilot] Beste hooks niet beschikbaar: {exc}", flush=True)
+        return []
+
+
 def _should_generate_now(setting: Dict[str, Any]) -> bool:
     per_day = max(1, min(4, int(setting.get("shorts_per_day") or 1)))
     interval_hours = max(4.0, 24.0 / per_day - 0.5)
@@ -629,6 +654,7 @@ def run_autopilot() -> int:
 
     import colab_render  # noqa: E402
     import thumbnail_picker  # noqa: E402
+    import script_writer  # noqa: E402
     import viral_engine  # noqa: E402
 
     # Verwerk eerst eventuele openstaande dual-platform posts uit "Video posten"
@@ -713,8 +739,16 @@ def run_autopilot() -> int:
             hook_type = viral_engine.HOOK_TYPES[len(used_titles) % len(viral_engine.HOOK_TYPES)]
         else:
             hook_type = viral_engine.pick_hook_type_bandit(insights.get("hook_arms") or {})
-        payload = viral_engine.build_viral_short_payload(
+        # Wissel het onderwerp af; elk script wordt nieuw geschreven en gecontroleerd
+        pool = list(setting.get("topics") or []) + [bp["title"] for bp in viral_engine.SMART_TOPIC_BLUEPRINTS]
+        if random.random() < 0.5:
+            topic = random.choice(pool)
+        recent_scripts = _fetch_recent_scripts(user_id)
+        payload = script_writer.write_short(
             topic=topic,
+            recent_scripts=recent_scripts,
+            best_hooks=_best_hooks(yt_metrics),
+            min_score=int(setting.get("min_hook_score") or 70),
             locked_voice=str(setting.get("locked_voice") or "en-GB-RyanNeural"),
             language=str(setting.get("language") or "en"),
             loop_endings=bool(setting.get("loop_endings", True)),
@@ -722,6 +756,9 @@ def run_autopilot() -> int:
             insights=insights,
             hook_type=hook_type,
         )
+        if payload is None:
+            print("[Autopilot] Geen goed nieuw script: deze ronde geen video (liever niets dan een herhaling).", flush=True)
+            continue
         audit = payload["audit"]
         qc = payload.get("quality_check") or {}
         min_score = int(setting.get("min_hook_score") or 70)

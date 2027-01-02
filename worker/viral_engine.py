@@ -1333,6 +1333,7 @@ def build_viral_short_payload(
     music_mode: str = "auto:auto",
     insights: Optional[Dict[str, Any]] = None,
     hook_type: Optional[str] = None,
+    written: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     pref_lang = "nl" if str(language or "").strip().lower().startswith("nl") else "en"
     raw_topic = (topic or "").strip()
@@ -1506,6 +1507,19 @@ def build_viral_short_payload(
             (loop_bridge_nl, "NAADLOZE LOOP" if loop_endings else "ONTHOUD DIT"),
         ]
 
+    # Nieuw geschreven script (script_writer) vervangt de vaste sjabloonteksten
+    if written:
+        title = str(written["title"]).strip()
+        stage_specs = [
+            (str(x["say"]).strip(), str(x.get("headline") or "").strip().upper() or "WATCH")
+            for x in written["lines"]
+        ]
+        opener = stage_specs[0][0]
+        exact_sentence = str(written["exact_sentence"]).strip().strip('"')
+        description = f"{title}.\n\n#shorts #psychology"
+        hook_candidates = [{"text": opener, "hook_type": chosen_hook, "words": len(opener.split()),
+                            "score": _score_hook(opener, chosen_hook), "chosen": True}]
+
     # 1 volledige zin = 1 beat, en een citaat krijgt altijd een eigen losse beat
     choreo = _THEME_CHOREOGRAPHY.get(theme, _THEME_CHOREOGRAPHY["gesprek"])
     shot_pairs: List[Tuple[str, str]] = []
@@ -1530,7 +1544,7 @@ def build_viral_short_payload(
             "Niemand voelt zich zo onder druk gezet.",
         )
     )
-    while (
+    while not written and (
         (
             sum(len(p[0].split()) for p in shot_pairs) < max(MIN_SPOKEN_WORDS, 59)
             or sum(estimate_beat_seconds(p[0], "snel") for p in shot_pairs) < 20.5
@@ -1615,6 +1629,8 @@ def build_viral_short_payload(
         if exact_sentence.strip('"') in beat.get("say", ""):
             beat["lighting"] = "dramatic"
     question = "Wat had jij gezegd?" if resolved_lang == "nl" else "What would you have said?"
+    if written:
+        question = str(written.get("question") or question).strip()
     description = f"{question}\n{description}"
     script_text = " ".join(b["say"] for b in clean_beats)
     research_citation = find_verified_research_source(f"{clean_topic} {script_text}", theme=theme)
