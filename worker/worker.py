@@ -1799,6 +1799,54 @@ def _kokoro_synth(text: str, speed: float, out_mp3: Path) -> None:
     )
 
 
+_whisper_model = None
+
+
+def _script_word_times(text: str, heard: List[Tuple[str, float, float]], dur: float) -> List[Dict[str, Any]]:
+    """Koppelt elk scriptwoord aan de tijd waarop Whisper het hoort; niet herkende woorden worden ertussen verdeeld."""
+    import difflib
+
+    toks = text.split()
+    a = [_norm_alnum_token(t) for t in toks]
+    b = [_norm_alnum_token(h[0]) for h in heard]
+    times: List[Optional[Tuple[float, float]]] = [None] * len(toks)
+    for i, j, n in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for k in range(n):
+            times[i + k] = (heard[j + k][1], heard[j + k][2])
+    i = 0
+    while i < len(toks):
+        if times[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(toks) and times[j] is None:
+            j += 1
+        start = times[i - 1][1] if i else 0.0
+        end = times[j][0] if j < len(toks) else dur
+        step = max(0.0, end - start) / (j - i)
+        for k in range(i, j):
+            times[k] = (start + (k - i) * step, start + (k - i + 1) * step)
+        i = j
+    return [{"text": t, "offset": s, "duration": max(0.06, e - s)} for t, (s, e) in zip(toks, times)]
+
+
+def _measure_word_times(mp3: Path, text: str) -> List[Dict[str, Any]]:
+    global _whisper_model
+    try:
+        with _kokoro_lock:
+            if _whisper_model is None:
+                from faster_whisper import WhisperModel
+                _whisper_model = WhisperModel("base", device="cpu", compute_type="int8")
+            segments, info = _whisper_model.transcribe(str(mp3), language="en", word_timestamps=True)
+            heard = [(w.word, w.start, w.end) for s in segments for w in (s.words or [])]
+        if not heard:
+            return []
+        return _script_word_times(text, heard, info.duration)
+    except Exception as exc:
+        print(f"[Worker] LET OP: woordtijden meten mislukt, ondertitels worden geschat: {exc}", flush=True)
+        return []
+
+
 async def _tts_to_mp3(
     text: str,
     voice: str,
@@ -1819,7 +1867,7 @@ async def _tts_to_mp3(
         speed = 1.0
     speed = min(2.0, max(0.5, speed))
     await asyncio.get_running_loop().run_in_executor(None, _kokoro_synth, clean_text, speed, out_mp3)
-    return []
+    return await asyncio.get_running_loop().run_in_executor(None, _measure_word_times, out_mp3, clean_text)
 
 
 def generate_beat_tts_mp3(
@@ -3473,6 +3521,110 @@ def step_checking(video: Dict[str, Any]) -> None:
         print(f"[Worker] 4-punts controle akkoord ({w}x{h}, {dur:.2f}s, minY={min_ymax:.0f}).", flush=True)
 
 
+BLACKOUT_GAP = 0.9  # seconden extra stilte per black-out; er gaan geen woorden verloren
+
+
+def plan_blackouts(voice_wav: Path, dur: float) -> List[float]:
+    """Kiest 1 of 2 echte spreekpauzes (rond 35% en 70%). Geen pauze in de buurt = geen black-out."""
+    if dur < 6.0:
+        return []
+    r = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(voice_wav), "-af", "silencedetect=noise=-35dB:d=0.10", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    starts = [float(x) for x in re.findall(r"silence_start: ([0-9.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", r.stderr)]
+    pauses = [(a + b) / 2 for a, b in zip(starts, ends) if a > 1.0 and b < dur - 1.0]
+    times: List[float] = []
+    for frac in ([0.65] if dur < 11.0 else [0.35, 0.70]):
+        target = dur * frac
+        near = [p for p in pauses if abs(p - target) <= dur * 0.17 and all(abs(p - t) > 3.0 for t in times)]
+        if near:
+            times.append(round(min(near, key=lambda p: abs(p - target)), 3))
+    return times
+
+
+def _gap_starts(times: List[float], fps: int = 30) -> List[float]:
+    """Begintijden van de ingevoegde stiltes op de nieuwe (langere) tijdlijn, op hele frames."""
+    return [round(t * fps) / fps + i * BLACKOUT_GAP for i, t in enumerate(times)]
+
+
+def insert_gaps_wav(src: Path, times: List[float], out: Path) -> None:
+    """Voegt stilte in de stem in op de black-out-momenten."""
+    import numpy as np
+    import wave
+
+    with wave.open(str(src), "rb") as w:
+        params = w.getparams()
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).reshape(-1, params.nchannels).copy()
+    sr = params.framerate
+    ramp = int(0.01 * sr)
+    parts, prev = [], 0
+    for t in times:
+        i = int(round(round(t * 30) / 30 * sr))
+        seg = data[prev:i].copy()
+        seg[-ramp:] = (seg[-ramp:] * np.linspace(1, 0, ramp)[:, None]).astype(np.int16)
+        parts += [seg, np.zeros((int(BLACKOUT_GAP * sr), params.nchannels), dtype=np.int16)]
+        prev = i
+    parts.append(data[prev:])
+    with wave.open(str(out), "wb") as w:
+        w.setparams(params)
+        w.writeframes(np.concatenate(parts).tobytes())
+
+
+def freeze_filter(times: List[float], fps: int = 30) -> str:
+    """Houdt het beeld stil zolang het zwart is, zodat beeld, stem en ondertitels gelijk blijven."""
+    n = int(round(BLACKOUT_GAP * fps))
+    parts = [f"fps={fps}"]
+    for g in _gap_starts(times, fps):
+        parts.append(f"loop=loop={n}:size=1:start={int(round(g * fps))},setpts=N/({fps}*TB)")
+    return ",".join(parts)
+
+
+def eyelid_filter(times: List[float], w: int, h: int) -> str:
+    """Rechthoekige 'oogleden': boven- en onderkant schuiven recht naar elkaar toe en weer open."""
+    if not times:
+        return ""
+    half = h // 2 + 2
+    terms = []
+    for g in _gap_starts(times):
+        # 0.14s dicht, zwart tot 0.70s, 0.22s open
+        terms.append(f"clip(min((t-{g:.3f})/0.14,({g + 0.92:.3f}-t)/0.22),0,1)")
+    p = "(" + "+".join(terms) + ")"
+    return (
+        f"null[v0];color=c=black:s={w}x{half}:r=30[top];color=c=black:s={w}x{half}:r=30[bot];"
+        f"[v0][top]overlay=x=0:y='-{half}+{half}*{p}':eval=frame:shortest=1[v1];"
+        f"[v1][bot]overlay=x=0:y='{h}-{half}*{p}':eval=frame:shortest=1,format=yuv420p"
+    )
+
+
+def write_snap_track(times: List[float], dur: float, out_wav: Path) -> Optional[Path]:
+    """Zet de vingerknip uit snap.wav op elk moment dat het beeld dicht is."""
+    import numpy as np
+    import wave
+
+    snap_file = Path(__file__).parent / "snap.wav"
+    if not times:
+        return None
+    if not snap_file.exists():
+        raise RuntimeError("snap.wav ontbreekt in de map worker.")
+    with wave.open(str(snap_file), "rb") as w:
+        sr = w.getframerate()
+        snap = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    track = np.zeros(int((dur + 1) * sr), dtype=np.int16)
+    for g in _gap_starts(times):
+        i = int((g + 0.16) * sr)
+        n = min(len(snap), len(track) - i)
+        if n > 0:
+            track[i:i + n] = snap[:n]
+    with wave.open(str(out_wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(track.tobytes())
+    return out_wav
+
+
 def mix_final_video(
     ren_mp4: Path,
     vo_wav: Path,
@@ -3497,7 +3649,12 @@ def mix_final_video(
     vo_norm = work / "voice_norm.wav"
     ass_filter_path = ass_path.as_posix().replace(":", "\\:").replace("'", "\\'")
     use_music = bgm_path is not None and bgm_path.exists() and ffprobe_info(bgm_path)["has_audio"]
-    use_sfx = sfx_path is not None and sfx_path.exists() and ffprobe_info(sfx_path)["has_audio"]
+    # Alleen nog de vingerknip bij de black-outs; de overige geluidseffecten staan uit
+    blackouts = plan_blackouts(vo_wav, vo_dur)
+    src_dur = vo_dur
+    vo_dur = src_dur + BLACKOUT_GAP * len(blackouts)
+    sfx_path = write_snap_track(blackouts, vo_dur, work / "snaps.wav")
+    use_sfx = sfx_path is not None
 
     bgm_norm = work / "music_norm.wav"
     sfx_norm = work / "sfx_norm.wav"
@@ -3529,9 +3686,10 @@ def mix_final_video(
             "-t", f"{vo_dur + 0.5:.3f}",
             "-af",
             "aresample=48000,aformat=channel_layouts=stereo,"
-            "lowpass=f=4800,"
-            "loudnorm=I=-24.5:TP=-2.5:LRA=6,"
-            f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}",
+            "lowpass=f=7000,"
+            "loudnorm=I=-22:TP=-2.5:LRA=6,"
+            f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}"
+            + "".join(f",volume=0:enable='between(t,{g:.3f},{g + 0.70:.3f})'" for g in _gap_starts(blackouts)),
             "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(bgm_norm),
         ])
 
@@ -3540,7 +3698,7 @@ def mix_final_video(
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(sfx_path),
-            "-af", "aresample=48000,aformat=channel_layouts=stereo,lowpass=f=8500,volume=0.72",
+            "-af", "aresample=48000,aformat=channel_layouts=stereo",
             "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(sfx_norm),
         ])
 
@@ -3554,6 +3712,11 @@ def mix_final_video(
         futs = [ex.submit(fn) for fn in tasks]
         for fut in futs:
             fut.result()
+
+    if blackouts:
+        vo_gapped = work / "voice_gapped.wav"
+        insert_gaps_wav(vo_norm, blackouts, vo_gapped)
+        vo_norm = vo_gapped
 
     inputs: List[str] = ["-i", str(ren_mp4), "-i", str(vo_norm)]
     mix_labels = ["[1:a]"]
@@ -3573,7 +3736,9 @@ def mix_final_video(
     audio_bps = 160_000 if vo_dur <= 180.0 else (128_000 if vo_dur <= 420.0 else 96_000)
     audio_kbps = f"{audio_bps // 1000}k"
     rate_args: List[str] = ["-crf", "16"]
-    vf_chain = f"unsharp=5:5:0.6:5:5:0.0,ass='{ass_filter_path}'"
+    lids = eyelid_filter(blackouts, orig_w, orig_h)
+    freeze = ("," + freeze_filter(blackouts)) if blackouts else ""
+    vf_chain = f"unsharp=5:5:0.6:5:5:0.0,ass='{ass_filter_path}'" + freeze + (f",{lids}" if lids else "")
 
     if max_bytes and max_bytes > 0:
         target_total_bps = int((max_bytes * 0.88 * 8) / max(1.0, vo_dur))
@@ -3587,7 +3752,9 @@ def mix_final_video(
         ]
         if max_video_bps < 650_000 and max(orig_w, orig_h) > 1280:
             scale_expr = "scale=1280:720:flags=lanczos" if orig_w >= orig_h else "scale=720:1280:flags=lanczos"
-            vf_chain = f"{scale_expr},ass='{ass_filter_path}'"
+            small_w, small_h = (1280, 720) if orig_w >= orig_h else (720, 1280)
+            small_lids = eyelid_filter(blackouts, small_w, small_h)
+            vf_chain = f"{scale_expr},ass='{ass_filter_path}'" + freeze + (f",{small_lids}" if small_lids else "")
 
     limit_txt = f", max {max_bytes / (1024 * 1024):.0f} MB" if max_bytes else ""
     print(f"[Worker] Eindvideo encoderen & ondertiteling inbranden ({vo_dur:.1f}s{limit_txt}, veryfast)...", flush=True)

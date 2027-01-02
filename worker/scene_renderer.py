@@ -5193,9 +5193,6 @@ class FastStageRenderer:
                         if bloom_a > 0.008:
                             amber_vec = np.array([236.0, 238.0, 248.0], dtype=np.float32)
                             out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
-                    blackout_a = float(fx_state.get("blackout_alpha", 0.0))
-                    if blackout_a > 0.005:
-                        out_f *= max(0.0, 1.0 - min(1.0, blackout_a))
                     return np.clip(out_f, 0, 255).astype(np.uint8).tobytes()
             warm_rgb = DEVIL_PURPLE_RGB if is_devil_scene else AMBER_GOLD_RGB
             cache_key = (
@@ -5745,9 +5742,6 @@ class FastStageRenderer:
             warn_w = np.clip(edge_t * (0.28 * warn_pulse), 0.0, 0.22)[..., None]
             warn_rgb = np.array([232.0, 118.0, 58.0], dtype=np.float32)
             out_f = out_f * (1.0 - warn_w) + warn_rgb * warn_w
-        blackout_a = float(fx_state.get("blackout_alpha", 0.0))
-        if blackout_a > 0.005:
-            out_f *= max(0.0, 1.0 - min(1.0, blackout_a))
 
         return np.clip(out_f, 0, 255).astype(np.uint8).tobytes()
 

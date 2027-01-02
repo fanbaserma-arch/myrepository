@@ -1003,6 +1003,10 @@ def resolve_background_music(
     else:
         mood = detect_music_mood(script)
 
+    dark = Path(__file__).parent / "dark_tension.mp3"
+    if dark.exists():
+        return dark, "donkere spanningstrack (dark_tension.mp3)"
+
     cc0_match = _try_openverse_cc0(mood, work_dir)
     if cc0_match is not None:
         return cc0_match
