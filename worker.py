@@ -166,6 +166,7 @@ ALLOWED_POSES = {
     "devil_scare",
     "devil_taunt",
     "devil_threat",
+    "beg",
 }
 
 ALLOWED_EMOTIONS = {
@@ -184,6 +185,7 @@ ALLOWED_EMOTIONS = {
     "arrogant",
     "disgusted",
     "overwhelmed",
+    "pleading",
 }
 
 ALLOWED_CAMERAS = {"normal", "overhead", "close_up_eyes", "wide", "low_angle"}
@@ -1788,15 +1790,63 @@ def _kokoro_synth(text: str, speed: float, out_mp3: Path) -> None:
             _kokoro_model = Kokoro(_kokoro_file("kokoro-v1.0.onnx"), _kokoro_file("voices-v1.0.bin"))
         voice, audio_filter = KOKORO_VOICE, []
         if voice == "zwaar":
-            voice = _kokoro_model.get_voice_style("am_onyx") * 0.45 + _kokoro_model.get_voice_style("am_fenrir") * 0.55
-            speed = min(2.0, speed * 1.1)
+            voice = _kokoro_model.get_voice_style("am_onyx") * 0.2 + _kokoro_model.get_voice_style("am_fenrir") * 0.5 + _kokoro_model.get_voice_style("am_puck") * 0.3
+            speed = min(2.0, speed * 1.18)
         samples, sample_rate = _kokoro_model.create(text, voice=voice, speed=speed, lang="en-us")
         if KOKORO_VOICE == "zwaar":
-            audio_filter = ["-af", f"asetrate={int(sample_rate * 0.95)},aresample={sample_rate},atempo=1.0526,bass=g=3,alimiter=limit=0.95"]
+            audio_filter = ["-af", f"asetrate={int(sample_rate * 0.92)},aresample={sample_rate},atempo=1.087,bass=g=4,treble=g=3,acompressor=threshold=-18dB:ratio=3:makeup=2,alimiter=limit=0.95"]
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0", *audio_filter, str(out_mp3)],
         input=samples.astype("float32").tobytes(), check=True,
     )
+
+
+_whisper_model = None
+
+
+def _script_word_times(text: str, heard: List[Tuple[str, float, float]], dur: float) -> List[Dict[str, Any]]:
+    """Koppelt elk scriptwoord aan de tijd waarop Whisper het hoort; niet herkende woorden worden ertussen verdeeld."""
+    import difflib
+
+    toks = text.split()
+    a = [_norm_alnum_token(t) for t in toks]
+    b = [_norm_alnum_token(h[0]) for h in heard]
+    times: List[Optional[Tuple[float, float]]] = [None] * len(toks)
+    for i, j, n in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for k in range(n):
+            times[i + k] = (heard[j + k][1], heard[j + k][2])
+    i = 0
+    while i < len(toks):
+        if times[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(toks) and times[j] is None:
+            j += 1
+        start = times[i - 1][1] if i else 0.0
+        end = times[j][0] if j < len(toks) else dur
+        step = max(0.0, end - start) / (j - i)
+        for k in range(i, j):
+            times[k] = (start + (k - i) * step, start + (k - i + 1) * step)
+        i = j
+    return [{"text": t, "offset": s, "duration": max(0.06, e - s)} for t, (s, e) in zip(toks, times)]
+
+
+def _measure_word_times(mp3: Path, text: str) -> List[Dict[str, Any]]:
+    global _whisper_model
+    try:
+        with _kokoro_lock:
+            if _whisper_model is None:
+                from faster_whisper import WhisperModel
+                _whisper_model = WhisperModel("base", device="cpu", compute_type="int8")
+            segments, info = _whisper_model.transcribe(str(mp3), language="en", word_timestamps=True)
+            heard = [(w.word, w.start, w.end) for s in segments for w in (s.words or [])]
+        if not heard:
+            return []
+        return _script_word_times(text, heard, info.duration)
+    except Exception as exc:
+        print(f"[Worker] LET OP: woordtijden meten mislukt, ondertitels worden geschat: {exc}", flush=True)
+        return []
 
 
 async def _tts_to_mp3(
@@ -1819,7 +1869,7 @@ async def _tts_to_mp3(
         speed = 1.0
     speed = min(2.0, max(0.5, speed))
     await asyncio.get_running_loop().run_in_executor(None, _kokoro_synth, clean_text, speed, out_mp3)
-    return []
+    return await asyncio.get_running_loop().run_in_executor(None, _measure_word_times, out_mp3, clean_text)
 
 
 def generate_beat_tts_mp3(
@@ -2175,7 +2225,7 @@ _EXPLICIT_RETREAT_RE = re.compile(
 )
 _CONTRADICTED_POSITIVE_POSES = {
     "step_back", "walk_away", "arms_crossed", "turn_away", "cower_small",
-    "slump_sad", "fall_shock", "argue", "shout", "punch", "walk_and_punch",
+    "slump_sad", "beg", "fall_shock", "argue", "shout", "punch", "walk_and_punch",
     "door_slam", "gossip_whisper", "pull_strings", "litter_trash",
 }
 
@@ -2261,7 +2311,7 @@ def _align_beat_choreography_to_sentence(
                 else:
                     fobj["pose"] = "walk_toward" if re.search(r"\b(closer|warm|approach|dichterbij)\b", say, re.I) else "lean_in"
             emo = str(fobj.get("emotion") or "neutral")
-            if emo in ("sad", "tense", "angry", "anxious", "disgusted", "ashamed", "fear", "overwhelmed", "shocked", "neutral"):
+            if emo in ("sad", "tense", "angry", "anxious", "disgusted", "ashamed", "fear", "overwhelmed", "pleading", "shocked", "neutral"):
                 fobj["emotion"] = "confident" if (fobj.get("who") == "a" and fobj.get("pose") in ("explain", "point")) else "happy"
             if fobj.get("fx") in ("angry_steam", "dragon_shout", "gloom_lines", "sweat_drops", "overthink_spiral", "shock_burst"):
                 fobj.pop("fx", None)
@@ -2275,8 +2325,8 @@ def _align_beat_choreography_to_sentence(
     fig_b_obj = next((f for f in figs if f.get("who") == "b"), None)
     if fig_a_obj and fig_b_obj and not is_positive_warm:
         a_distressed = (
-            str(fig_a_obj.get("emotion") or "neutral") in ("overwhelmed", "anxious", "ashamed", "sad", "disgusted")
-            or str(fig_a_obj.get("pose") or "idle") in ("sit_think", "cower_small", "slump_sad", "wear_mask", "facepalm")
+            str(fig_a_obj.get("emotion") or "neutral") in ("overwhelmed", "anxious", "ashamed", "sad", "disgusted", "pleading")
+            or str(fig_a_obj.get("pose") or "idle") in ("sit_think", "cower_small", "slump_sad", "beg", "wear_mask", "facepalm")
         )
         if a_distressed and (fig_b_obj.get("emotion") == "happy" or fig_b_obj.get("pose") == "smile"):
             fig_b_obj["pose"] = "arms_crossed" if fig_a_obj.get("pose") == "wear_mask" else "listen"
@@ -3349,7 +3399,7 @@ def step_rendering(
             return resolve_background_music(music_path, script_text, vo_dur, work)
 
         def _prepare_sfx() -> Optional[Path]:
-            if music_path == "auto:none" or os.environ.get("SFX") != "1":
+            if music_path == "auto:none":
                 return None
             from music_selector import generate_subtle_sfx_wav
             beats_raw = sanitize_beats(video.get("beats"))
@@ -3374,7 +3424,9 @@ def step_rendering(
         beats_for_loop = sanitize_beats(video.get("beats"))
         spoken_b = [b for b in beats_for_loop if not isinstance(b.get("sectionCard"), dict) and str(b.get("say") or "").strip()]
         is_loop = len(spoken_b) >= 2 and is_loop_bridge_beat(spoken_b[-1], spoken_b[0], video)
-        mix_final_video(rendered_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop)
+        b_durs = video.get("beat_durations") or []
+        hook_dur = float(b_durs[0]) if b_durs and float(b_durs[0]) > 0.5 else None
+        mix_final_video(rendered_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop, hook_duration_sec=hook_dur)
 
         final_path, final_size = upload_mp4_with_size_limit(f"{uid}/{vid}/final.mp4", final_mp4, work)
 
@@ -3473,6 +3525,199 @@ def step_checking(video: Dict[str, Any]) -> None:
         print(f"[Worker] 4-punts controle akkoord ({w}x{h}, {dur:.2f}s, minY={min_ymax:.0f}).", flush=True)
 
 
+BLACKOUT_GAP = 0.9  # seconden extra stilte per black-out; er gaan geen woorden verloren
+
+
+def plan_blackouts(voice_wav: Path, dur: float, hook_dur: Optional[float] = None) -> List[float]:
+    """Kiest precies 1 echte spreekpauze direct na de intro/hook (maximaal 1 keer per short)."""
+    if dur < 6.0:
+        return []
+    r = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(voice_wav), "-af", "silencedetect=noise=-35dB:d=0.10", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    starts = [float(x) for x in re.findall(r"silence_start: ([0-9.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", r.stderr)]
+    pauses = [(a + b) / 2 for a, b in zip(starts, ends) if a > 1.2 and b < dur - 1.0]
+
+    # Richtpunt is direct na de intro/hook (standaard ~2.8s of meegegeven hook_dur)
+    target = float(hook_dur) if (hook_dur is not None and hook_dur > 1.0) else min(3.5, max(1.8, dur * 0.22))
+
+    if pauses:
+        # Prioriteit 1: pauze in de buurt van de hook-overgang
+        near = [p for p in pauses if abs(p - target) <= max(1.5, target * 0.45)]
+        if near:
+            return [round(min(near, key=lambda p: abs(p - target)), 3)]
+        # Prioriteit 2: vroegste natuurlijke pauze na de intro (>= 1.4s)
+        after_intro = [p for p in pauses if p >= 1.4]
+        if after_intro:
+            return [round(min(after_intro, key=lambda p: abs(p - target)), 3)]
+
+    # Fallback als ffmpeg geen stilte vond maar hook_dur bekend is en in veilige zone valt
+    if hook_dur is not None and 1.5 <= hook_dur < dur - 1.5:
+        return [round(float(hook_dur), 3)]
+
+    return []
+
+
+def _gap_starts(times: List[float], fps: int = 30) -> List[float]:
+    """Begintijden van de ingevoegde stiltes op de nieuwe (langere) tijdlijn, op hele frames."""
+    return [round(t * fps) / fps + i * BLACKOUT_GAP for i, t in enumerate(times)]
+
+
+def insert_gaps_wav(src: Path, times: List[float], out: Path) -> None:
+    """Voegt stilte in de stem in op de black-out-momenten."""
+    import shutil
+    import wave
+
+    if not times:
+        shutil.copyfile(src, out)
+        return
+
+    try:
+        import numpy as np
+
+        with wave.open(str(src), "rb") as w:
+            params = w.getparams()
+            data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).reshape(-1, params.nchannels).copy()
+        sr = params.framerate
+        ramp = int(0.01 * sr)
+        parts, prev = [], 0
+        for t in times:
+            i = int(round(round(t * 30) / 30 * sr))
+            seg = data[prev:i].copy()
+            seg[-ramp:] = (seg[-ramp:] * np.linspace(1, 0, ramp)[:, None]).astype(np.int16)
+            parts += [seg, np.zeros((int(BLACKOUT_GAP * sr), params.nchannels), dtype=np.int16)]
+            prev = i
+        parts.append(data[prev:])
+        with wave.open(str(out), "wb") as w:
+            w.setparams(params)
+            w.writeframes(np.concatenate(parts).tobytes())
+        return
+    except ImportError:
+        pass
+
+    import struct
+
+    with wave.open(str(src), "rb") as w:
+        params = w.getparams()
+        nframes = w.getnframes()
+        raw = w.readframes(nframes)
+    ch = params.nchannels
+    sw = params.sampwidth
+    frame_size = ch * sw
+    sr = params.framerate
+    ramp_frames = max(1, int(0.01 * sr))
+    gap_bytes = b"\x00" * (int(BLACKOUT_GAP * sr) * frame_size)
+
+    parts_bytes = []
+    prev_frame = 0
+    for t in times:
+        i_frame = min(nframes, max(0, int(round(round(t * 30) / 30 * sr))))
+        if i_frame > prev_frame:
+            seg_bytes = bytearray(raw[prev_frame * frame_size:i_frame * frame_size])
+            if sw == 2 and len(seg_bytes) >= ramp_frames * frame_size:
+                ramp_start_byte = len(seg_bytes) - ramp_frames * frame_size
+                for rf in range(ramp_frames):
+                    factor = (ramp_frames - 1 - rf) / float(ramp_frames)
+                    for c in range(ch):
+                        offset = ramp_start_byte + (rf * ch + c) * 2
+                        val = struct.unpack_from("<h", seg_bytes, offset)[0]
+                        struct.pack_into("<h", seg_bytes, offset, int(val * factor))
+            parts_bytes.append(bytes(seg_bytes))
+        parts_bytes.append(gap_bytes)
+        prev_frame = i_frame
+    if prev_frame < nframes:
+        parts_bytes.append(raw[prev_frame * frame_size:])
+
+    with wave.open(str(out), "wb") as w:
+        w.setparams(params)
+        w.writeframes(b"".join(parts_bytes))
+
+
+def freeze_filter(times: List[float], fps: int = 30) -> str:
+    """Houdt het beeld stil zolang het zwart is, zodat beeld, stem en ondertitels gelijk blijven."""
+    n = int(round(BLACKOUT_GAP * fps))
+    parts = [f"fps={fps}"]
+    for g in _gap_starts(times, fps):
+        parts.append(f"loop=loop={n}:size=1:start={int(round(g * fps))},setpts=N/({fps}*TB)")
+    return ",".join(parts)
+
+
+def eyelid_filter(times: List[float], w: int, h: int) -> str:
+    """Rechthoekige 'oogleden': boven- en onderkant schuiven recht naar elkaar toe en weer open."""
+    if not times:
+        return ""
+    half = h // 2 + 2
+    terms = []
+    for g in _gap_starts(times):
+        # 0.14s dicht, zwart tot 0.70s, 0.22s open
+        terms.append(f"clip(min((t-{g:.3f})/0.14,({g + 0.92:.3f}-t)/0.22),0,1)")
+    p = "(" + "+".join(terms) + ")"
+    return (
+        f"null[v0];color=c=black:s={w}x{half}:r=30[top];color=c=black:s={w}x{half}:r=30[bot];"
+        f"[v0][top]overlay=x=0:y='-{half}+{half}*{p}':eval=frame:shortest=1[v1];"
+        f"[v1][bot]overlay=x=0:y='{h}-{half}*{p}':eval=frame:shortest=1,format=yuv420p"
+    )
+
+
+def write_snap_track(times: List[float], dur: float, out_wav: Path) -> Optional[Path]:
+    """Zet de vingerknip uit snap.wav op elk moment dat het beeld dicht is."""
+    import wave
+
+    if not times:
+        return None
+
+    snap_file = Path(__file__).parent / "snap.wav"
+    if not snap_file.exists():
+        for cand in [Path("worker/snap.wav"), Path("snap.wav"), Path(__file__).resolve().parent / "snap.wav"]:
+            if cand.exists():
+                snap_file = cand
+                break
+    if not snap_file.exists():
+        raise RuntimeError("snap.wav ontbreekt in de map worker.")
+
+    try:
+        import numpy as np
+
+        with wave.open(str(snap_file), "rb") as w:
+            sr = w.getframerate()
+            snap = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+        track = np.zeros(int((dur + 1) * sr), dtype=np.int16)
+        for g in _gap_starts(times):
+            i = int((g + 0.16) * sr)
+            n = min(len(snap), len(track) - i)
+            if n > 0:
+                track[i:i + n] = snap[:n]
+        with wave.open(str(out_wav), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(track.tobytes())
+        return out_wav
+    except ImportError:
+        pass
+
+    with wave.open(str(snap_file), "rb") as w:
+        sr = w.getframerate()
+        snap_raw = w.readframes(w.getnframes())
+    total_frames = int((dur + 1) * sr)
+    track_ba = bytearray(total_frames * 2)
+    for g in _gap_starts(times):
+        start_frame = int((g + 0.16) * sr)
+        start_byte = start_frame * 2
+        if start_byte < len(track_ba):
+            avail = len(track_ba) - start_byte
+            copy_len = min(len(snap_raw), avail)
+            track_ba[start_byte:start_byte + copy_len] = snap_raw[:copy_len]
+    with wave.open(str(out_wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(bytes(track_ba))
+    return out_wav
+
+
 def mix_final_video(
     ren_mp4: Path,
     vo_wav: Path,
@@ -3483,6 +3728,7 @@ def mix_final_video(
     sfx_path: Optional[Path] = None,
     seamless_loop: bool = False,
     max_bytes: Optional[int] = MAX_STORAGE_FILE_BYTES,
+    hook_duration_sec: Optional[float] = None,
 ) -> None:
     """Parallelle audionormalisatie: zware constante vertelstem (-14.5 LUFS / LRA 4.0 zoals referentie), subtiele muziek (-27 LUFS) en zachte SFX."""
     from concurrent.futures import ThreadPoolExecutor
@@ -3497,7 +3743,12 @@ def mix_final_video(
     vo_norm = work / "voice_norm.wav"
     ass_filter_path = ass_path.as_posix().replace(":", "\\:").replace("'", "\\'")
     use_music = bgm_path is not None and bgm_path.exists() and ffprobe_info(bgm_path)["has_audio"]
-    use_sfx = sfx_path is not None and sfx_path.exists() and ffprobe_info(sfx_path)["has_audio"]
+    # Alleen de vingerknip bij de black-out direct na de intro/hook (maximaal 1 keer per short)
+    blackouts = plan_blackouts(vo_wav, vo_dur, hook_dur=hook_duration_sec)
+    src_dur = vo_dur
+    vo_dur = src_dur + BLACKOUT_GAP * len(blackouts)
+    sfx_path = write_snap_track(blackouts, vo_dur, work / "snaps.wav")
+    use_sfx = sfx_path is not None
 
     bgm_norm = work / "music_norm.wav"
     sfx_norm = work / "sfx_norm.wav"
@@ -3529,9 +3780,10 @@ def mix_final_video(
             "-t", f"{vo_dur + 0.5:.3f}",
             "-af",
             "aresample=48000,aformat=channel_layouts=stereo,"
-            "lowpass=f=4800,"
-            "loudnorm=I=-24.5:TP=-2.5:LRA=6,"
-            f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}",
+            "lowpass=f=7000,"
+            "loudnorm=I=-22:TP=-2.5:LRA=6,"
+            f"afade=t=in:st=0:d={fade_in_d:.3f},afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}"
+            + "".join(f",volume=0:enable='between(t,{g:.3f},{g + 0.70:.3f})'" for g in _gap_starts(blackouts)),
             "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(bgm_norm),
         ])
 
@@ -3540,7 +3792,7 @@ def mix_final_video(
         run_cmd([
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(sfx_path),
-            "-af", "aresample=48000,aformat=channel_layouts=stereo,lowpass=f=8500,volume=0.72",
+            "-af", "aresample=48000,aformat=channel_layouts=stereo",
             "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(sfx_norm),
         ])
 
@@ -3554,6 +3806,11 @@ def mix_final_video(
         futs = [ex.submit(fn) for fn in tasks]
         for fut in futs:
             fut.result()
+
+    if blackouts:
+        vo_gapped = work / "voice_gapped.wav"
+        insert_gaps_wav(vo_norm, blackouts, vo_gapped)
+        vo_norm = vo_gapped
 
     inputs: List[str] = ["-i", str(ren_mp4), "-i", str(vo_norm)]
     mix_labels = ["[1:a]"]
@@ -3573,7 +3830,9 @@ def mix_final_video(
     audio_bps = 160_000 if vo_dur <= 180.0 else (128_000 if vo_dur <= 420.0 else 96_000)
     audio_kbps = f"{audio_bps // 1000}k"
     rate_args: List[str] = ["-crf", "16"]
-    vf_chain = f"unsharp=5:5:0.6:5:5:0.0,ass='{ass_filter_path}'"
+    lids = eyelid_filter(blackouts, orig_w, orig_h)
+    freeze = ("," + freeze_filter(blackouts)) if blackouts else ""
+    vf_chain = f"unsharp=5:5:0.6:5:5:0.0,ass='{ass_filter_path}'" + freeze + (f",{lids}" if lids else "")
 
     if max_bytes and max_bytes > 0:
         target_total_bps = int((max_bytes * 0.88 * 8) / max(1.0, vo_dur))
@@ -3587,7 +3846,9 @@ def mix_final_video(
         ]
         if max_video_bps < 650_000 and max(orig_w, orig_h) > 1280:
             scale_expr = "scale=1280:720:flags=lanczos" if orig_w >= orig_h else "scale=720:1280:flags=lanczos"
-            vf_chain = f"{scale_expr},ass='{ass_filter_path}'"
+            small_w, small_h = (1280, 720) if orig_w >= orig_h else (720, 1280)
+            small_lids = eyelid_filter(blackouts, small_w, small_h)
+            vf_chain = f"{scale_expr},ass='{ass_filter_path}'" + freeze + (f",{small_lids}" if small_lids else "")
 
     limit_txt = f", max {max_bytes / (1024 * 1024):.0f} MB" if max_bytes else ""
     print(f"[Worker] Eindvideo encoderen & ondertiteling inbranden ({vo_dur:.1f}s{limit_txt}, veryfast)...", flush=True)
@@ -3677,7 +3938,7 @@ def step_final_mix(video: Dict[str, Any]) -> None:
             print(f"[Worker] Achtergrondmuziek gekozen ({time.time() - t_bgm:.1f}s): {bgm_desc}", flush=True)
 
         sfx_path: Optional[Path] = None
-        if music_path != "auto:none" and os.environ.get("SFX") == "1":
+        if music_path != "auto:none":
             from music_selector import generate_subtle_sfx_wav
             beats_raw = sanitize_beats(video.get("beats"))
             bd_raw = video.get("beat_durations") or []
@@ -3694,7 +3955,9 @@ def step_final_mix(video: Dict[str, Any]) -> None:
         beats_for_loop = sanitize_beats(video.get("beats"))
         spoken_b = [b for b in beats_for_loop if not isinstance(b.get("sectionCard"), dict) and str(b.get("say") or "").strip()]
         is_loop = len(spoken_b) >= 2 and is_loop_bridge_beat(spoken_b[-1], spoken_b[0], video)
-        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop)
+        b_durs = video.get("beat_durations") or []
+        hook_dur = float(b_durs[0]) if b_durs and float(b_durs[0]) > 0.5 else None
+        mix_final_video(ren_mp4, vo_wav, ass_path, final_mp4, work, bgm_path, sfx_path, seamless_loop=is_loop, hook_duration_sec=hook_dur)
 
         final_path, final_size = upload_mp4_with_size_limit(f"{uid}/{vid}/final.mp4", final_mp4, work)
 

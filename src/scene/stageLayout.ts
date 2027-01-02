@@ -864,10 +864,12 @@ export function computeStageFrame(
         e === 'ashamed' ||
         e === 'in_love' ||
         e === 'overwhelmed' ||
+        e === 'pleading' ||
         f.pose === 'whisper' ||
         f.pose === 'scared' ||
         f.pose === 'sit_think' ||
-        f.pose === 'wear_mask'
+        f.pose === 'wear_mask' ||
+        f.pose === 'beg'
       );
     }) ||
     beat?.prop === 'heart' ||
@@ -1096,10 +1098,12 @@ export function computeStageFrame(
         pose === 'cower_small' ||
         pose === 'scared' ||
         pose === 'slump_sad' ||
+        pose === 'beg' ||
         emo === 'anxious' ||
         emo === 'ashamed' ||
         emo === 'sad' ||
-        emo === 'overwhelmed'
+        emo === 'overwhelmed' ||
+        emo === 'pleading'
       ) {
         return 0.92;
       }

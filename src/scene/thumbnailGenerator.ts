@@ -279,6 +279,9 @@ export function inferThumbnailDefaults(title: string, script = ''): ThumbnailDef
   } else if (/(boos|woede|furie|ruzie|bekvecht|schreeuw|angry|furious|rage|argue|yell|shout)/.test(text)) {
     prop = 'warning';
     pose = 'shout';
+  } else if (/\b(smeek\w*|beg|begs|begging|plead\w*|op de knie\w*)\b/.test(text)) {
+    prop = 'broken_heart';
+    pose = 'beg';
   } else if (/(verdriet|eenzaam|somber|sad|lonely|depress)/.test(text)) {
     prop = 'moon';
     pose = 'slump_sad';

@@ -181,3 +181,36 @@ test('Unspoken_Standard noir still-photo mode freezes goofy looping limb poses w
   const r22 = computeStageFrame('9:16', reignTl, 22);
   assert.notEqual(r12.figures[0].geo.torsoDy, r22.figures[0].geo.torsoDy, 'Legacy Untold Reign room should preserve live motion');
 });
+
+test('finger snap triggers directly after intro/hook (beat 1) and at most once per short', () => {
+  // Beat 0: Intro/hook
+  const hookFx = planBeatCinematicFx({
+    say: 'Most people think confidence is loud.',
+    beatIndex: 0,
+    totalBeats: 6,
+    durationSec: 2.8,
+  });
+  assert.notEqual(hookFx.transition, 'finger_snap_blackout', 'Hook itself should not have finger snap');
+
+  // Beat 1: Immediately after intro/hook -> triggers finger snap blackout + SFX
+  const postHookFx = planBeatCinematicFx({
+    say: 'It is not. Real confidence is a quiet decision.',
+    beatIndex: 1,
+    totalBeats: 6,
+    durationSec: 2.6,
+  });
+  assert.equal(postHookFx.transition, 'finger_snap_blackout');
+  assert.equal(postHookFx.sfx, 'finger_snap');
+
+  // Beat 2..N: When hasPreviousSnap is true, finger snap is suppressed (max 1 per short)
+  const laterBeatFx = planBeatCinematicFx({
+    say: 'And suddenly everything snaps into focus.',
+    beatIndex: 2,
+    totalBeats: 6,
+    durationSec: 2.5,
+    hasPreviousSnap: true,
+  });
+  assert.notEqual(laterBeatFx.transition, 'finger_snap_blackout');
+  assert.notEqual(laterBeatFx.sfx, 'finger_snap');
+});
+

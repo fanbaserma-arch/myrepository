@@ -62,8 +62,8 @@ class WorkerLogicTests(unittest.TestCase):
             self.assertEqual(len(g["leftArm"]), 6)
             self.assertIn(scene_renderer.sanitize_emotion(None, pose), scene_renderer.ALLOWED_EMOTIONS)
 
-        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 48)
-        self.assertEqual(len(scene_renderer.ALLOWED_EMOTIONS), 15)
+        self.assertEqual(len(scene_renderer.ALLOWED_POSES), 49)
+        self.assertEqual(len(scene_renderer.ALLOWED_EMOTIONS), 16)
         self.assertEqual(len(scene_renderer.ALLOWED_CAMERAS), 5)
         self.assertEqual(len(scene_renderer.ALLOWED_FIGURE_FX), 11)
         self.assertEqual(len(scene_renderer.ALLOWED_SCENIC_ACTIONS), 8)
@@ -2299,6 +2299,27 @@ class WorkerLogicTests(unittest.TestCase):
         self.assertTrue(0.1 < out_alpha < 0.9, f"Expected smooth ramp-out, got {out_alpha}")
         self.assertEqual(cinematic_fx.evaluate_cinematic_fx(snap, 0.31, 2.6)["blackout_alpha"], 0.0)
 
+        # Beat 1 (direct na intro/hook) triggert altijd vingerknip
+        beat1_snap = cinematic_fx.plan_beat_cinematic_fx(
+            say="Het is een stille beslissing.",
+            beat_index=1,
+            total_beats=6,
+            duration_sec=2.5,
+        )
+        self.assertEqual(beat1_snap["transition"], "finger_snap_blackout")
+        self.assertEqual(beat1_snap["sfx"], "finger_snap")
+
+        # Latere beats met has_previous_snap=True worden nooit een dubbele vingerknip (max 1 per short)
+        beat2_no_snap = cinematic_fx.plan_beat_cinematic_fx(
+            say="En ineens valt alles stil.",
+            beat_index=2,
+            total_beats=6,
+            duration_sec=2.5,
+            has_previous_snap=True,
+        )
+        self.assertNotEqual(beat2_no_snap["transition"], "finger_snap_blackout")
+        self.assertNotEqual(beat2_no_snap["sfx"], "finger_snap")
+
         # Heartbeat double pulse
         heart = cinematic_fx.plan_beat_cinematic_fx(
             say="Anxiety and fear make your heart race alone.",
@@ -2356,6 +2377,14 @@ class WorkerLogicTests(unittest.TestCase):
             sfx_info = worker.ffprobe_info(sfx_p)
             self.assertTrue(sfx_info["has_audio"])
             self.assertGreaterEqual(sfx_info["duration"], 11.0)
+
+            # Test plan_blackouts: maximaal 1 blackout per short, direct na de intro/hook
+            with tempfile.NamedTemporaryFile(suffix=".wav") as tmp_wav:
+                worker.run_cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=12.0", "-c:a", "pcm_s16le", tmp_wav.name])
+                bo = worker.plan_blackouts(Path(tmp_wav.name), 12.0, hook_dur=2.8)
+                self.assertLessEqual(len(bo), 1, "Mag maximaal 1 keer per short voorkomen")
+                if bo:
+                    self.assertAlmostEqual(bo[0], 2.8, delta=0.5, msg="Blackout moet direct na de intro/hook vallen")
 
     def test_hyper_motion_studio_light_and_ten_templates(self) -> None:
         import hyper_motion
@@ -2809,6 +2838,51 @@ class TestStructuredBeatDirectives(unittest.TestCase):
         for item in renderer.items:
             raw_bytes = renderer.render_frame_rgb_bytes(item["start_frame"] + 16)
             self.assertEqual(len(raw_bytes), 1080 * 1920 * 3)
+
+    def test_beg_pose_and_pleading_emotion_render(self) -> None:
+        self.assertIn("beg", scene_renderer.ALLOWED_POSES)
+        self.assertIn("pleading", scene_renderer.ALLOWED_EMOTIONS)
+        self.assertIn("beg", worker.ALLOWED_POSES)
+        self.assertIn("pleading", worker.ALLOWED_EMOTIONS)
+        self.assertEqual(scene_renderer.default_emotion_for_pose("beg"), "pleading")
+        self.assertTrue(scene_renderer.pose_should_mirror_on_right("beg"))
+
+        geo = scene_renderer.get_pose_geometry("beg", 24)
+        self.assertGreaterEqual(geo["torsoDy"], 48.0)
+        self.assertLessEqual(geo["headRotate"], -15.0)
+        self.assertEqual(geo["leftLeg"][3], -11.0)
+        self.assertEqual(geo["rightLeg"][3], -11.0)
+
+        cleaned = worker.sanitize_beats(
+            [
+                {
+                    "say": "Hij smeekt op zijn knieën.",
+                    "figures": [
+                        {"who": "a", "pose": "beg", "at": "left", "emotion": "pleading", "gender": "boy"},
+                        {"who": "b", "pose": "arms_crossed", "at": "right", "emotion": "tense", "gender": "girl"},
+                    ],
+                }
+            ]
+        )
+        self.assertEqual(cleaned[0]["figures"][0]["pose"], "beg")
+        self.assertEqual(cleaned[0]["figures"][0]["emotion"], "pleading")
+
+        try:
+            import numpy as _np  # noqa: F401
+            from PIL import Image as _Img  # noqa: F401
+        except ImportError:
+            return
+        for gender in ("neutral", "girl"):
+            sprite, ox, oy = scene_renderer._render_figure_sprite(
+                {"who": "a", "pose": "beg", "emotion": "pleading", "gender": gender},
+                partner_bias_x=5.0,
+                scale=1.0,
+                local_frame=24,
+                slide_opacity=1.0,
+            )
+            self.assertGreater(sprite.width, 0)
+            self.assertGreater(ox, 0)
+            self.assertGreater(oy, 0)
 
 
 if __name__ == "__main__":

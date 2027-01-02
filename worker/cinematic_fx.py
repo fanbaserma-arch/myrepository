@@ -73,6 +73,7 @@ def plan_beat_cinematic_fx(
     beat_index: int = 0,
     total_beats: int = 1,
     duration_sec: float = 2.5,
+    has_previous_snap: bool = False,
 ) -> Dict[str, Any]:
     """Koppelt elke beat deterministisch aan een filmtransitie, Ken Burns-camera en SFX."""
     import noir_backgrounds
@@ -105,7 +106,8 @@ def plan_beat_cinematic_fx(
         trans_dur = min(0.75, dur * 0.45)
         sfx = "warm_resolve"
         sfx_off = 0.08
-    elif beat_index > 0 and SNAP_BLACKOUT_RE.search(text):
+    elif (not has_previous_snap) and (beat_index == 1 or (beat_index > 0 and SNAP_BLACKOUT_RE.search(text))):
+        # Vingerknip direct na de intro/hook (beat 1) of bij expliciete knip-trigger; maximaal 1 keer per short
         transition = "finger_snap_blackout"
         trans_dur = 0.3
         sfx = "finger_snap"

@@ -327,9 +327,22 @@ os.environ["PYTHONUNBUFFERED"] = "1"
 os.environ["SUPABASE_URL"] = "${sbUrl}"
 os.environ["SUPABASE_SERVICE_KEY"] = "PLAK_HIER_JE_SERVICE_ROLE_KEY"
 
+# Gemini API Key ophalen uit Colab Secrets (sleutel-icoon links) of handmatig invullen
+try:
+    from google.colab import userdata
+    _gkey = userdata.get("GEMINI_API_KEY") or userdata.get("GOOGLE_API_KEY")
+    if _gkey:
+        os.environ["GEMINI_API_KEY"] = str(_gkey).strip()
+        print(">>> GEMINI_API_KEY succesvol geladen uit Colab Secrets.", flush=True)
+except Exception:
+    pass
+
+if not os.environ.get("GEMINI_API_KEY"):
+    os.environ["GEMINI_API_KEY"] = "PLAK_HIER_JE_GEMINI_API_KEY"
+
 def run_step(titel, cmd):
     print(f"\\n>>> {titel}", flush=True)
-    p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(os.environ))
     tail = []
     for line in p.stdout:
         tail.append(line)
@@ -351,14 +364,14 @@ if shutil.which("ffmpeg") and os.path.exists("/usr/share/fonts/truetype/dejavu/D
 else:
     run_step("[2/4] FFmpeg en lettertype installeren...", "apt-get update -qq && apt-get install -y -qq ffmpeg fonts-dejavu-core")
 
-pkg_check = subprocess.run([sys.executable, "-c", "import requests, av, PIL, numpy"], capture_output=True)
+pkg_check = subprocess.run([sys.executable, "-c", "import requests, av, PIL, numpy"], capture_output=True, env=dict(os.environ))
 if pkg_check.returncode == 0:
     print("\\n>>> [3/4] Python-pakketten staan al klaar.", flush=True)
 else:
     run_step("[3/4] Python-pakketten installeren (10-15 sec)...", 'pip install -q -r worker/requirements.txt "av<19"')
 
 print("\\n>>> [4/4] Google Colab worker is gestart (snelle Python-renderer, zonder Chrome)!", flush=True)
-p = subprocess.Popen([sys.executable, "-u", "worker/worker.py", "--loop"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+p = subprocess.Popen([sys.executable, "-u", "worker/worker.py", "--loop"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ))
 try:
     for line in p.stdout:
         print(f"[{time.strftime('%H:%M:%S')}] {line}", end="", flush=True)
@@ -1067,6 +1080,7 @@ finally:
               <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-400">
                 <li>Klik op <strong>Kopieer Colab Cel 1</strong> en plak de code in de eerste cel van Google Colab.</li>
                 <li>Vervang <code className="font-mono">PLAK_HIER_JE_SERVICE_ROLE_KEY</code> door je Supabase <code className="font-mono">service_role</code> key{config.url ? ' (je Supabase URL staat al ingevuld)' : ' en vul je Supabase URL in'}.</li>
+                <li>Plak je <code className="font-mono">GEMINI_API_KEY</code> bij <code className="font-mono">PLAK_HIER_JE_GEMINI_API_KEY</code> (of zet bij Colab Secrets het schuifje <strong>Notebook access</strong> aan).</li>
                 <li>Start de cel en laat Colab open staan; na een GitHub-update herstart je Cel 1 één keer.</li>
               </ol>
 

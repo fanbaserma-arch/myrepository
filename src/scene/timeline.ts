@@ -119,6 +119,7 @@ export const CONTRADICTED_POSITIVE_POSES = new Set<PoseName>([
   'turn_away',
   'cower_small',
   'slump_sad',
+  'beg',
   'fall_shock',
   'argue',
   'shout',
@@ -153,6 +154,7 @@ const BRAG_EGO_RE = /\b(opschep\w*|ego|arrogant\w*|hoogmoed\w*|beter\s+voel\w*|n
 const GOSSIP_RE = /\b(roddel\w*|achter\s+(?:je|zijn|haar|de)\s+rug|kwaadsprek\w*|stiekem\s+prat\w*|verrad\w*|gossip\w*|behind\s+(?:your|their|his|her)\s+back|backstab\w*|rumor\w*|betray\w*)\b/i;
 const PROCRASTINATE_RE = /\b(uitstel\w*|morgen\s+wel|tijd\s+verspil\w*|niks\s+doet|lui\w*|procrastinat\w*|put(?:s|ting)?\s+off|wast(?:e|ing)\s+time|deadline|running\s+out\s+of\s+time)\b/i;
 const SAD_LONELY_RE = /\b(verdriet\w*|somber\w*|eenzaam\w*|alleen\s+voel\w*|hopeloos|leeg\s+voel\w*|huil\w*|depress\w*|sad|lonely|alone|depress\w*|heartbroken|hopeless|crying|empty)\b/i;
+const BEG_RE = /\b(beg|begging|begs|plead|pleading|pleads|on\s+(?:your|their|his|her|my)\s+knees|grovel\w*|smeek|smeken|smeekt|smekend|op\s+de\s+knie[eë]n|op\s+je\s+knie[eë]n)\b/i;
 const IN_LOVE_RE = /\b(verliefd|stapelverliefd|vlinders|hartjes|in\s+love|head\s+over\s+heels|crush|butterflies|smitten)\b/i;
 const HUG_RE = /\b(knuffel\w*|omhelz\w*|vasthouden|houdt? elkaar vast|troost\w*|hugs?|hugging|embrace\w*|hold(?:s|ing)? close)\b/i;
 const KISS_RE = /\b(kus\w*|zoen\w*|kiss(?:es|ed|ing)?)\b/i;
@@ -200,6 +202,7 @@ const POSE_KEYWORDS: Partial<Record<PoseName, RegExp[]>> = {
   pull_strings: [MANIPULATE_RE],
   wear_mask: [WEAR_MASK_RE],
   slump_sad: [SAD_LONELY_RE],
+  beg: [BEG_RE],
   brag_tall: [BRAG_EGO_RE],
   gossip_whisper: [GOSSIP_RE],
   devil_scare: [DEVIL_SCARE_RE],
@@ -287,6 +290,7 @@ const SEMANTIC_INTENTS: IntentCue[] = [
   { prop: 'speech', emotion: 'curious', preferredPoses: ['gossip_whisper'], patterns: [GOSSIP_RE] },
   { prop: 'clock', emotion: 'anxious', preferredPoses: ['check_watch', 'sit_think'], patterns: [PROCRASTINATE_RE, CHECK_WATCH_RE] },
   { prop: 'moon', emotion: 'sad', preferredPoses: ['slump_sad'], patterns: [SAD_LONELY_RE] },
+  { prop: 'broken_heart', emotion: 'pleading', preferredPoses: ['beg'], patterns: [BEG_RE] },
   { prop: 'heart', emotion: 'in_love', preferredPoses: ['lean_in', 'hug', 'kiss'], patterns: [IN_LOVE_RE] },
   { prop: 'door', emotion: 'tense', preferredPoses: ['door_slam', 'open_door'], patterns: [DOOR_SLAM_RE, OPEN_DOOR_RE] },
   { prop: 'stairs', emotion: 'confident', preferredPoses: ['climb_stairs', 'point'], patterns: [CLIMB_STAIRS_RE] },
@@ -1094,6 +1098,7 @@ function pickPartnerPose(
     facepalm: ['shrug', 'listen', 'think'],
     celebrate: ['listen', 'think'],
     clap: ['listen', 'think'],
+    beg: ['arms_crossed', 'step_back', 'turn_away', 'listen'],
     idle: ['explain', 'listen', 'think'],
   };
 
@@ -1232,6 +1237,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     const isBrag = BRAG_EGO_RE.test(say);
     const isGossip = GOSSIP_RE.test(say);
     const isProcrastinate = !isSendMessage && PROCRASTINATE_RE.test(say);
+    const isBeg = BEG_RE.test(say);
     const isSadLonely = SAD_LONELY_RE.test(say);
     const isInLove = IN_LOVE_RE.test(say);
     const isDoorSlam = DOOR_SLAM_RE.test(say);
@@ -1302,6 +1308,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (isBrag) poseA = 'brag_tall';
     else if (isNegatedRetreat) poseA = prevPoseA === 'shield_pose' ? 'stop_hand' : 'shield_pose';
     else if (isNegatedWalkAway) poseA = 'walk_toward';
+    else if (isBeg) poseA = 'beg';
     else if (isPeoplePlease) poseA = 'cower_small';
     else if (CLIMB_STAIRS_RE.test(say)) poseA = 'climb_stairs';
     else if (SIT_THINK_RE.test(say)) poseA = 'sit_think';
@@ -1378,6 +1385,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
     else if (isAngryGroup || poseA === 'shout' || isDevilScare || isDevilThreat) emotionA = 'angry';
     else if (isLitter || isBrag || isManip || isDevilTaunt) emotionA = 'arrogant';
     else if (isMask || poseA === 'facepalm') emotionA = 'ashamed';
+    else if (isBeg || poseA === 'beg') emotionA = 'pleading';
     else if (isOverthink) emotionA = 'overwhelmed';
     else if (isPeoplePlease) emotionA = 'anxious';
     else if (isSadLonely) emotionA = 'sad';
@@ -1763,6 +1771,7 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
       poseA === 'wear_mask' ||
       poseA === 'brag_tall' ||
       poseA === 'sit_throne' ||
+      poseA === 'beg' ||
       poseA === 'punch' ||
       poseA === 'walk_and_punch' ||
       poseA === 'hug' ||
@@ -1863,9 +1872,11 @@ export function splitScriptToBeats(script: string, options?: SplitScriptOptions)
               ? 'tense'
               : cPose === 'think'
                 ? 'curious'
-                : emotionA === 'angry'
-                  ? 'tense'
-                  : 'neutral';
+                : cPose === 'beg'
+                  ? 'pleading'
+                  : emotionA === 'angry'
+                    ? 'tense'
+                    : 'neutral';
         const cFx: FigureFx | undefined =
           speechCue?.who === 'b' && speechCue.kind !== 'thought' && !bystanderGroup
             ? 'sound_waves'
@@ -2343,7 +2354,7 @@ export function alignBeatChoreographyToSentence(
         }
       }
       const emo = f.emotion ?? 'neutral';
-      if (['sad', 'tense', 'angry', 'anxious', 'disgusted', 'ashamed', 'overwhelmed', 'shocked', 'neutral'].includes(emo)) {
+      if (['sad', 'tense', 'angry', 'anxious', 'disgusted', 'ashamed', 'overwhelmed', 'pleading', 'shocked', 'neutral'].includes(emo)) {
         f.emotion = f.who === 'a' && (f.pose === 'explain' || f.pose === 'point') ? 'confident' : 'happy';
       }
       if (f.fx && ['angry_steam', 'dragon_shout', 'gloom_lines', 'sweat_drops', 'overthink_spiral', 'shock_burst'].includes(f.fx)) {
@@ -2367,8 +2378,8 @@ export function alignBeatChoreographyToSentence(
   }
   if (figAObj && figBObj && !isPositiveWarm) {
     const aDistressed =
-      ['overwhelmed', 'anxious', 'ashamed', 'sad', 'disgusted'].includes(figAObj.emotion ?? 'neutral') ||
-      ['sit_think', 'cower_small', 'slump_sad', 'wear_mask', 'facepalm'].includes(figAObj.pose);
+      ['overwhelmed', 'anxious', 'ashamed', 'sad', 'disgusted', 'pleading'].includes(figAObj.emotion ?? 'neutral') ||
+      ['sit_think', 'cower_small', 'slump_sad', 'beg', 'wear_mask', 'facepalm'].includes(figAObj.pose);
     if (aDistressed && (figBObj.emotion === 'happy' || figBObj.pose === 'smile')) {
       figBObj.pose = figAObj.pose === 'wear_mask' ? 'arms_crossed' : 'listen';
       figBObj.emotion = figAObj.pose === 'wear_mask' ? 'tense' : 'curious';
@@ -2794,6 +2805,7 @@ const EMOTION_SYMBOL_ALLOWLIST: Record<BeatEmotion, BeatProp[]> = {
   arrogant: ['crown', 'trophy', 'warning', 'flame', 'none', 'speech'],
   disgusted: ['warning', 'exclamation', 'mask', 'none', 'speech'],
   overwhelmed: ['brain', 'clock', 'hourglass', 'warning', 'exclamation', 'none', 'speech'],
+  pleading: ['broken_heart', 'heart', 'warning', 'exclamation', 'chain', 'none', 'speech'],
   neutral: [...ALLOWED_PROPS],
 };
 

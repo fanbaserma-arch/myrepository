@@ -95,6 +95,7 @@ export interface PlanBeatFxInput {
   beatIndex: number;
   totalBeats: number;
   durationSec: number;
+  hasPreviousSnap?: boolean;
 }
 
 /**
@@ -137,8 +138,8 @@ export function planBeatCinematicFx(input: PlanBeatFxInput): BeatCinematicPlan {
     transitionDurationSec = Math.min(0.75, dur * 0.45);
     sfx = 'warm_resolve';
     sfxOffsetSec = 0.08;
-  } else if (idx > 0 && SNAP_BLACKOUT_RE.test(say)) {
-    // Classic crisp finger-snap + smooth 0.30s dip-to-black blink
+  } else if (!input.hasPreviousSnap && (idx === 1 || (idx > 0 && SNAP_BLACKOUT_RE.test(say)))) {
+    // Vingerknip direct na de intro/hook (beat 1) of bij expliciete knip-trigger; maximaal 1 keer per short
     transition = 'finger_snap_blackout';
     transitionOffsetSec = 0.0;
     transitionDurationSec = 0.3;

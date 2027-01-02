@@ -270,6 +270,7 @@ export function drawFacialFeatures(
         emotion === 'tense' ||
         emotion === 'overwhelmed' ||
         emotion === 'disgusted' ||
+        emotion === 'pleading' ||
         emotion === 'angry';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -651,6 +652,48 @@ export function drawFacialFeatures(
       ctx.moveTo(mx - 9, -243);
       ctx.bezierCurveTo(mx - 3, -249, mx + 3, -237, mx + 9, -243);
       ctx.stroke();
+      break;
+    }
+    case 'pleading': {
+      // Big watery pleading eyes with double white glint, high upturned inner brows, teardrop & trembling pleading mouth
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.arc(lx, -262, 5.2, 0, Math.PI * 2);
+      ctx.arc(rx, -262, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(lx - 1.7, -264.0, 1.8, 0, Math.PI * 2);
+      ctx.arc(rx - 1.7, -264.0, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(lx + 1.5, -260.2, 0.9, 0, Math.PI * 2);
+      ctx.arc(rx + 1.5, -260.2, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      // Steep upturned inner pleading eyebrows
+      ctx.strokeStyle = STAGE_BG_COLOR;
+      ctx.lineWidth = 2.9;
+      ctx.beginPath();
+      ctx.moveTo(lx - 7, -271);
+      ctx.quadraticCurveTo(lx - 1, -274, lx + 6, -279);
+      ctx.moveTo(rx + 7, -271);
+      ctx.quadraticCurveTo(rx + 1, -274, rx - 6, -279);
+      ctx.stroke();
+      // Subtle monochrome teardrop welling beneath outer eye
+      ctx.fillStyle = STAGE_BG_COLOR;
+      ctx.beginPath();
+      ctx.moveTo(lx - 3.5, -254.5);
+      ctx.quadraticCurveTo(lx - 6.4, -249.5, lx - 3.5, -248.5);
+      ctx.quadraticCurveTo(lx - 0.6, -249.5, lx - 3.5, -254.5);
+      ctx.fill();
+      if (isTalking) drawTalkingMouth();
+      else {
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(mx - 6.5, -241);
+        ctx.quadraticCurveTo(mx, -247, mx + 6.5, -241);
+        ctx.stroke();
+      }
       break;
     }
     case 'relaxed': {
@@ -1858,6 +1901,7 @@ const GIRL_SIDE_VIEW_POSES = new Set<PoseName>([
   'pull_strings',
   'slump_sad',
   'fall_shock',
+  'beg',
 ]);
 
 function drawGirlDress(
@@ -2055,12 +2099,14 @@ export function drawPictogramFigureToContext(
   };
   const girlStandSide =
     isGirlSideView &&
+    opts.pose !== 'beg' &&
     Math.abs(geo.leftLeg[2] - geo.rightLeg[2]) < 24 &&
     geo.leftLeg[3] > -22 &&
     geo.rightLeg[3] > -22;
   const girlStandFront =
     isGirl &&
     !isGirlSideView &&
+    opts.pose !== 'beg' &&
     (isGirlBackView ||
       (Math.abs(geo.leftLeg[2]) <= 22 &&
         Math.abs(geo.rightLeg[2]) <= 22 &&
@@ -2135,7 +2181,7 @@ export function drawPictogramFigureToContext(
         Math.abs(geo.rightArm[4]) < 46 && geo.rightArm[5] > -135 && opts.pose !== 'walk_toward' && opts.pose !== 'walk_away';
       const shiftShoulderX = Math.abs(geo.rightArm[4] - geo.rightArm[0]) > 46 ? 4 * girlFacingDir : 2 * girlFacingDir;
       const shiftElbowX =
-        opts.pose === 'hug' || opts.pose === 'point' || opts.pose === 'punch' || opts.pose === 'door_slam' || opts.pose === 'open_door'
+        opts.pose === 'hug' || opts.pose === 'point' || opts.pose === 'punch' || opts.pose === 'door_slam' || opts.pose === 'open_door' || opts.pose === 'beg'
           ? geo.rightArm[2] * 0.82
           : geo.rightArm[2] * 0.38;
       const nearArm: [number, number, number, number, number, number] = sideNeutralHang
@@ -4447,6 +4493,7 @@ export function renderStageToCanvas(
         beatIndex: data.beatIndex,
         totalBeats: timeline.items.length,
         durationSec: beatDurSec,
+        hasPreviousSnap: data.beatIndex > 1,
       })
     : null;
   const fxState = evaluateCinematicFx(fxPlan, localSec, beatDurSec);
@@ -4859,18 +4906,22 @@ export function renderStageToCanvas(
         gender: fp.gender,
       });
     }
+    const fxX = data.camera === 'overhead' ? drawX : drawX + fp.facing * ((fp.geo.torsoDx ?? 0) + (fp.geo.headDx ?? 0)) * fp.scale;
+    const fxY = data.camera === 'overhead'
+      ? (data.isVertical ? 1050 : 590) + 260 * fp.scale
+      : fp.y + ((fp.geo.torsoDy ?? 0) + (fp.geo.headDy ?? 0)) * fp.scale;
     if (fp.fx) {
-      drawFigureFx(ctx, fp.fx, drawX, data.camera === 'overhead' ? (data.isVertical ? 1050 : 590) + 260 * fp.scale : fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, fp.fx, fxX, fxY, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'angry') {
-      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, fp.fig.pose === 'shout' ? 'dragon_shout' : 'angry_steam', fxX, fxY, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'in_love') {
-      drawFigureFx(ctx, 'love_hearts', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'love_hearts', fxX, fxY, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'sad') {
-      drawFigureFx(ctx, 'gloom_lines', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'gloom_lines', fxX, fxY, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'anxious' || fp.emotion === 'ashamed') {
-      drawFigureFx(ctx, 'sweat_drops', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'sweat_drops', fxX, fxY, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     } else if (fp.emotion === 'overwhelmed') {
-      drawFigureFx(ctx, 'overthink_spiral', drawX, fp.y, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
+      drawFigureFx(ctx, 'overthink_spiral', fxX, fxY, fp.scale, fp.facing, stillSampleFrame, stageSecondary, stageAccent);
     }
   }
 

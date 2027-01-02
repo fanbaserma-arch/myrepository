@@ -16,8 +16,8 @@ import {
 } from './thumbnailGenerator';
 
 test('catalog exposes maximized poses, symbols, lightings, thumbnail styles, and calm/suspense music moods', () => {
-  assert.equal(ALLOWED_POSES.length, 51, `expected 51 poses, got ${ALLOWED_POSES.length}`);
-  assert.equal(ALLOWED_EMOTIONS.length, 15, `expected 15 emotions, got ${ALLOWED_EMOTIONS.length}`);
+  assert.equal(ALLOWED_POSES.length, 52, `expected 52 poses, got ${ALLOWED_POSES.length}`);
+  assert.equal(ALLOWED_EMOTIONS.length, 16, `expected 16 emotions, got ${ALLOWED_EMOTIONS.length}`);
   assert.equal(ALLOWED_CAMERAS.length, 5, `expected 5 cameras, got ${ALLOWED_CAMERAS.length}`);
   assert.equal(ALLOWED_FIGURE_FX.length, 11, `expected 11 figure FX, got ${ALLOWED_FIGURE_FX.length}`);
   assert.equal(ALLOWED_PROPS.filter((p) => p !== 'none').length, 37, 'expected 37 visible symbols');
@@ -87,6 +87,10 @@ test('inferThumbnailDefaults picks distinct prop, pose, and style from title key
   const broken = inferThumbnailDefaults('Na een pijnlijke breuk opnieuw beginnen');
   assert.equal(broken.prop, 'broken_heart');
   assert.equal(broken.pose, 'facepalm');
+
+  const begging = inferThumbnailDefaults('Stop met smeken op de knieën');
+  assert.equal(begging.prop, 'broken_heart');
+  assert.equal(begging.pose, 'beg');
 
   const sub = inferThumbnailDefaults('Don’t forget to subscribe');
   assert.equal(sub.prop, 'subscribe');

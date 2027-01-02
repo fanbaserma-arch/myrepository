@@ -52,6 +52,7 @@ export const ALLOWED_POSES = [
   'devil_scare',
   'devil_taunt',
   'devil_threat',
+  'beg',
 ] as const;
 
 export const ALLOWED_EMOTIONS = [
@@ -70,6 +71,7 @@ export const ALLOWED_EMOTIONS = [
   'arrogant',
   'disgusted',
   'overwhelmed',
+  'pleading',
 ] as const;
 
 export const ALLOWED_CAMERAS = [
@@ -467,6 +469,7 @@ export const POSE_LABELS: Record<PoseName, string> = {
   devil_scare: 'Duivel: afschrikken',
   devil_taunt: 'Duivel: uitlachen / spotten',
   devil_threat: 'Duivel: bedreigen met drietand',
+  beg: 'Smeken (op de grond / knieën)',
 };
 
 export const EMOTION_LABELS: Record<BeatEmotion, string> = {
@@ -485,6 +488,7 @@ export const EMOTION_LABELS: Record<BeatEmotion, string> = {
   arrogant: 'Arrogant / neerkijkend',
   disgusted: 'Afkeer / walgend',
   overwhelmed: 'Overweldigd / duizelig',
+  pleading: 'Smekend / wanhopig',
 };
 
 export const CAMERA_LABELS: Record<BeatCamera, string> = {

@@ -103,6 +103,7 @@ ALLOWED_POSES = (
     "devil_scare",
     "devil_taunt",
     "devil_threat",
+    "beg",
 )
 
 ALLOWED_EMOTIONS = (
@@ -121,6 +122,7 @@ ALLOWED_EMOTIONS = (
     "arrogant",
     "disgusted",
     "overwhelmed",
+    "pleading",
 )
 
 ALLOWED_CAMERAS = (
@@ -218,6 +220,9 @@ NEUTRAL_LEFT_ARM = (-22.0, -196.0, -34.0, -152.0, -30.0, -108.0)
 NEUTRAL_RIGHT_ARM = (22.0, -196.0, 34.0, -152.0, 30.0, -108.0)
 
 
+import story_motion
+
+
 def _clamp01(t: float) -> float:
     return 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
 
@@ -296,6 +301,8 @@ def default_emotion_for_pose(pose: str) -> str:
         return "ashamed"
     if pose == "slump_sad":
         return "sad"
+    if pose == "beg":
+        return "pleading"
     return "neutral"
 
 
@@ -336,6 +343,7 @@ def pose_should_mirror_on_right(pose: str) -> bool:
         "devil_scare",
         "devil_taunt",
         "devil_threat",
+        "beg",
     )
 
 
@@ -1471,6 +1479,23 @@ def _compute_base_pose_geometry(
             "outlineRightArm": False,
         }
 
+    if pose == "beg":
+        return {
+            "torsoRotate": _lerp(0.0, 14.0, action_t),
+            "torsoDx": _lerp(0.0, -8.0, action_t),
+            "torsoDy": _lerp(0.0, 50.0, action_t) + breath * 0.4,
+            "headDx": _lerp(0.0, 2.0, action_t),
+            "headDy": _lerp(0.0, -2.0, action_t),
+            "headRotate": _lerp(0.0, -22.0, action_t),
+            "eyeOffsetX": 6.0,
+            "leftLeg": _lerp_tuple(NEUTRAL_LEFT_LEG, (-14.0, -64.0, -40.0, -11.0), action_t),
+            "rightLeg": _lerp_tuple(NEUTRAL_RIGHT_LEG, (14.0, -64.0, -22.0, -11.0), action_t),
+            "leftArm": _lerp_tuple(NEUTRAL_LEFT_ARM, (-22.0, -196.0, 16.0, -168.0, 56.0, -186.0), action_t),
+            "rightArm": _lerp_tuple(NEUTRAL_RIGHT_ARM, (22.0, -196.0, 42.0, -164.0, 62.0, -184.0), action_t),
+            "outlineLeftArm": action_t > 0.35,
+            "outlineRightArm": action_t > 0.35,
+        }
+
     return {
         "torsoRotate": 0.0,
         "torsoDx": 0.0,
@@ -1553,6 +1578,7 @@ def build_timeline_ranges(
     beats: List[Dict[str, Any]],
     beat_durations: List[float],
 ) -> List[Dict[str, Any]]:
+    story_motion.annotate(beats)
     cum_sec = 0.0
     prev_end = 0
     items: List[Dict[str, Any]] = []
@@ -1691,7 +1717,7 @@ def _draw_facial_features(
         quad((rx - 5.5, -262.0), (rx, -257.5), (rx + 5.5, -262.0), 2.8)
         if is_talking:
             talking_mouth()
-        elif emotion in ("anxious", "ashamed", "sad", "tense", "overwhelmed", "disgusted", "angry"):
+        elif emotion in ("anxious", "ashamed", "sad", "tense", "overwhelmed", "disgusted", "pleading", "angry"):
             quad((mx - 6.5, -242.0), (mx, -246.5), (mx + 6.5, -242.0), 2.6)
         else:
             quad((mx - 6.0, -245.0), (mx, -240.0), (mx + 6.0, -245.0), 2.6)
@@ -1860,6 +1886,25 @@ def _draw_facial_features(
             _draw_thick_round_polyline(bd, sp_pts, 2.2 * sc, dark)
         quad((mx - 9, -243), (mx - 3, -248), (mx, -243), 2.8)
         quad((mx, -243), (mx + 3, -238), (mx + 9, -243), 2.8)
+    elif emotion == "pleading":
+        dot(lx, -262.0, 5.2)
+        dot(rx, -262.0, 5.2)
+        for ex_p in (lx, rx):
+            gx1, gy1 = xform_head(ex_p - 1.7, -264.0)
+            gr1 = 1.8 * sc
+            bd.ellipse((gx1 - gr1, gy1 - gr1, gx1 + gr1, gy1 + gr1), fill=(255, 255, 255, 255))
+            gx2, gy2 = xform_head(ex_p + 1.5, -260.2)
+            gr2 = 0.9 * sc
+            bd.ellipse((gx2 - gr2, gy2 - gr2, gx2 + gr2, gy2 + gr2), fill=(255, 255, 255, 255))
+        quad((lx - 7.0, -271.0), (lx - 1.0, -274.0), (lx + 6.0, -279.0), 2.9)
+        quad((rx + 7.0, -271.0), (rx + 1.0, -274.0), (rx - 6.0, -279.0), 2.9)
+        tear_pts = [xform_head(x, y) for x, y in _sample_quad_pts((lx - 3.5, -254.5), (lx - 6.4, -249.5), (lx - 3.5, -248.5), 8)]
+        tear_pts.extend(xform_head(x, y) for x, y in _sample_quad_pts((lx - 3.5, -248.5), (lx - 0.6, -249.5), (lx - 3.5, -254.5), 8)[1:])
+        bd.polygon(tear_pts, fill=dark)
+        if is_talking:
+            talking_mouth()
+        else:
+            quad((mx - 6.5, -241.0), (mx, -247.0), (mx + 6.5, -241.0), 2.8)
     elif emotion == "relaxed":
         dot(lx, -262.0, 3.9)
         dot(rx, -262.0, 3.9)
@@ -1988,7 +2033,7 @@ def _default_hands_for_pose(pose: str) -> Tuple[str, str]:
         return ("neutral", "open")
     if pose in ("litter_trash", "gossip_whisper"):
         return ("neutral", "open")
-    if pose in ("listen", "lean_in", "smile", "scared", "uncross", "calm_down", "explain", "idle", "hands_up", "cower_small", "pull_strings"):
+    if pose in ("listen", "lean_in", "smile", "scared", "uncross", "calm_down", "explain", "idle", "hands_up", "cower_small", "pull_strings", "beg"):
         return ("open", "open")
     return ("neutral", "neutral")
 
@@ -2031,6 +2076,7 @@ _GIRL_SIDE_VIEW_POSES = {
     "pull_strings",
     "slump_sad",
     "fall_shock",
+    "beg",
 }
 
 
@@ -2419,6 +2465,10 @@ def _render_figure_sprite(
         ny_l = dx_l / dist
         knee_x = (hip_x + clamped_fx) * 0.5 + nx_l * bend_amt * bend_dir
         knee_y = (hip_y + clamped_fy) * 0.5 + ny_l * bend_amt * bend_dir
+        if pose == "beg":
+            kneel_mix = _clamp01((hip_y + 105.0) / 38.0)
+            knee_x = _lerp(knee_x, hip_x + 26.0, kneel_mix)
+            knee_y = _lerp(knee_y, -11.0, kneel_mix)
         _draw_thick_round_polyline(
             bd,
             [to_px(hip_x, hip_y), to_px(knee_x, knee_y), to_px(clamped_fx, clamped_fy)],
@@ -2431,8 +2481,8 @@ def _render_figure_sprite(
 
     lx2, ly2 = geo["leftLeg"][2], geo["leftLeg"][3]
     rx2, ry2 = geo["rightLeg"][2], geo["rightLeg"][3]
-    girl_stand_side = is_girl_side_view and abs(lx2 - rx2) < 24.0 and ly2 > -22.0 and ry2 > -22.0
-    girl_stand_front = is_girl and (not is_girl_side_view) and (is_girl_back_view or (abs(lx2) <= 22.0 and abs(rx2) <= 22.0 and ly2 > -22.0 and ry2 > -22.0))
+    girl_stand_side = pose != "beg" and is_girl_side_view and abs(lx2 - rx2) < 24.0 and ly2 > -22.0 and ry2 > -22.0
+    girl_stand_front = pose != "beg" and is_girl and (not is_girl_side_view) and (is_girl_back_view or (abs(lx2) <= 22.0 and abs(rx2) <= 22.0 and ly2 > -22.0 and ry2 > -22.0))
     girl_leg_off = (2.5 if girl_stand_side else 6.0) if is_girl_side_view else 12.5
     if girl_stand_front:
         draw_straight_leg(torso_dx - 13.0, -108.0 + torso_dy, -11.0)
@@ -2530,7 +2580,7 @@ def _render_figure_sprite(
                 near_arm = (-1.5 * girl_facing_dir, -201.0, -6.5 * girl_facing_dir, -162.0, 2.5 * girl_facing_dir, -124.0)
             else:
                 shift_sx = (4.0 if abs(geo["rightArm"][4] - geo["rightArm"][0]) > 46.0 else 2.0) * girl_facing_dir
-                shift_ex = geo["rightArm"][2] * (0.82 if pose in ("hug", "point", "punch", "door_slam", "open_door") else 0.38)
+                shift_ex = geo["rightArm"][2] * (0.82 if pose in ("hug", "point", "punch", "door_slam", "open_door", "beg") else 0.38)
                 shift_hx = geo["rightArm"][4] * (0.48 if pose in ("walk_toward", "walk_away", "walk_and_punch") else 1.0)
                 near_arm = (shift_sx, -197.0, shift_ex, geo["rightArm"][3], shift_hx, geo["rightArm"][5])
             if not hand_in_front:
@@ -5067,6 +5117,7 @@ class FastStageRenderer:
                 beat_index=beat_idx,
                 total_beats=len(self.items),
                 duration_sec=beat_dur_sec,
+                has_previous_snap=(beat_idx > 1),
             )
             fx_state = evaluate_cinematic_fx(fx_plan, local_sec, beat_dur_sec)
             kb = compute_ken_burns_transform(
@@ -5189,9 +5240,6 @@ class FastStageRenderer:
                         if bloom_a > 0.008:
                             amber_vec = np.array([236.0, 238.0, 248.0], dtype=np.float32)
                             out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
-                    blackout_a = float(fx_state.get("blackout_alpha", 0.0))
-                    if blackout_a > 0.005:
-                        out_f *= max(0.0, 1.0 - min(1.0, blackout_a))
                     return np.clip(out_f, 0, 255).astype(np.uint8).tobytes()
             warm_rgb = DEVIL_PURPLE_RGB if is_devil_scene else AMBER_GOLD_RGB
             cache_key = (
@@ -5522,10 +5570,17 @@ class FastStageRenderer:
             final_op = slide_op * (1.0 + (target_op - 1.0) * focus_dim_t)
             flinch_blink = bool(has_flinch and 10 <= local_frame <= 18)
             flinch_x_off = flinch_env * (14.0 if self.is_vertical else 16.0)
+            fig_x, fig_scale = fp["x"], fp["scale"]
+            figure_rgb = (126, 168, 230) if who_id == "c" else None
+            if beat.get("motion") and camera not in ("close_up_eyes", "overhead"):
+                span = max(1, beat_item["end_frame"] - beat_item["start_frame"])
+                fig_x, fig_scale, is_grey = story_motion.place(beat["motion"], who_id, local_frame / span, fig_x, fig_scale, self.width)
+                if is_grey:
+                    figure_rgb = (120, 120, 128)
             sprite, ax, ay = _render_figure_sprite(
                 fig=fig_for_sprite,
                 partner_bias_x=fp["bias"],
-                scale=fp["scale"],
+                scale=fig_scale,
                 local_frame=pose_sample_frame,
                 slide_opacity=final_op,
                 is_talking=is_talking,
@@ -5534,9 +5589,9 @@ class FastStageRenderer:
                 camera=camera,
                 geo_override=geo,
                 accent_rgb=accent_rgb,
-                color_override_rgb=((126, 168, 230) if who_id == "c" else None),
+                color_override_rgb=figure_rgb,
             )
-            left = int(round(fp["x"] + slide_off + flinch_x_off)) - ax
+            left = int(round(fig_x + slide_off + flinch_x_off)) - ax
             top = int(round(fp["y"])) - ay
             self._alpha_paste_np(frame_u8, sprite, left, top)
 
@@ -5726,7 +5781,7 @@ class FastStageRenderer:
             out_f *= np.clip(1.0 - edge_t * (vig_extra * 0.90) - vig_extra * 0.04, 0.66, 1.0)
         bloom_a = float(fx_state.get("bloom_alpha", 0.0))
         if bloom_a > 0.008:
-            amber_vec = np.array([255.0, 200.0, 96.0], dtype=np.float32)
+            amber_vec = np.array([236.0, 238.0, 248.0], dtype=np.float32)
             out_f = out_f * (1.0 - bloom_a * 0.45) + amber_vec * (bloom_a * 0.45)
         if beat.get("warningAccent") is True:
             edge_t = np.clip(1.0 - (self.vig_fp.astype(np.float32) / 256.0), 0.0, 1.0)
@@ -5734,9 +5789,6 @@ class FastStageRenderer:
             warn_w = np.clip(edge_t * (0.28 * warn_pulse), 0.0, 0.22)[..., None]
             warn_rgb = np.array([232.0, 118.0, 58.0], dtype=np.float32)
             out_f = out_f * (1.0 - warn_w) + warn_rgb * warn_w
-        blackout_a = float(fx_state.get("blackout_alpha", 0.0))
-        if blackout_a > 0.005:
-            out_f *= max(0.0, 1.0 - min(1.0, blackout_a))
 
         return np.clip(out_f, 0, 255).astype(np.uint8).tobytes()
 

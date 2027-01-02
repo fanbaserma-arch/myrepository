@@ -832,6 +832,7 @@ def generate_subtle_sfx_wav(
     events: List[Tuple[int, str]] = []
     cum = 0.0
     last_sfx_t = -10.0
+    has_snapped = False
 
     for idx, beat in enumerate(beats):
         bd = float(beat_durations[idx]) if idx < len(beat_durations) else 0.0
@@ -863,6 +864,7 @@ def generate_subtle_sfx_wav(
             beat_index=idx,
             total_beats=len(beats),
             duration_sec=bd or 2.5,
+            has_previous_snap=has_snapped,
         )
 
         primary = plan.get("sfx")
@@ -870,8 +872,15 @@ def generate_subtle_sfx_wav(
             ev_t = cum + float(plan.get("sfx_offset_sec") or 0.0)
             min_gap = 0.85 if primary in ("finger_snap", "shutter_blink", "notification_pop", "bass_drop_soft") else 1.25
             if (ev_t - last_sfx_t) >= min_gap and 0.0 <= ev_t < dur - 0.1:
-                events.append((int(round(ev_t * SAMPLE_RATE)), primary))
-                last_sfx_t = ev_t
+                # Maximaal 1 vingerknip per short
+                if primary == "finger_snap":
+                    if has_snapped:
+                        primary = None
+                    else:
+                        has_snapped = True
+                if primary:
+                    events.append((int(round(ev_t * SAMPLE_RATE)), primary))
+                    last_sfx_t = ev_t
 
         sec_sfx = plan.get("secondary_sfx")
         if sec_sfx:
@@ -1003,10 +1012,14 @@ def resolve_background_music(
     else:
         mood = detect_music_mood(script)
 
-    # Alleen echte muziek uit worker/music; bestandsnaam mag met de stemming beginnen (bv. calm_1.mp3)
-    tracks = sorted((Path(__file__).parent / "music").glob("*.mp3"))
-    if not tracks:
-        return None, "geen muziek: zet mp3-bestanden in worker/music"
-    pool = [t for t in tracks if t.name.lower().startswith(mood)] or tracks
-    pick = pool[sum(script.encode("utf-8")) % len(pool)]
-    return pick, f"eigen muziek ({pick.name})"
+    dark = Path(__file__).parent / "dark_tension.mp3"
+    if dark.exists():
+        return dark, "donkere spanningstrack (dark_tension.mp3)"
+
+    cc0_match = _try_openverse_cc0(mood, work_dir)
+    if cc0_match is not None:
+        return cc0_match
+
+    synth_wav = work_dir / f"bgm_{mood}.wav"
+    generate_procedural_bgm_wav(mood, duration_sec + 1.0, synth_wav)
+    return synth_wav, f"filmische sfeermuziek ({mood})"

@@ -40,7 +40,7 @@ test('Strict 3-color palette enforced in TypeScript renderers and thumbnail acce
 });
 
 test('All poses produce valid finite limb geometry and sit_think starts seated', () => {
-  assert.equal(ALLOWED_POSES.length, 51);
+  assert.equal(ALLOWED_POSES.length, 52);
   assert.ok(!(ALLOWED_POSES as readonly string[]).includes('nod'));
   assert.ok((ALLOWED_POSES as readonly string[]).includes('smile'));
   assert.ok((ALLOWED_POSES as readonly string[]).includes('scared'));
@@ -192,6 +192,15 @@ test('Behavioral phrase matcher assigns exaggerated visual actions and scenic pr
       text: 'Stapelverliefd staren met vlinders in je buik.',
       check: (beats) => {
         assert.ok(beats.some((b) => b.figures.some((f) => f.emotion === 'in_love')));
+      },
+    },
+    {
+      text: 'Hij gaat op de knieën smeken om vergiffenis.',
+      check: (beats) => {
+        assert.ok(
+          beats.some((b) => b.figures.some((f) => f.pose === 'beg' && f.emotion === 'pleading')),
+          'Expected Dutch begging sentence to trigger beg + pleading',
+        );
       },
     },
   ];
@@ -911,5 +920,101 @@ test('Grounded calm poses, app-gesprek phone perspective + chatThread, smart ben
   assert.equal(vCt?.contactLabel ?? '', '');
   assert.doesNotMatch(vCt?.statusLabel ?? '', /ACTIEF GESPREK|ACTIVE CHAT|CHAT ·/i);
 });
+
+test('Begging pose (beg) kneels flat on ground with upward pleading gaze and no leg/FX glitches for boy & girl', () => {
+  const begGeo = getPoseGeometry('beg', 24);
+  assert.ok((begGeo.torsoDy ?? 0) >= 48, `beg torsoDy should kneel low near floor, got ${begGeo.torsoDy}`);
+  assert.ok((begGeo.headRotate ?? 0) <= -15, `beg headRotate should tilt upward pleadingly, got ${begGeo.headRotate}`);
+  assert.equal(begGeo.leftLeg[3], -11);
+  assert.equal(begGeo.rightLeg[3], -11);
+
+  const rad = ((begGeo.torsoRotate ?? 0) * Math.PI) / 180;
+  const dx = begGeo.torsoDx ?? 0;
+  const dy = begGeo.torsoDy ?? 0;
+  const lHipX = dx - 13 * Math.cos(rad);
+  const lHipY = -114 + dy - 13 * Math.sin(rad);
+  const rHipX = dx + 13 * Math.cos(rad);
+  const rHipY = -114 + dy + 13 * Math.sin(rad);
+  const leftJoint = computeArticulatedLegJoints('beg', 'left', lHipX, lHipY, begGeo.leftLeg[2], begGeo.leftLeg[3]);
+  const rightJoint = computeArticulatedLegJoints('beg', 'right', rHipX, rHipY, begGeo.rightLeg[2], begGeo.rightLeg[3]);
+  assert.ok(Math.abs(leftJoint.kneeY - -11) < 1, `left kneeling knee must rest on ground (-11), got ${leftJoint.kneeY}`);
+  assert.ok(Math.abs(rightJoint.kneeY - -11) < 1, `right kneeling knee must rest on ground (-11), got ${rightJoint.kneeY}`);
+  assert.ok(leftJoint.kneeX < rightJoint.kneeX - 15, 'kneeling knees must stay cleanly separated');
+
+  const enBeats = splitScriptToBeats('He drops on his knees begging her to stay.');
+  assert.ok(enBeats[0]?.figures.some((f) => f.pose === 'beg' && f.emotion === 'pleading'));
+
+  const makeMockCtx = () =>
+    new Proxy(
+      {
+        canvas: { width: 1080, height: 1920 },
+        fillStyle: '#07080c',
+        strokeStyle: '#FFFFFF',
+        globalCompositeOperation: 'source-over',
+        lineWidth: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        globalAlpha: 1,
+        font: '400 24px sans-serif',
+        textAlign: 'center',
+        textBaseline: 'middle',
+        createLinearGradient: () => ({ addColorStop: () => undefined }),
+        createRadialGradient: () => ({ addColorStop: () => undefined }),
+        measureText: (t: string) => ({ width: t.length * 14 }),
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return (target as Record<string | symbol, unknown>)[prop];
+          return () => undefined;
+        },
+        set(target, prop, value) {
+          (target as Record<string | symbol, unknown>)[prop] = value;
+          return true;
+        },
+      },
+    ) as unknown as CanvasRenderingContext2D;
+
+  const mockCtx = makeMockCtx();
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 1080, height: 1920, getContext: () => makeMockCtx() }),
+  };
+
+  try {
+    for (const gender of ['neutral', 'boy', 'girl'] as const) {
+      drawPictogramFigureToContext(mockCtx, {
+        x: 540,
+        y: 1200,
+        scale: 1,
+        pose: 'beg',
+        emotion: 'pleading',
+        gender,
+        facing: 1,
+        isMain: true,
+      });
+    }
+    const tl = buildSceneTimeline(
+      [
+        {
+          say: 'Op je knieën smeken werkt averechts.',
+          title: 'SMEEK NOOIT ZO',
+          figures: [
+            { who: 'a', pose: 'beg', at: 'left', emotion: 'pleading', gender: 'boy' },
+            { who: 'b', pose: 'arms_crossed', at: 'right', emotion: 'tense', gender: 'girl' },
+          ],
+        },
+      ],
+      'normaal',
+    );
+    renderStageToCanvas(mockCtx, '9:16', tl, 24);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
+
 
 

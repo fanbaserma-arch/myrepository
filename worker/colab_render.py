@@ -225,7 +225,8 @@ def render_project_to_mp4(
                 print("[Colab] Subtiele geluidseffecten toegevoegd (zacht en gedoseerd).", flush=True)
 
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
-        worker.mix_final_video(stitched, vo_wav, ass_path, out_mp4, work, bgm_path, sfx_path)
+        hook_dur = float(beat_durations[0]) if beat_durations and float(beat_durations[0]) > 0.5 else None
+        worker.mix_final_video(stitched, vo_wav, ass_path, out_mp4, work, bgm_path, sfx_path, hook_duration_sec=hook_dur)
         print(f"[Colab] Klaar! Video opgeslagen als: {out_mp4}", flush=True)
         return out_mp4
 

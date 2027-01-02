@@ -74,6 +74,8 @@ export function defaultEmotionForPose(pose: PoseName): BeatEmotion {
       return 'angry';
     case 'devil_taunt':
       return 'arrogant';
+    case 'beg':
+      return 'pleading';
     case 'scared':
       return 'anxious';
     case 'smile':
@@ -150,6 +152,7 @@ export function defaultHandsForPose(pose: PoseName): { leftHand: HandShape; righ
     case 'smile':
       return { leftHand: 'open', rightHand: 'open' };
     case 'scared':
+    case 'beg':
       return { leftHand: 'open', rightHand: 'open' };
     default:
       return { leftHand: 'neutral', rightHand: 'neutral' };
@@ -1141,6 +1144,26 @@ function computeBasePoseGeometry(
         rightHand: 'fist',
       };
     }
+    case 'beg': {
+      // Kneeling firmly on the floor (knees & shins at y=-11), leaning forward, looking up pleadingly with clasped/outstretched arms
+      return {
+        torsoRotate: lerp(0, 14, actionT),
+        torsoDx: lerp(0, -8, actionT),
+        torsoDy: lerp(0, 50, actionT) + breath * 0.4,
+        headDx: lerp(0, 2, actionT),
+        headDy: lerp(0, -2, actionT),
+        headRotate: lerp(0, -22, actionT),
+        eyeOffsetX: 6.0,
+        leftLeg: lerpLeg(NEUTRAL_LEFT_LEG, [-14, -64, -40, -11], actionT),
+        rightLeg: lerpLeg(NEUTRAL_RIGHT_LEG, [14, -64, -22, -11], actionT),
+        leftArm: lerpArm(NEUTRAL_LEFT_ARM, [-22, -196, 16, -168, 56, -186], actionT),
+        rightArm: lerpArm(NEUTRAL_RIGHT_ARM, [22, -196, 42, -164, 62, -184], actionT),
+        outlineLeftArm: actionT > 0.35,
+        outlineRightArm: actionT > 0.35,
+        leftHand: 'open',
+        rightHand: 'open',
+      };
+    }
     case 'idle':
     default: {
       return {
@@ -1201,7 +1224,8 @@ export function poseShouldMirrorOnRight(pose: PoseName): boolean {
     pose === 'wear_crown' ||
     pose === 'devil_scare' ||
     pose === 'devil_taunt' ||
-    pose === 'devil_threat'
+    pose === 'devil_threat' ||
+    pose === 'beg'
   );
 }
 
@@ -1249,6 +1273,17 @@ export function computeArticulatedLegJoints(
   const ny = dx / dist;
   const kneeX = (hipX + clampedFx) * 0.5 + nx * bendAmt * bendDir;
   const kneeY = (hipY + clampedFy) * 0.5 + ny * bendAmt * bendDir;
+  if (pose === 'beg') {
+    const kneelMix = clamp01((hipY + 105) / 38);
+    const kneelKneeX = hipX + 26;
+    const kneelKneeY = -11;
+    return {
+      kneeX: lerp(kneeX, kneelKneeX, kneelMix),
+      kneeY: lerp(kneeY, kneelKneeY, kneelMix),
+      footX: clampedFx,
+      footY: clampedFy,
+    };
+  }
   return { kneeX, kneeY, footX: clampedFx, footY: clampedFy };
 }
 
