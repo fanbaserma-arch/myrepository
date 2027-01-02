@@ -111,6 +111,18 @@ def first_lines():
     return {x["title"]: x["beats"][0].get("say", "") for x in r.json() if x.get("title") and x.get("beats")}
 
 
+RULES = (
+    "Verplichte regels voor het script: "
+    "1) Eerste beeld zit midden in het conflict; hook onder 9 woorden en groot in beeld. "
+    "2) Elke 2-3 seconden iets zichtbaars veranderen (zoom, houding of camerastandpunt). "
+    "3) Beloof vroeg de ene zin die je moet zeggen en geef die pas rond 70% van de video, na een korte stilte en groot in beeld. "
+    "4) Geluidsaccent of beeldschok alleen op dat keerpunt. "
+    "5) De laatste zin loopt over in de eerste. "
+    "6) Nooit 'like and subscribe'; geen Part 2 beloven tenzij je dat deel ook uitschrijft. "
+    "7) Zet in de beschrijving een concrete vraag, zoals 'What would you have said?'. "
+)
+
+
 def propose(top, flop, hour):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
@@ -121,7 +133,7 @@ def propose(top, flop, hour):
         "Geef in het Nederlands kort wat werkte en niet werkte. Geef daarna in het Engels voor de volgende video: "
         "idee, titel, beschrijving met hashtags, hook (zelfde patroon als de beste hooks, niet letterlijk kopiëren), "
         "en een script van 30-45 seconden als tabel met per zin: tekst, beweging/houding, camera, achtergrond. "
-        f"Uploadtijd: {hour}:00 Europe/Amsterdam.\n"
+        f"Uploadtijd: {hour}:00 Europe/Amsterdam. {RULES}\n"
         f"BEST: {json.dumps([keep(v) for v in top])}\nZWAKST: {json.dumps([keep(v) for v in flop])}"
     )
     r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent",

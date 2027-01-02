@@ -1610,6 +1610,12 @@ def build_viral_short_payload(
         return worker.sanitize_beats(out_beats)
 
     clean_beats = _assemble_beats(shot_pairs)
+    # Het keerpunt (de exacte zin) krijgt als enige een dramatisch accent
+    for beat in clean_beats[1:-1]:
+        if exact_sentence.strip('"') in beat.get("say", ""):
+            beat["lighting"] = "dramatic"
+    question = "Wat had jij gezegd?" if resolved_lang == "nl" else "What would you have said?"
+    description = f"{question}\n{description}"
     script_text = " ".join(b["say"] for b in clean_beats)
     research_citation = find_verified_research_source(f"{clean_topic} {script_text}", theme=theme)
     quality_check = run_quality_check(title, clean_beats, "snel", research_citation)
