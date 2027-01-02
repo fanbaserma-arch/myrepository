@@ -1788,11 +1788,11 @@ def _kokoro_synth(text: str, speed: float, out_mp3: Path) -> None:
             _kokoro_model = Kokoro(_kokoro_file("kokoro-v1.0.onnx"), _kokoro_file("voices-v1.0.bin"))
         voice, audio_filter = KOKORO_VOICE, []
         if voice == "zwaar":
-            voice = _kokoro_model.get_voice_style("am_onyx") * 0.45 + _kokoro_model.get_voice_style("am_fenrir") * 0.55
-            speed = min(2.0, speed * 1.1)
+            voice = _kokoro_model.get_voice_style("am_onyx") * 0.2 + _kokoro_model.get_voice_style("am_fenrir") * 0.5 + _kokoro_model.get_voice_style("am_puck") * 0.3
+            speed = min(2.0, speed * 1.18)
         samples, sample_rate = _kokoro_model.create(text, voice=voice, speed=speed, lang="en-us")
         if KOKORO_VOICE == "zwaar":
-            audio_filter = ["-af", f"asetrate={int(sample_rate * 0.95)},aresample={sample_rate},atempo=1.0526,bass=g=3,alimiter=limit=0.95"]
+            audio_filter = ["-af", f"asetrate={int(sample_rate * 0.92)},aresample={sample_rate},atempo=1.087,bass=g=4,treble=g=3,acompressor=threshold=-18dB:ratio=3:makeup=2,alimiter=limit=0.95"]
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0", *audio_filter, str(out_mp3)],
         input=samples.astype("float32").tobytes(), check=True,
